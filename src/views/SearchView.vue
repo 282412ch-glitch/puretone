@@ -29,7 +29,7 @@ const network = useNetworkStore();
 const player = usePlayerStore();
 const plugins = usePluginsStore();
 const { t, effectiveLocale } = useI18n();
-const { largeTitleOpacity, compactTitleOpacity, headerGlassActive, onScroll } = useCollapsingTitle();
+const { scrollContainerRef, largeTitleOpacity, compactTitleOpacity, headerGlassActive, onScroll } = useCollapsingTitle();
 
 const HISTORY_KEY = 'search.history.v1';
 
@@ -177,7 +177,7 @@ function openAlbum(al: AlbumSummary) {
       </div>
     </header>
 
-    <div class="flex-1 am-scroll pb-48 md:pb-24" @scroll.passive="onScroll">
+    <div ref="scrollContainerRef" class="flex-1 am-scroll pb-48 md:pb-24" @scroll.passive="onScroll">
       <div class="px-5 pt-[calc(var(--safe-top)+48px)] pb-3">
         <h1
           class="text-[34px] font-bold tracking-[-0.025em] leading-none text-[var(--text-primary)]"

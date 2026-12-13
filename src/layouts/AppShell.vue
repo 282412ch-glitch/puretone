@@ -19,6 +19,7 @@ import MiniPlayerPill from '@/components/MiniPlayerPill.vue';
 import AvatarButton from '@/components/AvatarButton.vue';
 import PureToneMark from '@/components/PureToneMark.vue';
 import { useEdgeSwipeBack } from '@/composables/useEdgeSwipeBack';
+import { useOpticalGlassLens } from '@/composables/useOpticalGlassLens';
 
 const route = useRoute();
 const router = useRouter();
@@ -27,6 +28,10 @@ const settings = useSettingsStore();
 const { t } = useI18n();
 
 const mainViewportRef = ref<HTMLElement | null>(null);
+const tabbarRef = ref<HTMLElement | null>(null);
+const tabDropletRef = ref<HTMLElement | null>(null);
+useOpticalGlassLens(tabbarRef, 'capsule');
+useOpticalGlassLens(tabDropletRef, 'droplet');
 const activeTab = computed(() => String(route.meta?.tab || 'home'));
 const transitionName = ref<'ios-push' | 'ios-pop' | 'ios-tab' | 'ios-instant'>('ios-tab');
 let suppressNextPopTransition = false;
@@ -198,7 +203,8 @@ function openAccountSection(section: 'plugins' | 'settings') {
           :class="{ 'is-dock-hidden': ui.batchDockActive }"
         >
           <nav
-            class="lg-tabbar lg-capsule"
+            ref="tabbarRef"
+            class="lg-tabbar lg-capsule lg-optical-lens"
             :style="{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }"
             aria-label="Main Navigation"
           >
@@ -210,7 +216,7 @@ function openAccountSection(section: 'plugins' | 'settings') {
                 transform: `translate3d(${activeTabIndex * 100}%, 0, 0)`,
               }"
             >
-              <div class="lg-tab-indicator-inner" />
+              <div ref="tabDropletRef" class="lg-tab-indicator-inner lg-optical-droplet" />
             </div>
 
             <button
@@ -271,7 +277,7 @@ function openAccountSection(section: 'plugins' | 'settings') {
   bottom: 0;
   height: calc(var(--tabbar-height) + var(--safe-bottom) + 114px);
   z-index: 24;
-  opacity: var(--lg-veil-opacity, 0.80);
+  opacity: var(--lg-refract-veil-opacity, var(--lg-veil-opacity, 0.80));
   background: linear-gradient(
     to top,
     var(--bg-canvas) 0%,
@@ -294,7 +300,6 @@ function openAccountSection(section: 'plugins' | 'settings') {
   transition:
     transform 380ms var(--spring-ease),
     opacity 220ms ease;
-  will-change: transform, opacity;
 }
 
 .mini-holder.is-dock-hidden {
@@ -329,7 +334,6 @@ function openAccountSection(section: 'plugins' | 'settings') {
   transition:
     transform 380ms var(--spring-ease),
     opacity 220ms ease;
-  will-change: transform, opacity;
 }
 
 .tabbar-holder.is-dock-hidden {
@@ -351,6 +355,7 @@ function openAccountSection(section: 'plugins' | 'settings') {
 
 .lg-tab-indicator {
   position: absolute;
+  z-index: 0;
   top: 4px;
   bottom: 4px;
   left: 4px;
@@ -371,7 +376,7 @@ function openAccountSection(section: 'plugins' | 'settings') {
 
 .tab-btn {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;

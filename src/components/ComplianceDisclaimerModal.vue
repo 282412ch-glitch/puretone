@@ -1,11 +1,35 @@
 <script lang="ts">
 export const COMPLIANCE_ACCEPTED_KEY = 'compliance.accepted.v1';
+export const COMPLIANCE_FAST_MIRROR_KEY = 'melune.compliance.fast.v1';
 
 export interface ComplianceAcceptanceRecord {
   accepted?: boolean;
   acceptedVersion?: string;
   version?: string;
   acceptedAt?: number;
+}
+
+export function writeComplianceFastMirror(version: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const clean = String(version || '').trim().replace(/^v/i, '');
+    if (clean) localStorage.setItem(COMPLIANCE_FAST_MIRROR_KEY, clean);
+    else localStorage.removeItem(COMPLIANCE_FAST_MIRROR_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function hasComplianceFastMirror(currentVersion: string): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    const cleanCurrent = String(currentVersion || '').trim().replace(/^v/i, '');
+    if (!cleanCurrent) return false;
+    const stored = String(localStorage.getItem(COMPLIANCE_FAST_MIRROR_KEY) || '').trim().replace(/^v/i, '');
+    return Boolean(stored && stored === cleanCurrent);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -61,6 +85,7 @@ async function acceptAndClose() {
     version: ver,
     acceptedAt: Date.now(),
   } satisfies ComplianceAcceptanceRecord);
+  writeComplianceFastMirror(ver);
   ui.complianceAccepted = true;
   ui.complianceModalOpen = false;
 }

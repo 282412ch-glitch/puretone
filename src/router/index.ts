@@ -1,4 +1,5 @@
 import { createMemoryHistory, createRouter, createWebHashHistory } from 'vue-router';
+import HomeView from '@/views/HomeView.vue';
 
 const router = createRouter({
   history: typeof window !== 'undefined' ? createWebHashHistory() : createMemoryHistory(),
@@ -10,7 +11,7 @@ const router = createRouter({
     {
       path: '/home',
       name: 'home',
-      component: () => import('@/views/HomeView.vue'),
+      component: HomeView,
       meta: { tab: 'home', depth: 0, title: 'Home' },
     },
     {

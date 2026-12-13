@@ -198,8 +198,8 @@ body.is-desktop-mode *::-webkit-scrollbar-corner,
   border: 1px solid var(--dt-panel-border);
   border-radius: var(--dt-radius-panel);
   box-shadow: var(--dt-glass-specular), var(--dt-panel-shadow);
-  backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 195%));
   -webkit-backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 195%));
+  backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 195%));
 }
 
 .dt-stage-surface,
@@ -208,8 +208,8 @@ body.is-desktop-mode *::-webkit-scrollbar-corner,
   border: 1px solid var(--dt-panel-border);
   border-radius: var(--dt-radius-panel);
   box-shadow: var(--dt-panel-shadow);
-  backdrop-filter: blur(calc(var(--lg-blur, 22px) * 0.85)) saturate(var(--lg-sat, 185%));
   -webkit-backdrop-filter: blur(calc(var(--lg-blur, 22px) * 0.85)) saturate(var(--lg-sat, 185%));
+  backdrop-filter: blur(calc(var(--lg-blur, 22px) * 0.85)) saturate(var(--lg-sat, 185%));
 }
 
 .dt-inspector-panel {
@@ -217,8 +217,8 @@ body.is-desktop-mode *::-webkit-scrollbar-corner,
   border: 1px solid var(--dt-panel-border);
   border-radius: var(--dt-radius-panel);
   box-shadow: var(--dt-glass-specular), var(--dt-panel-shadow);
-  backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 195%));
   -webkit-backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 195%));
+  backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 195%));
 }
 
 /* 4-Tier macOS 26 Tahoe Liquid Glass Preset Material Response */
@@ -367,22 +367,42 @@ html.dark[data-liquid-glass="crystal"] {
   border: 0.5px solid var(--dt-glass-border);
   border-radius: 22px;
   box-shadow: var(--lg-prism-rim, var(--dt-glass-specular)), var(--dt-dock-shadow);
-  backdrop-filter: blur(max(var(--lg-blur-control, 24px), 22px)) saturate(var(--lg-sat, 195%));
   -webkit-backdrop-filter: blur(max(var(--lg-blur-control, 24px), 22px)) saturate(var(--lg-sat, 195%));
+  backdrop-filter: blur(max(var(--lg-blur-control, 24px), 22px)) saturate(var(--lg-sat, 195%));
   transition: background 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
 }
 
-/* Dedicated optical curved-bevel refraction sheen layer on Desktop WebView2 (never affects text!) */
-html[data-glass-lens-ready="1"][data-liquid-glass="crystal"] .dt-player-dock::before,
-html[data-glass-lens-ready="1"][data-liquid-glass="liquid"] .dt-player-dock::before {
+/* 0kzh/glisse True Optical Snell Refraction + RGB Dispersion on Desktop WebView2 (isolated from overflow popovers!) */
+.dt-player-dock[data-optical-lens="1"] {
+  background: transparent;
+  border-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--lg-refract-shadow, var(--dt-dock-shadow));
+}
+
+.dt-player-dock[data-optical-lens="1"]::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
   z-index: 0;
-  backdrop-filter: url(#ml-glass-refract) blur(max(var(--lg-blur-control, 24px), 20px)) saturate(var(--lg-sat, 195%));
-  -webkit-backdrop-filter: url(#ml-glass-refract) blur(max(var(--lg-blur-control, 24px), 20px)) saturate(var(--lg-sat, 195%));
+  background: var(--lg-refract-bg, var(--dt-dock-bg));
+  -webkit-backdrop-filter: var(--lg-refract-filter, url(#ml-glass-refract)) saturate(var(--lg-refract-sat, 178%)) brightness(var(--lg-bright, 1.03));
+  backdrop-filter: var(--lg-refract-filter, url(#ml-glass-refract)) saturate(var(--lg-refract-sat, 178%)) brightness(var(--lg-bright, 1.03));
+}
+
+.dt-player-dock[data-optical-lens="1"]::after {
+  content: "";
+  position: absolute;
+  inset: -0.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  background-image: var(--lg-rim-image, none);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 .dt-player-dock > * {
@@ -397,12 +417,14 @@ html[data-glass-lens-ready="1"][data-liquid-glass="liquid"] .dt-player-dock::bef
   height: 108px;
   pointer-events: none;
   z-index: 25;
+  opacity: var(--lg-refract-veil-opacity, 0.72);
   background: linear-gradient(
     to top,
     var(--dt-canvas-solid) 0%,
     color-mix(in srgb, var(--dt-canvas-solid) 72%, transparent) 48%,
     transparent 100%
   );
+  transition: opacity 280ms ease;
 }
 
 /* macOS 26 Tahoe Liquid Active Pill for Sidebar & Master-Detail Lists */
@@ -430,8 +452,8 @@ html[data-glass-lens-ready="1"][data-liquid-glass="liquid"] .dt-player-dock::bef
   background: var(--dt-glass-popover-bg);
   border: 0.5px solid var(--dt-glass-border);
   box-shadow: var(--dt-glass-specular), var(--dt-glass-shadow);
-  backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 195%));
   -webkit-backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 195%));
+  backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 195%));
 }
 
 .dt-liquid-card {
@@ -605,8 +627,8 @@ html[data-glass-lens-ready="1"][data-liquid-glass="liquid"] .dt-player-dock::bef
   background: var(--dt-glass-card-bg);
   border: 0.5px solid var(--dt-glass-border);
   box-shadow: var(--dt-glass-specular), 0 4px 16px rgba(15, 23, 42, 0.04);
-  backdrop-filter: blur(calc(var(--lg-blur, 20px) * 0.7)) saturate(var(--lg-sat, 175%));
   -webkit-backdrop-filter: blur(calc(var(--lg-blur, 20px) * 0.7)) saturate(var(--lg-sat, 175%));
+  backdrop-filter: blur(calc(var(--lg-blur, 20px) * 0.7)) saturate(var(--lg-sat, 175%));
   transition:
     background 180ms ease,
     border-color 180ms ease,
@@ -622,8 +644,8 @@ html[data-glass-lens-ready="1"][data-liquid-glass="liquid"] .dt-player-dock::bef
   background: var(--dt-glass-pill-bg);
   border: 0.5px solid var(--dt-glass-border);
   box-shadow: var(--dt-glass-specular);
-  backdrop-filter: blur(calc(var(--lg-blur, 16px) * 0.6)) saturate(var(--lg-sat, 170%));
   -webkit-backdrop-filter: blur(calc(var(--lg-blur, 16px) * 0.6)) saturate(var(--lg-sat, 170%));
+  backdrop-filter: blur(calc(var(--lg-blur, 16px) * 0.6)) saturate(var(--lg-sat, 170%));
 }
 
 .dt-editorial-hero {
@@ -633,8 +655,8 @@ html[data-glass-lens-ready="1"][data-liquid-glass="liquid"] .dt-player-dock::bef
   background: var(--dt-glass-card-bg);
   border: 0.5px solid var(--dt-glass-border);
   box-shadow: var(--dt-glass-specular), var(--dt-card-shadow);
-  backdrop-filter: blur(calc(var(--lg-blur, 22px) * 0.75)) saturate(var(--lg-sat, 180%));
   -webkit-backdrop-filter: blur(calc(var(--lg-blur, 22px) * 0.75)) saturate(var(--lg-sat, 180%));
+  backdrop-filter: blur(calc(var(--lg-blur, 22px) * 0.75)) saturate(var(--lg-sat, 180%));
 }
 
 /* Crisp 120ms Desktop Tactile Press — NEVER squishes big posters or cards! */
@@ -724,8 +746,8 @@ html[data-glass-lens-ready="1"][data-liquid-glass="liquid"] .dt-player-dock::bef
   background: var(--dt-glass-card-bg);
   border: 1px solid var(--dt-glass-border);
   box-shadow: var(--dt-glass-specular), 0 2px 10px rgba(15, 23, 42, 0.03);
-  backdrop-filter: blur(calc(var(--lg-blur, 18px) * 0.65)) saturate(var(--lg-sat, 170%));
   -webkit-backdrop-filter: blur(calc(var(--lg-blur, 18px) * 0.65)) saturate(var(--lg-sat, 170%));
+  backdrop-filter: blur(calc(var(--lg-blur, 18px) * 0.65)) saturate(var(--lg-sat, 170%));
   overflow: hidden;
 }
 
@@ -1061,8 +1083,8 @@ body.is-desktop-mode .lg-scrim {
   align-items: center !important;
   justify-content: center !important;
   padding: 28px 32px !important;
-  backdrop-filter: blur(10px) saturate(140%);
   -webkit-backdrop-filter: blur(10px) saturate(140%);
+  backdrop-filter: blur(10px) saturate(140%);
 }
 
 body.is-desktop-mode .lg-sheet-backdrop,
@@ -1091,8 +1113,8 @@ body.is-desktop-mode .lg-sheet-panel {
   background: var(--dt-glass-popover-bg) !important;
   border: 1px solid var(--dt-glass-border) !important;
   box-shadow: var(--dt-glass-specular), var(--dt-dock-shadow) !important;
-  backdrop-filter: blur(32px) saturate(195%) !important;
   -webkit-backdrop-filter: blur(32px) saturate(195%) !important;
+  backdrop-filter: blur(32px) saturate(195%) !important;
   transform-origin: center center !important;
 }
 

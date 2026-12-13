@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue';
+import { computed, nextTick, onActivated, onDeactivated, onMounted, ref } from 'vue';
 
 export interface TitleCrossfadeState {
   largeTitleOpacity: number;
@@ -25,22 +25,72 @@ export function computeTitleCrossfade(scrollTop: number): TitleCrossfadeState {
 }
 
 export function useCollapsingTitle() {
+  const scrollContainerRef = ref<HTMLElement | null>(null);
   const scrollTop = ref(0);
+  let savedScrollTop = 0;
 
   const state = computed(() => computeTitleCrossfade(scrollTop.value));
   const largeTitleOpacity = computed(() => state.value.largeTitleOpacity);
   const compactTitleOpacity = computed(() => state.value.compactTitleOpacity);
   const headerGlassActive = computed(() => state.value.headerGlassActive);
 
-  function onScroll(e: Event) {
-    scrollTop.value = (e.target as HTMLElement)?.scrollTop ?? 0;
+  function syncFromElement(el?: HTMLElement | null) {
+    const target = el ?? scrollContainerRef.value;
+    const actual = target ? Math.max(0, target.scrollTop || 0) : 0;
+    scrollTop.value = actual;
   }
 
+  function onScroll(e: Event) {
+    const el = e.target as HTMLElement | null;
+    if (el && !scrollContainerRef.value) {
+      scrollContainerRef.value = el;
+    }
+    const y = Math.max(0, el?.scrollTop ?? 0);
+    scrollTop.value = y;
+    savedScrollTop = y;
+  }
+
+  onMounted(() => {
+    syncFromElement();
+  });
+
+  onDeactivated(() => {
+    const el = scrollContainerRef.value;
+    savedScrollTop = el ? Math.max(0, el.scrollTop || 0) : scrollTop.value;
+  });
+
+  // Guard against Chromium/Android WebView resetting KeepAlive container scrollTop to 0
+  // without firing a scroll event (which previously left largeTitleOpacity stuck at 0 -> blank top gap).
+  onActivated(() => {
+    const restoreAndSync = () => {
+      const el = scrollContainerRef.value;
+      if (!el) {
+        scrollTop.value = 0;
+        return;
+      }
+      if (savedScrollTop > 0 && el.scrollTop === 0) {
+        const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+        if (maxScroll > 0) {
+          el.scrollTop = Math.min(savedScrollTop, maxScroll);
+        }
+      }
+      syncFromElement(el);
+    };
+    void nextTick(() => {
+      restoreAndSync();
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => syncFromElement());
+      }
+    });
+  });
+
   return {
+    scrollContainerRef,
     scrollTop,
     largeTitleOpacity,
     compactTitleOpacity,
     headerGlassActive,
     onScroll,
+    syncFromElement,
   };
 }

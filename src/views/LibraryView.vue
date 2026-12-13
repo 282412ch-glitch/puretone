@@ -41,7 +41,7 @@ const playlistsStore = usePlaylistsStore();
 const pluginsStore = usePluginsStore();
 const ui = useUiStore();
 const { t } = useI18n();
-const { largeTitleOpacity, compactTitleOpacity, headerGlassActive, onScroll } = useCollapsingTitle();
+const { scrollContainerRef, largeTitleOpacity, compactTitleOpacity, headerGlassActive, onScroll } = useCollapsingTitle();
 
 const favoritePlaylist = computed(() => playlistsStore.favoritePlaylist);
 const createdPlaylists = computed(() => playlistsStore.createdPlaylists);
@@ -275,7 +275,7 @@ watch(() => accounts.activeAccount?.userid, () => void playlistsStore.fetchPlayl
       </div>
     </header>
 
-    <div class="flex-1 am-scroll pb-48 md:pb-24" @scroll.passive="onScroll">
+    <div ref="scrollContainerRef" class="flex-1 am-scroll pb-48 md:pb-24" @scroll.passive="onScroll">
       <div class="px-5 pt-[calc(var(--safe-top)+48px)] pb-3">
         <h1
           class="text-[34px] font-bold tracking-[-0.025em] leading-none text-[var(--text-primary)]"
@@ -435,29 +435,6 @@ watch(() => accounts.activeAccount?.userid, () => void playlistsStore.fetchPlayl
             </span>
           </button>
         </div>
-
-        <!-- Apple Music Hairline Grouped Entry: Cloud Disk (Android & Mobile!) -->
-        <button
-          type="button"
-          class="mt-3 w-full rounded-[18px] bg-[var(--bg-card)] border border-[var(--hairline)] px-4 py-3 flex items-center justify-between gap-3 text-left shadow-xs am-tap"
-          data-library-cloud-entry
-          @click="echoSystem.haptic('light'); router.push('/cloud')"
-        >
-          <div class="flex items-center gap-3 min-w-0">
-            <span class="w-9 h-9 rounded-xl bg-[#007aff]/12 text-[#007aff] dark:bg-[#0a84ff]/16 dark:text-[#0a84ff] flex items-center justify-center shrink-0">
-              <Icon :icon="iconCloud" class="w-5 h-5" />
-            </span>
-            <div class="min-w-0">
-              <div class="text-[15px] font-semibold text-[var(--text-primary)] leading-tight truncate">
-                我的音乐云盘
-              </div>
-              <div class="text-[12px] text-[var(--text-secondary)] mt-0.5 truncate">
-                {{ accounts.isLoggedIn ? '酷狗私有云曲库 · 跨端同步流式播放' : '登录后同步你的酷狗云盘曲目' }}
-              </div>
-            </div>
-          </div>
-          <Icon :icon="iconChevronRight" class="w-4.5 h-4.5 text-[var(--text-tertiary)] shrink-0" />
-        </button>
       </section>
 
       <div v-if="!accounts.isLoggedIn" class="px-5 py-12 text-center">

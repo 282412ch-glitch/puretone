@@ -430,6 +430,12 @@ class EchoSystemPlugin : Plugin() {
         call.resolve()
     }
 
+    @PluginMethod
+    fun notifyFirstFrameReady(call: PluginCall) {
+        isFirstFrameReady = true
+        call.resolve(JSObject().put("ok", true))
+    }
+
     private fun dismissOrientationCurtainLocked(expectedTransitionId: Int = 0) {
         val currentSeq = orientationTransitionSeq.get()
         if (expectedTransitionId != 0 && expectedTransitionId != currentSeq) {
@@ -3546,6 +3552,9 @@ class EchoSystemPlugin : Plugin() {
 
         @Volatile
         var userKeepScreenOnActive: Boolean = false
+
+        @Volatile
+        var isFirstFrameReady: Boolean = false
 
         fun isEffectiveKeepScreenOn(): Boolean = isLandscapeStageActive || userKeepScreenOnActive
 

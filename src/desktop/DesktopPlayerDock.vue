@@ -37,6 +37,7 @@ import DesktopConnectPopover from './components/DesktopConnectPopover.vue';
 import DesktopSpectrumVisualizer from './components/DesktopSpectrumVisualizer.vue';
 import DesktopSmartImage from './components/DesktopSmartImage.vue';
 import { useConnectStore } from '@/services/sync/meluneConnectService';
+import { useOpticalGlassLens } from '@/composables/useOpticalGlassLens';
 
 const router = useRouter();
 const player = usePlayerStore();
@@ -59,6 +60,8 @@ const scrubberRef = ref<HTMLElement | null>(null);
 const volumeSliderRef = ref<HTMLElement | null>(null);
 const dockArtRef = ref<HTMLElement | null>(null);
 const dockMetaRef = ref<HTMLElement | null>(null);
+const dockCapsuleRef = ref<HTMLElement | null>(null);
+useOpticalGlassLens(dockCapsuleRef, 'dock', 22);
 const volumeDragging = ref(false);
 const volumeHovered = ref(false);
 
@@ -395,6 +398,7 @@ onUnmounted(() => {
 <template>
   <footer class="w-full shrink-0 relative z-30" data-desktop-player-dock>
     <div
+      ref="dockCapsuleRef"
       class="dt-player-dock dt-dock-shell relative w-full h-[70px] rounded-[18px] select-none"
       data-desktop-floating-dock-capsule
     >

@@ -131,7 +131,6 @@ export interface PersistedSettings {
   connectExclusivePlayback?: boolean;
   connectContinuePromptEnabled?: boolean;
   enableSplashAnimation?: boolean;
-  homeShowQuickSearch?: boolean;
   mobileHiddenTabs?: string[];
 }
 
@@ -200,7 +199,6 @@ const DEFAULTS: PersistedSettings = {
   desktopPinnedPluginIds: [],
   desktopUnpinnedPluginIds: [],
   enableSplashAnimation: false,
-  homeShowQuickSearch: false,
   mobileHiddenTabs: [],
 };
 
@@ -422,7 +420,6 @@ export const useSettingsStore = defineStore('settings', () => {
   const connectExclusivePlayback = ref<boolean>(true);
   const connectContinuePromptEnabled = ref<boolean>(true);
   const enableSplashAnimation = ref<boolean>(DEFAULTS.enableSplashAnimation ?? false);
-  const homeShowQuickSearch = ref<boolean>(DEFAULTS.homeShowQuickSearch ?? false);
   const mobileHiddenTabs = ref<string[]>([]);
 
   function applyDesktopVisualPrefs() {
@@ -462,6 +459,12 @@ export const useSettingsStore = defineStore('settings', () => {
     if (typeof document === 'undefined') return;
     document.documentElement.classList.toggle('dark', isDark.value);
     document.documentElement.style.colorScheme = isDark.value ? 'dark' : 'light';
+    document.documentElement.style.backgroundColor = isDark.value ? '#000000' : '#ffffff';
+    try {
+      localStorage.setItem('melune.theme.fast', appearance.value);
+    } catch {
+      // ignore storage quota errors
+    }
     void echoSystem.setStatusBarStyle(!isDark.value && !forceDarkStatusBar);
   }
 
@@ -754,10 +757,6 @@ export const useSettingsStore = defineStore('settings', () => {
       typeof saved.enableSplashAnimation === 'boolean'
         ? saved.enableSplashAnimation
         : (DEFAULTS.enableSplashAnimation ?? false);
-    homeShowQuickSearch.value =
-      typeof saved.homeShowQuickSearch === 'boolean'
-        ? saved.homeShowQuickSearch
-        : (DEFAULTS.homeShowQuickSearch ?? false);
     mobileHiddenTabs.value = [];
     if (isDesktopRuntime()) {
       void tauriSystemBridge.setCloseToTray(desktopCloseToTray.value).catch(() => {});
@@ -863,7 +862,6 @@ export const useSettingsStore = defineStore('settings', () => {
       connectExclusivePlayback,
       connectContinuePromptEnabled,
       enableSplashAnimation,
-      homeShowQuickSearch,
       mobileHiddenTabs,
     ],
     () => {
@@ -977,7 +975,6 @@ export const useSettingsStore = defineStore('settings', () => {
       connectExclusivePlayback: connectExclusivePlayback.value,
       connectContinuePromptEnabled: connectContinuePromptEnabled.value,
       enableSplashAnimation: enableSplashAnimation.value,
-      homeShowQuickSearch: homeShowQuickSearch.value,
       mobileHiddenTabs: [],
     };
   }
@@ -1133,9 +1130,6 @@ export const useSettingsStore = defineStore('settings', () => {
     }
     if (typeof saved.enableSplashAnimation === 'boolean') {
       enableSplashAnimation.value = saved.enableSplashAnimation;
-    }
-    if (typeof saved.homeShowQuickSearch === 'boolean') {
-      homeShowQuickSearch.value = saved.homeShowQuickSearch;
     }
     mobileHiddenTabs.value = [];
     applyThemeClass();
@@ -1361,7 +1355,6 @@ export const useSettingsStore = defineStore('settings', () => {
     connectExclusivePlayback,
     connectContinuePromptEnabled,
     enableSplashAnimation,
-    homeShowQuickSearch,
     mobileHiddenTabs,
     isMobileTabVisible,
     toggleMobileTab,

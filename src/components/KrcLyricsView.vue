@@ -823,8 +823,8 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   transition: top 110ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
   z-index: 4;
 }

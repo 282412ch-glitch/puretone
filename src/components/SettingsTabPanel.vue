@@ -24,7 +24,6 @@ import iconLockOpen from '@iconify/icons-tabler/lock-open';
 import iconMessageQuote from '@iconify/icons-tabler/blockquote';
 import iconPalette from '@iconify/icons-tabler/palette';
 import iconRefresh from '@iconify/icons-tabler/refresh';
-import iconSearch from '@iconify/icons-tabler/search';
 import iconShieldCheck from '@iconify/icons-tabler/shield-check';
 import iconSparkles from '@iconify/icons-tabler/sparkles';
 import iconSun from '@iconify/icons-tabler/sun';
@@ -853,29 +852,6 @@ async function handleCopyDiagnostics() {
           type="checkbox"
           class="ios-switch shrink-0"
           data-splash-animation-toggle
-        />
-      </label>
-
-      <!-- Optional Quick Search Icon in Home Header (preserves fixed 3-tab Apple bottom bar!) -->
-      <label class="px-4 py-3 flex items-center justify-between gap-3 cursor-pointer" data-home-quick-search-setting>
-        <div class="flex items-center gap-2.5 min-w-0">
-          <span class="st-badge st-tone-blue">
-            <Icon :icon="iconSearch" class="w-4 h-4" />
-          </span>
-          <div class="min-w-0">
-            <div class="text-[14px] font-medium text-[var(--text-primary)] leading-snug">
-              主页顶栏快捷搜索
-            </div>
-            <div class="text-[11px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-              在主页右上角显示搜索按钮，底部三栏导航保持完整常驻
-            </div>
-          </div>
-        </div>
-        <input
-          v-model="settings.homeShowQuickSearch"
-          type="checkbox"
-          class="ios-switch shrink-0"
-          data-home-quick-search-toggle
         />
       </label>
     </div>

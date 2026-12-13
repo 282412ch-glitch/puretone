@@ -372,8 +372,8 @@ textarea::placeholder {
 /* Frosted Header / Generic Glass */
 .am-glass {
   background-color: var(--glass-bg);
-  backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 215%)) brightness(var(--lg-bright, 1)) contrast(var(--lg-contrast, 1));
   -webkit-backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 215%)) brightness(var(--lg-bright, 1)) contrast(var(--lg-contrast, 1));
+  backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 215%)) brightness(var(--lg-bright, 1)) contrast(var(--lg-contrast, 1));
   border: var(--lg-border-width, 1px) solid var(--glass-border);
   box-shadow: var(--lg-outer-ring, none);
   transform: translateZ(0);
@@ -382,8 +382,8 @@ textarea::placeholder {
 /* Crisp Scrolled Navigation Header (zero text bleed-through!) */
 .sticky-glass {
   background-color: var(--sticky-glass-bg);
-  backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 205%)) brightness(var(--lg-bright, 1));
   -webkit-backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 205%)) brightness(var(--lg-bright, 1));
+  backdrop-filter: blur(var(--lg-blur, 24px)) saturate(var(--lg-sat, 205%)) brightness(var(--lg-bright, 1));
   border-bottom: 0.5px solid var(--hairline);
   transform: translateZ(0);
 }
@@ -391,8 +391,8 @@ textarea::placeholder {
 /* iOS 26 5-Layer Optical Liquid Glass — 3-Tier Blur Hierarchy (SmallControl vs Panel) + Prismatic Rim */
 .lg-capsule {
   background: var(--lg-capsule-bg);
-  backdrop-filter: blur(var(--lg-blur-control, var(--lg-blur, 24px))) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.03)) contrast(var(--lg-contrast, 1.02));
   -webkit-backdrop-filter: blur(var(--lg-blur-control, var(--lg-blur, 24px))) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.03)) contrast(var(--lg-contrast, 1.02));
+  backdrop-filter: blur(var(--lg-blur-control, var(--lg-blur, 24px))) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.03)) contrast(var(--lg-contrast, 1.02));
   box-shadow: var(--lg-specular), var(--lg-outer-ring, 0 0 0 0.5px rgba(15, 23, 42, 0.12)), var(--pill-shadow);
   border: var(--lg-border-width, 1px) solid var(--glass-border);
   transition:
@@ -401,10 +401,50 @@ textarea::placeholder {
     box-shadow 220ms ease;
 }
 
+/* 0kzh/glisse True Optical Snell Bevel Refraction + RGB Chromatic Dispersion + 1.22px Specular Rim */
+.lg-optical-lens[data-optical-lens="1"] {
+  background: var(--lg-refract-bg, var(--lg-capsule-bg));
+  -webkit-backdrop-filter: var(--lg-refract-filter, blur(var(--lg-blur-control, 24px))) saturate(var(--lg-refract-sat, 178%)) brightness(var(--lg-bright, 1.03)) contrast(var(--lg-contrast, 1.02));
+  backdrop-filter: var(--lg-refract-filter, blur(var(--lg-blur-control, 24px))) saturate(var(--lg-refract-sat, 178%)) brightness(var(--lg-bright, 1.03)) contrast(var(--lg-contrast, 1.02));
+  border-color: transparent;
+  box-shadow: var(--lg-refract-shadow, var(--lg-specular), var(--lg-outer-ring, 0 0 0 0.5px rgba(15, 23, 42, 0.12)), var(--pill-shadow));
+}
+
+.lg-optical-lens[data-optical-lens="1"]::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 4;
+  background-image: var(--lg-rim-image, none);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+.lg-optical-droplet[data-optical-lens="1"] {
+  position: relative;
+  background: var(--lg-refract-droplet-bg, var(--lg-active-pill));
+  border-color: transparent;
+  box-shadow: var(--lg-active-pill-shadow);
+}
+
+.lg-optical-droplet[data-optical-lens="1"]::after {
+  content: "";
+  position: absolute;
+  inset: -0.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background-image: var(--lg-rim-image, none);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
 .lg-surface {
   background: var(--lg-surface-bg);
-  backdrop-filter: blur(var(--lg-blur-panel, var(--lg-blur, 30px))) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.03)) contrast(var(--lg-contrast, 1.02));
   -webkit-backdrop-filter: blur(var(--lg-blur-panel, var(--lg-blur, 30px))) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.03)) contrast(var(--lg-contrast, 1.02));
+  backdrop-filter: blur(var(--lg-blur-panel, var(--lg-blur, 30px))) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.03)) contrast(var(--lg-contrast, 1.02));
   box-shadow: var(--lg-specular), var(--lg-outer-ring, 0 0 0 0.5px rgba(15, 23, 42, 0.12)), var(--pill-shadow);
   border: var(--lg-border-width, 1px) solid var(--glass-border);
   transition:
@@ -462,8 +502,8 @@ textarea::placeholder {
 /* Liquid Glass Pill Button on Dark/Fluid Backgrounds */
 .lg-fluid-btn {
   background: var(--lg-fluid-btn-bg);
-  backdrop-filter: blur(var(--lg-blur, 22px)) saturate(var(--lg-sat, 205%));
   -webkit-backdrop-filter: blur(var(--lg-blur, 22px)) saturate(var(--lg-sat, 205%));
+  backdrop-filter: blur(var(--lg-blur, 22px)) saturate(var(--lg-sat, 205%));
   box-shadow: var(--lg-fluid-btn-shadow);
   border: var(--lg-border-width, 0.5px) solid var(--lg-fluid-btn-border);
   transition:

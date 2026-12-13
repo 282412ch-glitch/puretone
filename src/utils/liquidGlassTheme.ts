@@ -88,6 +88,11 @@ export function computeLiquidGlassVars(
         '--lg-bright': '1',
         '--lg-contrast': '1',
         '--lg-veil-opacity': '1',
+        '--lg-refract-veil-opacity': '1',
+        '--lg-refract-sat': '100%',
+        '--lg-refract-bg': 'linear-gradient(180deg, rgba(30, 31, 37, 0.99) 0%, rgba(24, 25, 30, 0.99) 100%)',
+        '--lg-refract-droplet-bg': 'linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.09) 100%)',
+        '--lg-refract-shadow': '0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 10px 26px rgba(0, 0, 0, 0.44)',
         '--lg-border-width': '0.5px',
         '--lg-outer-ring': '0 0 0 0.5px rgba(255, 255, 255, 0.08)',
         '--lg-prism-rim': 'none',
@@ -113,6 +118,11 @@ export function computeLiquidGlassVars(
       '--lg-bright': '1',
       '--lg-contrast': '1',
       '--lg-veil-opacity': '1',
+      '--lg-refract-veil-opacity': '1',
+      '--lg-refract-sat': '100%',
+      '--lg-refract-bg': 'linear-gradient(180deg, rgba(255, 255, 255, 0.99) 0%, rgba(247, 249, 252, 0.99) 100%)',
+      '--lg-refract-droplet-bg': 'linear-gradient(180deg, rgba(235, 239, 248, 0.96) 0%, rgba(228, 233, 245, 0.96) 100%)',
+      '--lg-refract-shadow': '0 0 0 0.5px rgba(15, 23, 42, 0.09), 0 8px 22px rgba(15, 23, 42, 0.08)',
       '--lg-border-width': '0.5px',
       '--lg-outer-ring': '0 0 0 0.5px rgba(15, 23, 42, 0.09)',
       '--lg-prism-rim': 'none',
@@ -146,6 +156,11 @@ export function computeLiquidGlassVars(
         '--lg-bright': '1.02',
         '--lg-contrast': '1.01',
         '--lg-veil-opacity': '0.90',
+        '--lg-refract-veil-opacity': '0.90',
+        '--lg-refract-sat': '175%',
+        '--lg-refract-bg': 'linear-gradient(180deg, rgba(42, 44, 54, 0.90) 0%, rgba(24, 26, 34, 0.86) 100%)',
+        '--lg-refract-droplet-bg': 'linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.10) 100%)',
+        '--lg-refract-shadow': '0 0 0 0.5px rgba(255, 255, 255, 0.10), 0 14px 34px rgba(0, 0, 0, 0.52)',
         '--lg-border-width': '1px',
         '--lg-outer-ring': '0 0 0 0.5px rgba(255, 255, 255, 0.10)',
         '--lg-prism-rim': 'inset 0 1px 0 rgba(255, 255, 255, 0.14)',
@@ -171,6 +186,11 @@ export function computeLiquidGlassVars(
       '--lg-bright': '1.01',
       '--lg-contrast': '1.01',
       '--lg-veil-opacity': '0.90',
+      '--lg-refract-veil-opacity': '0.90',
+      '--lg-refract-sat': '175%',
+      '--lg-refract-bg': 'linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(246, 248, 253, 0.88) 100%)',
+      '--lg-refract-droplet-bg': 'linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(238, 243, 253, 0.88) 100%)',
+      '--lg-refract-shadow': '0 0 0 0.5px rgba(15, 23, 42, 0.11), 0 11px 28px rgba(15, 23, 42, 0.11)',
       '--lg-border-width': '1px',
       '--lg-outer-ring': '0 0 0 0.5px rgba(15, 23, 42, 0.11)',
       '--lg-prism-rim': 'inset 0 1px 0 rgba(255, 255, 255, 0.90)',
@@ -209,6 +229,14 @@ export function computeLiquidGlassVars(
         '--lg-bright': '1.08',
         '--lg-contrast': '1.03',
         '--lg-veil-opacity': '0.86',
+        '--lg-refract-veil-opacity': '0.32',
+        '--lg-refract-sat': '185%',
+        '--lg-refract-bg':
+          'linear-gradient(180deg, rgba(44, 48, 66, 0.50) 0%, rgba(20, 22, 34, 0.34) 52%, rgba(36, 40, 56, 0.46) 100%)',
+        '--lg-refract-droplet-bg':
+          'linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(215, 230, 255, 0.12) 52%, rgba(255, 255, 255, 0.18) 100%)',
+        '--lg-refract-shadow':
+          'inset 0 1px 0 rgba(210, 234, 255, 0.26), inset 0 -1px 0 rgba(255, 196, 224, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.54), 0 16px 38px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.30)',
         '--lg-border-width': '1px',
         '--lg-outer-ring': '0 0 0 0.5px rgba(0, 0, 0, 0.62)',
         '--lg-prism-rim':
@@ -240,6 +268,14 @@ export function computeLiquidGlassVars(
       '--lg-bright': '1.03',
       '--lg-contrast': '1.02',
       '--lg-veil-opacity': '0.84',
+      '--lg-refract-veil-opacity': '0.34',
+      '--lg-refract-sat': '185%',
+      '--lg-refract-bg':
+        'linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(246, 250, 255, 0.36) 50%, rgba(255, 255, 255, 0.48) 100%)',
+      '--lg-refract-droplet-bg':
+        'linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(244, 248, 255, 0.68) 52%, rgba(255, 255, 255, 0.82) 100%)',
+      '--lg-refract-shadow':
+        'inset 0 1px 0 rgba(255, 255, 255, 0.82), inset 0 -1px 0 rgba(120, 160, 235, 0.16), 0 0 0 0.5px rgba(15, 23, 42, 0.12), 0 14px 36px rgba(15, 23, 42, 0.14), 0 3px 10px rgba(15, 23, 42, 0.06)',
       '--lg-border-width': '1px',
       '--lg-outer-ring': '0 0 0 0.5px rgba(15, 23, 42, 0.11)',
       '--lg-prism-rim':
@@ -281,6 +317,14 @@ export function computeLiquidGlassVars(
       '--lg-bright': '1.08',
       '--lg-contrast': '1.03',
       '--lg-veil-opacity': '0.70',
+      '--lg-refract-veil-opacity': '0.46',
+      '--lg-refract-sat': '175%',
+      '--lg-refract-bg':
+        'linear-gradient(180deg, rgba(48, 52, 66, 0.60) 0%, rgba(24, 26, 36, 0.48) 52%, rgba(36, 40, 52, 0.56) 100%)',
+      '--lg-refract-droplet-bg':
+        'linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(210, 224, 255, 0.12) 54%, rgba(255, 255, 255, 0.16) 100%)',
+      '--lg-refract-shadow':
+        'inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(145, 190, 255, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.54), 0 14px 36px rgba(0, 0, 0, 0.54), 0 4px 12px rgba(0, 0, 0, 0.30)',
       '--lg-border-width': '1px',
       '--lg-outer-ring': '0 0 0 0.5px rgba(0, 0, 0, 0.58)',
       '--lg-prism-rim':
@@ -312,6 +356,14 @@ export function computeLiquidGlassVars(
     '--lg-bright': '1.03',
     '--lg-contrast': '1.02',
     '--lg-veil-opacity': '0.72',
+    '--lg-refract-veil-opacity': '0.46',
+    '--lg-refract-sat': '175%',
+    '--lg-refract-bg':
+      'linear-gradient(180deg, rgba(255, 255, 255, 0.64) 0%, rgba(244, 248, 255, 0.48) 52%, rgba(252, 253, 255, 0.58) 100%)',
+    '--lg-refract-droplet-bg':
+      'linear-gradient(180deg, rgba(255, 255, 255, 0.80) 0%, rgba(240, 246, 255, 0.56) 54%, rgba(255, 255, 255, 0.72) 100%)',
+    '--lg-refract-shadow':
+      'inset 0 1px 0 rgba(255, 255, 255, 0.88), inset 0 -1px 0 rgba(120, 148, 210, 0.14), 0 0 0 0.5px rgba(15, 23, 42, 0.11), 0 12px 32px rgba(15, 23, 42, 0.12), 0 3px 10px rgba(15, 23, 42, 0.06)',
     '--lg-border-width': '1px',
     '--lg-outer-ring': '0 0 0 0.5px rgba(15, 23, 42, 0.11)',
     '--lg-prism-rim':

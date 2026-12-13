@@ -25,7 +25,9 @@ import NowPlayingSheet from '@/components/NowPlayingSheet.vue';
 import { DesktopShellAsync } from '@/desktop/loadDesktopShell';
 import ComplianceDisclaimerModal, {
   COMPLIANCE_ACCEPTED_KEY,
+  hasComplianceFastMirror,
   shouldShowComplianceDisclaimer,
+  writeComplianceFastMirror,
   type ComplianceAcceptanceRecord,
 } from '@/components/ComplianceDisclaimerModal.vue';
 
@@ -93,8 +95,23 @@ watch(
 
 const splashDone = ref(true);
 const skipInitialSplash = ref(true);
-const complianceReady = ref(false);
+const complianceReady = ref(hasComplianceFastMirror(FALLBACK_APP_VERSION));
 const pendingCompliancePrompt = ref(false);
+let firstFrameNotified = false;
+
+function signalFirstFrameReady() {
+  if (firstFrameNotified) return;
+  firstFrameNotified = true;
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        void echoSystem.notifyFirstFrameReady();
+      });
+    });
+  } else {
+    void echoSystem.notifyFirstFrameReady();
+  }
+}
 const pendingAutoUpdate = ref<ReleaseUpdateInfo | null>(null);
 let autoUpdatePromptTimer: ReturnType<typeof setTimeout> | null = null;
 let nowPlayingPrewarmTimer: ReturnType<typeof setTimeout> | null = null;
@@ -758,6 +775,7 @@ onMounted(async () => {
   // Mandatory compliance disclaimer gate on first launch AND after EVERY version update
   const compliance = await echoSystem.kvGetJson<ComplianceAcceptanceRecord | null>(COMPLIANCE_ACCEPTED_KEY, null);
   if (shouldShowComplianceDisclaimer(compliance, resolvedAppVersion)) {
+    writeComplianceFastMirror('');
     ui.complianceAccepted = false;
     complianceReady.value = false;
     if (splashDone.value) {
@@ -765,9 +783,12 @@ onMounted(async () => {
     } else {
       pendingCompliancePrompt.value = true;
     }
+    signalFirstFrameReady();
   } else {
+    writeComplianceFastMirror(resolvedAppVersion);
     ui.complianceAccepted = true;
     startOnlineServicesOnce();
+    signalFirstFrameReady();
   }
 });
 </script>

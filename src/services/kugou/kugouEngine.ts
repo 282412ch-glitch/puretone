@@ -3562,73 +3562,19 @@ export const kugouApi = {
   },
 
   async getLoginDevices(): Promise<{
-    devices: Array<{
-      id: string;
-      mid: string;
-      deviceName: string;
-      platform: string;
-      appId: string;
-      clientVer: string;
-      tokenTag: string;
-      loginTime: string;
-      ip: string;
-      isCurrent: boolean;
-    }>;
+    ok: boolean;
+    errorMessage?: string;
+    devices: KugouLoginDeviceItem[];
     currentMid: string;
+    currentDfid: string;
   }> {
     await initKugouEngine();
     const currentMid = String(deviceIdentity?.mid || '').trim();
+    const currentDfid = String(deviceIdentity?.dfid || '').trim();
     const res = await callKugouRoute('/login/device', {});
     notifyIfAuthExpired(res);
-    const data = res?.body?.data ?? res?.body ?? {};
-    const rawList = Array.isArray(data?.list)
-      ? data.list
-      : Array.isArray(data?.devices)
-        ? data.devices
-        : Array.isArray(data)
-          ? data
-          : [];
-    const devices = rawList
-      .filter((item: any) => item && typeof item === 'object')
-      .map((item: any, idx: number) => {
-        const mid = String(item.mid ?? item.device_id ?? '').trim();
-        const appId = String(item.appid ?? item.t_appid ?? '').trim();
-        const clientVer = String(item.ver ?? item.clientver ?? item.t_clientver ?? '').trim();
-        const tokenTag = String(item.t ?? item.login_token ?? '').trim();
-        const rawTime = item.login_time ?? item.time ?? item.last_login_time ?? '';
-        let loginTime = '';
-        if (typeof rawTime === 'number' && rawTime > 10_000_000) {
-          const ts = rawTime > 1_000_000_000_000 ? rawTime : rawTime * 1000;
-          const d = new Date(ts);
-          loginTime = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-        } else {
-          loginTime = String(rawTime || '').trim();
-        }
-        const devName =
-          String(item.dev ?? item.device_name ?? item.device ?? item.name ?? item.model ?? '').trim() ||
-          (appId === '3116' ? '酷狗概念版设备' : '酷狗客户端设备');
-        const platform =
-          String(item.plat_name ?? item.os ?? item.platform ?? '').trim() ||
-          (appId === '3116' ? 'Android 概念版' : appId === '1005' ? 'Android / PC' : '在线设备');
-        const isCurrent = Boolean(
-          item.is_current === 1 ||
-            item.is_self === 1 ||
-            (currentMid && mid && mid.toLowerCase() === currentMid.toLowerCase()),
-        );
-        return {
-          id: `${mid || idx}_${tokenTag || appId}`,
-          mid,
-          deviceName: devName,
-          platform,
-          appId,
-          clientVer,
-          tokenTag,
-          loginTime,
-          ip: String(item.ip ?? item.city ?? item.location ?? '').trim(),
-          isCurrent,
-        };
-      });
-    return { devices, currentMid };
+    const parsed = parseKugouLoginDevicesResponse(res?.body, currentMid, currentDfid);
+    return { ...parsed, currentMid, currentDfid };
   },
 
   async kickLoginDevice(target: {
@@ -3656,6 +3602,154 @@ export const kugouApi = {
     }
   },
 };
+
+export interface KugouLoginDeviceItem {
+  id: string;
+  mid: string;
+  dfid: string;
+  deviceName: string;
+  platform: string;
+  loginTypeLabel: string;
+  appId: string;
+  clientVer: string;
+  tokenTag: string;
+  loginTime: string;
+  activeTimeMs: number;
+  ip: string;
+  isCurrent: boolean;
+  canKick: boolean;
+}
+
+const KUGOU_LOGIN_TYPE_LABELS: Record<string, string> = {
+  '0': '账号密码',
+  '1': '手机',
+  '2': '微信',
+  '3': 'QQ',
+  '4': '苹果',
+  '5': '微博',
+  '6': '扫码',
+};
+
+function formatKugouDeviceTime(raw: unknown): { text: string; ms: number } {
+  const s = String(raw ?? '').trim();
+  if (!s) return { text: '', ms: 0 };
+  const num = Number(s);
+  if (Number.isFinite(num) && num > 10_000_000) {
+    const ms = s.length <= 10 ? num * 1000 : num;
+    const d = new Date(ms);
+    if (!Number.isNaN(d.getTime())) {
+      const text = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      return { text, ms };
+    }
+  }
+  const parsed = Date.parse(s);
+  return { text: s, ms: Number.isFinite(parsed) ? parsed : 0 };
+}
+
+/**
+ * Pure parser for KuGou `/v2/get_dev` (`/login/device`) response aligned with `md3Music`'s
+ * `KugouLoginDeviceSnapshot`: reads `data.li` first (with `data.list`/`data.devices` fallback),
+ * matches local device by `mid` or `mt` (dfid), formats `app` / `loc` / `login_type` / `t`,
+ * and sorts current device first followed by most-recent activity.
+ */
+export function parseKugouLoginDevicesResponse(
+  body: Record<string, any> | null | undefined,
+  currentMid = '',
+  currentDfid = '',
+): { ok: boolean; errorMessage?: string; devices: KugouLoginDeviceItem[] } {
+  const b = body && typeof body === 'object' ? body : {};
+  const errCode = b.error_code ?? b.errcode;
+  const status = b.status;
+  const ok =
+    (errCode === undefined || errCode === null || Number(errCode) === 0) &&
+    (status === undefined || status === null || Number(status) === 1);
+
+  if (!ok) {
+    const msg = String(b.error ?? b.errmsg ?? b.msg ?? '').trim() || '获取登录设备失败，登录状态可能已失效';
+    return { ok: false, errorMessage: msg, devices: [] };
+  }
+
+  const data = b.data && typeof b.data === 'object' ? b.data : b;
+  const rawList: any[] = Array.isArray(data?.li)
+    ? data.li
+    : Array.isArray(data?.list)
+      ? data.list
+      : Array.isArray(data?.devices)
+        ? data.devices
+        : Array.isArray(data)
+          ? data
+          : [];
+
+  const localMidNorm = String(currentMid || '').trim().toLowerCase();
+  const localDfidNorm = String(currentDfid || '').trim().toLowerCase();
+
+  const devices: KugouLoginDeviceItem[] = rawList
+    .filter((item) => item && typeof item === 'object')
+    .map((item, idx) => {
+      const mid = String(item.mid ?? item.device_id ?? '').trim();
+      const dfid = String(item.mt ?? item.dfid ?? '').trim();
+      const appId = String(item.appid ?? item.t_appid ?? '').trim();
+      const clientVer = String(item.ver ?? item.clientver ?? item.t_clientver ?? '').trim();
+      const tokenTag = String(item.t ?? item.login_token ?? '').trim();
+      const { text: loginTime, ms: activeTimeMs } = formatKugouDeviceTime(
+        item.t ?? item.login_time ?? item.time ?? item.last_login_time ?? '',
+      );
+      const rawPlatform = String(item.app ?? item.plat_name ?? item.os ?? item.platform ?? '').trim();
+      const rawModel = String(item.dev ?? item.device_name ?? item.device ?? item.name ?? item.model ?? '').trim();
+      const deviceName =
+        rawModel ||
+        (rawPlatform
+          ? /安卓|android/i.test(rawPlatform)
+            ? '酷狗 Android 客户端'
+            : rawPlatform
+          : appId === '3116'
+            ? '酷狗概念版设备'
+            : appId === '1001'
+              ? '酷狗电脑端'
+              : `登录设备 ${idx + 1}`);
+      const platform =
+        rawPlatform ||
+        (appId === '3116' ? '酷狗概念版' : appId === '1001' ? 'Windows PC' : appId === '1014' ? '网页端' : '在线客户端');
+      const loginTypeCode = String(item.login_type ?? '').trim();
+      const loginTypeLabel = KUGOU_LOGIN_TYPE_LABELS[loginTypeCode] || '';
+      const rawLoc = String(item.loc ?? item.ip ?? item.city ?? item.location ?? '').trim();
+
+      const midMatches = Boolean(localMidNorm && mid && mid.toLowerCase() === localMidNorm);
+      const dfidMatches = Boolean(!mid && localDfidNorm && dfid && dfid.toLowerCase() === localDfidNorm);
+      const isCurrent = Boolean(
+        item.is_current === 1 ||
+          item.is_self === 1 ||
+          midMatches ||
+          dfidMatches ||
+          (localDfidNorm && dfid && dfid.toLowerCase() === localDfidNorm && !localMidNorm),
+      );
+      const canKick = Boolean(!isCurrent && mid && tokenTag && appId && clientVer);
+
+      return {
+        id: `${mid || dfid || idx}_${tokenTag || appId}`,
+        mid,
+        dfid,
+        deviceName,
+        platform,
+        loginTypeLabel,
+        appId,
+        clientVer,
+        tokenTag,
+        loginTime,
+        activeTimeMs,
+        ip: rawLoc,
+        isCurrent,
+        canKick,
+      };
+    });
+
+  devices.sort((a, bItem) => {
+    if (a.isCurrent !== bItem.isCurrent) return a.isCurrent ? -1 : 1;
+    return bItem.activeTimeMs - a.activeTimeMs;
+  });
+
+  return { ok: true, devices };
+}
 
 export function extractAccountFromLogin(body: Record<string, any>): AccountProfile | null {
   const data = body?.data && typeof body.data === 'object' ? body.data : body;

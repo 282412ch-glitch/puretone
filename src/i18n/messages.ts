@@ -53,7 +53,7 @@ export const zhCN = {
 
   // Library
   'library.title': '资料库',
-  'library.favorites': '我喜欢的音乐',
+  'library.favorites': '我喜欢',
   'library.recent': '最近播放',
   'library.daily': '每日推荐',
   'library.playlists': '歌单',
@@ -1498,7 +1498,7 @@ export const zhTW: Record<I18nKey, string> = {
   'home.myFavorites': '我喜歡的音樂',
 
   'library.title': '資料庫',
-  'library.favorites': '我喜歡的音樂',
+  'library.favorites': '我喜歡',
   'library.recent': '最近播放',
   'library.daily': '每日推薦',
   'library.playlists': '歌單',

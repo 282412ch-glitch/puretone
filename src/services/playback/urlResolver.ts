@@ -751,7 +751,8 @@ export async function resolvePlayableStream(
   }
 
   // 2. Pluggable external audio.resolver extension hook (strictly inactive unless user installed a plugin)
-  if (enablePluginFallback || forcePluginFallback) {
+  const isExternalPluginTrack = !song.hash && /^ncm_\d+$/i.test(String(song.id || ''));
+  if (enablePluginFallback || forcePluginFallback || (isExternalPluginTrack && hasPluginResolver)) {
     const resolvedExt = await pluginRuntime.resolveFallbackAudio(song, preferredQuality);
     if (resolvedExt) {
       const res: ResolvedStream = {

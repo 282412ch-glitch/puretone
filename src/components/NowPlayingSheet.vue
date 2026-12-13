@@ -2897,8 +2897,8 @@ onUnmounted(() => {
 
 .np-glass-chip {
   background: var(--lg-fluid-btn-bg);
-  backdrop-filter: blur(var(--lg-blur, 22px)) saturate(var(--lg-sat, 180%));
   -webkit-backdrop-filter: blur(var(--lg-blur, 22px)) saturate(var(--lg-sat, 180%));
+  backdrop-filter: blur(var(--lg-blur, 22px)) saturate(var(--lg-sat, 180%));
   box-shadow: var(--lg-fluid-btn-shadow);
   border: 0.5px solid var(--lg-fluid-btn-border);
 }

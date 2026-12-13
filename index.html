@@ -7,13 +7,37 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#0b1336" />
+    <meta id="ml-theme-color" name="theme-color" content="#ffffff" />
     <title>弥音 · MELUNE</title>
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('melune.theme.fast') || 'system';
+          var dark =
+            mode === 'dark' ||
+            (mode !== 'light' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          if (dark) root.classList.add('dark');
+          else root.classList.remove('dark');
+          var bg = dark ? '#000000' : '#ffffff';
+          root.style.backgroundColor = bg;
+          root.style.colorScheme = dark ? 'dark' : 'light';
+          var meta = document.getElementById('ml-theme-color');
+          if (meta) meta.setAttribute('content', bg);
+        } catch (e) {}
+      })();
+    </script>
     <style>
       html,
       body {
         margin: 0;
-        background-color: #0b1336;
+        background-color: #ffffff;
+      }
+      html.dark,
+      html.dark body {
+        background-color: #000000;
       }
     </style>
   </head>

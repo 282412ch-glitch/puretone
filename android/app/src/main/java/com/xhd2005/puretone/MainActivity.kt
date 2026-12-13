@@ -7,9 +7,11 @@ import android.graphics.drawable.ColorDrawable
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import com.getcapacitor.BridgeActivity
 import com.xhd2005.puretone.overlay.DesktopLyricsOverlayManager
@@ -47,6 +49,16 @@ class MainActivity : BridgeActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Hold the native AndroidX SplashScreen smoothly until Vue paints its very first frame
+        // (hard-capped at 900ms) so cold launches NEVER flash a blank white or navy intermediate screen.
+        val launchStartedAtMs = SystemClock.elapsedRealtime()
+        EchoSystemPlugin.isFirstFrameReady = false
+        val splashScreen = installSplashScreen()
+        splashScreen.setKeepOnScreenCondition {
+            !EchoSystemPlugin.isFirstFrameReady &&
+                (SystemClock.elapsedRealtime() - launchStartedAtMs) < 900L
+        }
+
         activeActivityRef = WeakReference(this)
         // Strictly allow WebView remote debugging in Debug builds only (never leak tokens in Release)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
@@ -61,10 +73,12 @@ class MainActivity : BridgeActivity() {
 
         // Edge-to-edge layout for iOS 26 Liquid Glass full-bleed bars & punch-hole safe fullscreen landscape
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        // Lock deep dark window + WebView backdrop so async WebView resize during rotation never exposes white
-        val deepBackdrop = Color.parseColor("#0B1336")
-        window.setBackgroundDrawable(ColorDrawable(deepBackdrop))
-        bridge?.webView?.setBackgroundColor(deepBackdrop)
+        // Match system Day/Night canvas immediately so first paint never flashes navy or mismatched white
+        val isNightMode =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val initialBackdrop = Color.parseColor(if (isNightMode) "#0A0A0D" else "#FFFFFF")
+        window.setBackgroundDrawable(ColorDrawable(initialBackdrop))
+        bridge?.webView?.setBackgroundColor(initialBackdrop)
         bridge?.webView?.let { wv ->
             // Strictly prevent ColorOS / OriginOS / HyperOS OEM Force Dark from inverting MELUNE's own OLED Dark & Light palettes
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

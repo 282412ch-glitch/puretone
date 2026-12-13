@@ -28,11 +28,14 @@ describe('v2.5.5 Zero-White-Flash Native Fluid Curtain & Rotation Handshake', ()
 
   it('locks all 3 dark backdrop layers across Android theme, MainActivity and CSS', () => {
     const stylesXml = readFile('android/app/src/main/res/values/styles.xml');
-    expect(stylesXml).toContain('<item name="android:windowBackground">#0B1336</item>');
+    expect(stylesXml).toContain('<item name="android:windowBackground">#FFFFFF</item>');
+
+    const stylesNightXml = readFile('android/app/src/main/res/values-night/styles.xml');
+    expect(stylesNightXml).toContain('<item name="android:windowBackground">#0A0A0D</item>');
 
     const mainAct = readFile('android/app/src/main/java/com/xhd2005/puretone/MainActivity.kt');
-    expect(mainAct).toContain('ColorDrawable(deepBackdrop)');
-    expect(mainAct).toContain('bridge?.webView?.setBackgroundColor(deepBackdrop)');
+    expect(mainAct).toContain('ColorDrawable(initialBackdrop)');
+    expect(mainAct).toContain('bridge?.webView?.setBackgroundColor(initialBackdrop)');
 
     const css = readFile('src/styles/apple-music.css');
     expect(css).toContain('html.np-dark-backdrop');

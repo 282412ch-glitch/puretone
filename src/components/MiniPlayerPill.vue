@@ -13,12 +13,15 @@ import { useNetworkStore } from '@/stores/network';
 import { usePluginsStore } from '@/stores/plugins';
 import { useConnectStore } from '@/services/sync/meluneConnectService';
 import { echoSystem } from '@/native/echoSystem';
+import { useOpticalGlassLens } from '@/composables/useOpticalGlassLens';
 
 const player = usePlayerStore();
 const ui = useUiStore();
 const network = useNetworkStore();
 const plugins = usePluginsStore();
 const connect = useConnectStore();
+const miniPillRef = ref<HTMLElement | null>(null);
+useOpticalGlassLens(miniPillRef, 'pill', 22);
 
 const isWeakLoading = computed(
   () =>
@@ -143,7 +146,8 @@ function onTouchCancel() {
 <template>
   <div
     v-if="player.currentSong"
-    class="mini-pill lg-capsule"
+    ref="miniPillRef"
+    class="mini-pill lg-capsule lg-optical-lens"
     :style="pillTransformStyle"
     role="button"
     tabindex="0"
@@ -255,7 +259,6 @@ function onTouchCancel() {
   gap: 11px;
   cursor: pointer;
   overflow: hidden;
-  will-change: transform;
 }
 
 .mini-ambient-glow {

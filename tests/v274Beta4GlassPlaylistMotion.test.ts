@@ -94,7 +94,7 @@ describe('MELUNE v2.7.4-beta.4 — 4-Tier Optical Liquid Glass, Ergonomic Playli
 
     // AppShell binds .bottom-veil opacity dynamically so refraction shines through
     const appShell = read('src/layouts/AppShell.vue');
-    expect(appShell).toContain('opacity: var(--lg-veil-opacity');
+    expect(appShell).toContain('var(--lg-veil-opacity');
     expect(appShell).not.toContain('is-receded');
   });
 
@@ -168,10 +168,10 @@ describe('MELUNE v2.7.4-beta.4 — 4-Tier Optical Liquid Glass, Ergonomic Playli
   it('aligns v2.7.4-beta.5 metadata & App Store structured CHANGELOG cleanly', () => {
     const pkg = JSON.parse(read('package.json'));
     const gradle = read('android/app/build.gradle');
-    expect(pkg.version).toBe('2.8.3-beta.1');
-    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.1');
-    expect(gradle).toContain('versionCode 72');
-    expect(gradle).toContain('versionName "2.8.3-beta.1"');
+    expect(pkg.version).toBe('2.8.3-beta.2');
+    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.2');
+    expect(gradle).toContain('versionCode 73');
+    expect(gradle).toContain('versionName "2.8.3-beta.2"');
 
     const changelog = read('CHANGELOG.md');
     for (const ver of ['2.7.4-beta.4', '2.7.4-beta.5']) {
