@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, UNIX_EPOCH};
 
@@ -15,6 +15,7 @@ use lofty::probe::Probe;
 use lofty::tag::{ItemKey, Tag, TagItem, TagType};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde::{Deserialize, Serialize};
+use md5::Md5;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -26,6 +27,46 @@ use crate::http::HttpState;
 const AUDIO_EXTENSIONS: [&str; 11] = [
     "flac", "mp3", "wav", "m4a", "aac", "ogg", "opus", "alac", "dsf", "dff", "dsd",
 ];
+
+const CLOUD_UPLOAD_EXTENSIONS: [&str; 9] = [
+    "mp3", "flac", "wav", "m4a", "aac", "ogg", "ape", "wma", "opus",
+];
+
+pub const MAX_CLOUD_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
+const MAX_UPLOAD_SLICE_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadAudioProbeResult {
+    pub path: String,
+    pub file_name: String,
+    pub ext: String,
+    pub size_bytes: u64,
+    pub md5: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_ms: u64,
+    pub bitrate_kbps: u32,
+    pub too_large: bool,
+    pub supported: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileSliceBase64Result {
+    pub base64: String,
+    pub bytes_read: usize,
+    pub eof: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanUploadFolderResult {
+    pub paths: Vec<String>,
+    pub skipped_too_large: usize,
+    pub skipped_unsupported: usize,
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1143,6 +1184,211 @@ pub fn echo_sys_cancel_download(
     }
 }
 
+pub fn probe_upload_file_sync(path: &Path) -> Result<UploadAudioProbeResult, String> {
+    if !path.is_file() {
+        return Err("文件不存在或无法读取".to_string());
+    }
+    let meta = fs::metadata(path).map_err(|e| format!("读取文件信息失败: {e}"))?;
+    let size_bytes = meta.len();
+    let file_name = path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "audio.mp3".to_string());
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| file_name.clone());
+
+    let supported = CLOUD_UPLOAD_EXTENSIONS.contains(&ext.as_str());
+    let too_large = size_bytes == 0 || size_bytes > MAX_CLOUD_UPLOAD_BYTES;
+
+    let mut title = stem;
+    let mut artist = String::new();
+    let mut album = String::new();
+    let mut duration_ms = 0u64;
+    let mut bitrate_kbps = 0u32;
+
+    if supported && !too_large {
+        if let Ok(tagged) = Probe::open(path).and_then(|p| p.read()) {
+            duration_ms = tagged.properties().duration().as_millis() as u64;
+            bitrate_kbps = tagged.properties().audio_bitrate().unwrap_or(0);
+            if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
+                if let Some(t) = tag.title().filter(|v| !v.trim().is_empty()) {
+                    title = t.trim().to_string();
+                }
+                if let Some(a) = tag.artist().filter(|v| !v.trim().is_empty()) {
+                    artist = a.trim().to_string();
+                }
+                if let Some(al) = tag.album().filter(|v| !v.trim().is_empty()) {
+                    album = al.trim().to_string();
+                }
+            }
+        }
+    }
+
+    let md5 = if supported && !too_large {
+        let mut f = File::open(path).map_err(|e| format!("打开文件计算 MD5 失败: {e}"))?;
+        let mut hasher = Md5::new();
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let n = f.read(&mut buf).map_err(|e| format!("读取文件失败: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        hex::encode(hasher.finalize())
+    } else {
+        String::new()
+    };
+
+    Ok(UploadAudioProbeResult {
+        path: path.to_string_lossy().to_string(),
+        file_name,
+        ext,
+        size_bytes,
+        md5,
+        title,
+        artist,
+        album,
+        duration_ms,
+        bitrate_kbps,
+        too_large,
+        supported,
+    })
+}
+
+pub fn read_file_slice_base64_sync(
+    path: &Path,
+    offset: u64,
+    length: usize,
+) -> Result<FileSliceBase64Result, String> {
+    if !path.is_file() {
+        return Err("文件不存在".to_string());
+    }
+    let meta = fs::metadata(path).map_err(|e| format!("读取文件大小失败: {e}"))?;
+    let total = meta.len();
+    if offset >= total || length == 0 {
+        return Ok(FileSliceBase64Result {
+            base64: String::new(),
+            bytes_read: 0,
+            eof: true,
+        });
+    }
+    let want = length.min(MAX_UPLOAD_SLICE_BYTES).min((total - offset) as usize);
+    let mut file = File::open(path).map_err(|e| format!("打开文件失败: {e}"))?;
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|e| format!("定位文件切片失败: {e}"))?;
+    let mut buf = vec![0u8; want];
+    let mut total_read = 0usize;
+    while total_read < want {
+        let n = file
+            .read(&mut buf[total_read..])
+            .map_err(|e| format!("读取文件切片失败: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        total_read += n;
+    }
+    buf.truncate(total_read);
+    let eof = offset + (total_read as u64) >= total;
+    Ok(FileSliceBase64Result {
+        base64: BASE64.encode(&buf),
+        bytes_read: total_read,
+        eof,
+    })
+}
+
+pub fn scan_folder_upload_paths_sync(folder: &Path) -> Result<ScanUploadFolderResult, String> {
+    if !folder.is_dir() {
+        return Err("所选路径不是有效文件夹".to_string());
+    }
+    let mut paths = Vec::new();
+    let mut skipped_too_large = 0usize;
+    let mut skipped_unsupported = 0usize;
+    for entry in WalkDir::new(folder).follow_links(false).into_iter().flatten() {
+        if paths.len() >= 500 {
+            break;
+        }
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let p = entry.path();
+        let ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_lowercase())
+            .unwrap_or_default();
+        if !CLOUD_UPLOAD_EXTENSIONS.contains(&ext.as_str()) {
+            skipped_unsupported += 1;
+            continue;
+        }
+        let len = fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        if len == 0 || len > MAX_CLOUD_UPLOAD_BYTES {
+            skipped_too_large += 1;
+            continue;
+        }
+        paths.push(p.to_string_lossy().to_string());
+    }
+    Ok(ScanUploadFolderResult {
+        paths,
+        skipped_too_large,
+        skipped_unsupported,
+    })
+}
+
+#[tauri::command]
+pub async fn echo_sys_probe_upload_file(path: String) -> Result<UploadAudioProbeResult, String> {
+    let clean = normalize_local_fs_path_basic(&path);
+    tokio::task::spawn_blocking(move || probe_upload_file_sync(Path::new(&clean)))
+        .await
+        .map_err(|e| format!("探针任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn echo_sys_read_file_slice_base64(
+    path: String,
+    offset: u64,
+    length: usize,
+) -> Result<FileSliceBase64Result, String> {
+    let clean = normalize_local_fs_path_basic(&path);
+    tokio::task::spawn_blocking(move || read_file_slice_base64_sync(Path::new(&clean), offset, length))
+        .await
+        .map_err(|e| format!("读取分片任务失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn echo_sys_scan_folder_upload_paths(
+    folder_path: String,
+) -> Result<ScanUploadFolderResult, String> {
+    let clean = normalize_local_fs_path_basic(&folder_path);
+    tokio::task::spawn_blocking(move || scan_folder_upload_paths_sync(Path::new(&clean)))
+        .await
+        .map_err(|e| format!("扫描文件夹任务失败: {e}"))?
+}
+
+fn normalize_local_fs_path_basic(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(stripped) = trimmed.strip_prefix("file:///") {
+        if stripped.len() >= 2 && stripped.as_bytes()[1] == b':' {
+            return stripped.replace('/', "\\");
+        }
+        return format!("/{stripped}");
+    }
+    if let Some(stripped) = trimmed.strip_prefix("file://") {
+        if stripped.len() >= 2 && stripped.as_bytes()[1] == b':' {
+            return stripped.replace('/', "\\");
+        }
+        return stripped.to_string();
+    }
+    trimmed.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1169,6 +1415,42 @@ mod tests {
 
         // Non-image files are safely rejected by read_cover_file_as_data_url
         assert!(read_cover_file_as_data_url(&audio).is_none());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn streams_upload_md5_and_exact_slices() {
+        let dir = std::env::temp_dir().join(format!("melune_upload_slice_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let sample = dir.join("demo_track.mp3");
+        let payload = b"hello melune cloud streaming upload!";
+        fs::write(&sample, payload).unwrap();
+
+        let probe = probe_upload_file_sync(&sample).unwrap();
+        assert!(probe.supported);
+        assert!(!probe.too_large);
+        assert_eq!(probe.size_bytes, payload.len() as u64);
+        assert_eq!(probe.md5.len(), 32);
+        // Verify MD5 against direct digest
+        let mut h = Md5::new();
+        h.update(payload);
+        assert_eq!(probe.md5, hex::encode(h.finalize()));
+
+        let s1 = read_file_slice_base64_sync(&sample, 0, 12).unwrap();
+        assert_eq!(s1.bytes_read, 12);
+        assert!(!s1.eof);
+        assert_eq!(BASE64.decode(&s1.base64).unwrap(), &payload[..12]);
+
+        let s2 = read_file_slice_base64_sync(&sample, 12, 1024).unwrap();
+        assert_eq!(s2.bytes_read, payload.len() - 12);
+        assert!(s2.eof);
+        assert_eq!(BASE64.decode(&s2.base64).unwrap(), &payload[12..]);
+
+        let scanned = scan_folder_upload_paths_sync(&dir).unwrap();
+        assert_eq!(scanned.paths.len(), 1);
+        assert_eq!(scanned.skipped_too_large, 0);
 
         let _ = fs::remove_dir_all(&dir);
     }

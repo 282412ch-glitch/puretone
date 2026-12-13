@@ -32,6 +32,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -268,6 +269,7 @@ class EchoSystemPlugin : Plugin() {
 
         activity?.runOnUiThread {
             val root = activity.window?.decorView ?: return@runOnUiThread
+            val isNativeCarHeadUnit = DeviceFormFactorDetector.detect(context).formFactor == "car"
             ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
                 val sysBars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
@@ -275,10 +277,12 @@ class EchoSystemPlugin : Plugin() {
                 val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
                 val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
                 val payload = JSObject().apply {
-                    put("top", Math.round(sysBars.top / density))
-                    put("bottom", Math.round(sysBars.bottom / density))
-                    put("left", Math.round(sysBars.left / density))
-                    put("right", Math.round(sysBars.right / density))
+                    // On Android Automotive OS (setDecorFitsSystemWindows = true), the OS already frames
+                    // the WebView cleanly between the opaque top status bar and bottom HVAC bar — zero double padding.
+                    put("top", if (isNativeCarHeadUnit) 0 else Math.round(sysBars.top / density))
+                    put("bottom", if (isNativeCarHeadUnit) 0 else Math.round(sysBars.bottom / density))
+                    put("left", if (isNativeCarHeadUnit) 0 else Math.round(sysBars.left / density))
+                    put("right", if (isNativeCarHeadUnit) 0 else Math.round(sysBars.right / density))
                     put("imeBottom", Math.round(ime.bottom / density))
                 }
                 latestInsets = payload
@@ -816,6 +820,7 @@ class EchoSystemPlugin : Plugin() {
             @Suppress("DEPRECATION")
             pkgInfo?.versionCode ?: BuildConfig.VERSION_CODE
         }
+        val formFactor = DeviceFormFactorDetector.detect(context)
         call.resolve(
             JSObject()
                 .put("openNowPlaying", openNowPlaying)
@@ -823,7 +828,10 @@ class EchoSystemPlugin : Plugin() {
                 .put("pendingOpenPluginId", openPluginId)
                 .put("playbackServiceActive", com.xhd2005.puretone.player.EchoPlaybackService.isWarmResumeEligible())
                 .put("versionName", pkgInfo?.versionName ?: BuildConfig.VERSION_NAME)
-                .put("versionCode", versionCode),
+                .put("versionCode", versionCode)
+                .put("detectedFormFactor", formFactor.formFactor)
+                .put("detectedFormFactorReason", formFactor.reason)
+                .put("isUltraWide", formFactor.isUltraWide),
         )
     }
 
@@ -1089,6 +1097,392 @@ class EchoSystemPlugin : Plugin() {
                 .put("path", relPath)
                 .put("label", label),
         )
+    }
+
+    @PluginMethod
+    fun pickLocalAudioFiles(call: PluginCall) {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "audio/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                putExtra(
+                    Intent.EXTRA_MIME_TYPES,
+                    arrayOf(
+                        "audio/*",
+                        "audio/mpeg",
+                        "audio/flac",
+                        "audio/x-flac",
+                        "audio/wav",
+                        "audio/x-wav",
+                        "audio/mp4",
+                        "audio/m4a",
+                        "audio/ogg",
+                        "audio/aac",
+                        "application/ogg",
+                    ),
+                )
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                )
+            }
+            startActivityForResult(call, intent, "handlePickLocalAudioFiles")
+        } catch (_: Exception) {
+            call.resolve(JSObject().put("cancelled", true).put("paths", JSArray()))
+        }
+    }
+
+    @ActivityCallback
+    private fun handlePickLocalAudioFiles(call: PluginCall?, result: ActivityResult) {
+        if (call == null) return
+        val data = result.data
+        if (result.resultCode != Activity.RESULT_OK || data == null) {
+            call.resolve(JSObject().put("cancelled", true).put("paths", JSArray()))
+            return
+        }
+        val uris = ArrayList<Uri>()
+        data.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i)?.uri?.let { uris.add(it) }
+            }
+        }
+        if (uris.isEmpty()) {
+            data.data?.let { uris.add(it) }
+        }
+        val paths = JSArray()
+        for (u in uris) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    u,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (_: Exception) {
+            }
+            paths.put(u.toString())
+        }
+        call.resolve(
+            JSObject()
+                .put("cancelled", paths.length() == 0)
+                .put("paths", paths),
+        )
+    }
+
+    @PluginMethod
+    fun probeUploadAudioFile(call: PluginCall) {
+        val rawUri = call.getString("uri")?.trim().orEmpty()
+        if (rawUri.isEmpty()) {
+            call.reject("Missing uri")
+            return
+        }
+        ioExecutor.execute {
+            try {
+                val maxBytes = 100L * 1024L * 1024L
+                val supportedExts = setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "ape", "wma", "opus")
+                val parsedUri = Uri.parse(rawUri)
+                val isFileScheme = parsedUri.scheme.isNullOrEmpty() || parsedUri.scheme.equals("file", ignoreCase = true)
+
+                var fileName = ""
+                var sizeBytes = -1L
+
+                if (isFileScheme) {
+                    val file = File(if (parsedUri.scheme == "file") (parsedUri.path ?: rawUri) else rawUri)
+                    if (!file.isFile) {
+                        call.reject("文件不存在或无法访问")
+                        return@execute
+                    }
+                    fileName = file.name
+                    sizeBytes = file.length()
+                } else {
+                    context.contentResolver.query(
+                        parsedUri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                        null,
+                        null,
+                        null,
+                    )?.use { c ->
+                        if (c.moveToFirst()) {
+                            val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                            if (nameIdx >= 0) fileName = c.getString(nameIdx).orEmpty()
+                            if (sizeIdx >= 0 && !c.isNull(sizeIdx)) sizeBytes = c.getLong(sizeIdx)
+                        }
+                    }
+                    if (fileName.isBlank()) {
+                        fileName = parsedUri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "audio.mp3"
+                    }
+                }
+
+                val ext = fileName.substringAfterLast('.', "").lowercase()
+                val supported = supportedExts.contains(ext)
+                var title = fileName.substringBeforeLast('.', fileName)
+                var artist = ""
+                var album = ""
+                var durationMs = 0L
+                var bitrateKbps = 0
+
+                if (supported && (sizeBytes < 0L || sizeBytes <= maxBytes)) {
+                    val mmr = MediaMetadataRetriever()
+                    try {
+                        if (isFileScheme) {
+                            mmr.setDataSource(if (parsedUri.scheme == "file") (parsedUri.path ?: rawUri) else rawUri)
+                        } else {
+                            mmr.setDataSource(context, parsedUri)
+                        }
+                        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim()?.takeIf { it.isNotEmpty() }?.let { title = it }
+                        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.trim()?.takeIf { it.isNotEmpty() }?.let { artist = it }
+                        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim()?.takeIf { it.isNotEmpty() }?.let { album = it }
+                        durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                        val rawBr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull() ?: 0L
+                        bitrateKbps = if (rawBr > 10000L) (rawBr / 1000L).toInt() else rawBr.toInt()
+                    } catch (_: Exception) {
+                    } finally {
+                        try { mmr.release() } catch (_: Exception) {}
+                    }
+                }
+
+                var md5Hex = ""
+                var countedBytes = 0L
+                var exceeded = sizeBytes > maxBytes
+                if (supported && !exceeded) {
+                    val input = if (isFileScheme) {
+                        FileInputStream(if (parsedUri.scheme == "file") (parsedUri.path ?: rawUri) else rawUri)
+                    } else {
+                        context.contentResolver.openInputStream(parsedUri)
+                    } ?: run {
+                        call.reject("无法读取所选音频文件流")
+                        return@execute
+                    }
+                    input.use { stream ->
+                        val digest = MessageDigest.getInstance("MD5")
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = stream.read(buf)
+                            if (read <= 0) break
+                            countedBytes += read
+                            if (countedBytes > maxBytes) {
+                                exceeded = true
+                                break
+                            }
+                            digest.update(buf, 0, read)
+                        }
+                        if (!exceeded) {
+                            md5Hex = digest.digest().joinToString("") { "%02x".format(it) }
+                        }
+                    }
+                    if (sizeBytes <= 0L) sizeBytes = countedBytes
+                }
+
+                val tooLarge = exceeded || sizeBytes <= 0L || sizeBytes > maxBytes
+                call.resolve(
+                    JSObject()
+                        .put("path", rawUri)
+                        .put("fileName", fileName)
+                        .put("ext", ext)
+                        .put("sizeBytes", sizeBytes.coerceAtLeast(0L))
+                        .put("md5", md5Hex)
+                        .put("title", title)
+                        .put("artist", artist)
+                        .put("album", album)
+                        .put("durationMs", durationMs)
+                        .put("bitrateKbps", bitrateKbps)
+                        .put("tooLarge", tooLarge)
+                        .put("supported", supported),
+                )
+            } catch (e: Exception) {
+                call.reject("读取文件元信息失败: ${e.message}", e)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun readAudioFileSliceBase64(call: PluginCall) {
+        val rawUri = call.getString("uri")?.trim().orEmpty()
+        val offset = (call.getDouble("offset")?.toLong() ?: call.getInt("offset")?.toLong() ?: 0L).coerceAtLeast(0L)
+        val length = (call.getInt("length") ?: (1024 * 1024)).coerceIn(1, 4 * 1024 * 1024)
+        if (rawUri.isEmpty()) {
+            call.reject("Missing uri")
+            return
+        }
+        ioExecutor.execute {
+            try {
+                val parsedUri = Uri.parse(rawUri)
+                val isFileScheme = parsedUri.scheme.isNullOrEmpty() || parsedUri.scheme.equals("file", ignoreCase = true)
+                val outBuf = ByteArray(length)
+                var totalRead = 0
+                var eof = false
+
+                if (isFileScheme) {
+                    val file = File(if (parsedUri.scheme == "file") (parsedUri.path ?: rawUri) else rawUri)
+                    val fileLen = file.length()
+                    if (offset >= fileLen) {
+                        call.resolve(JSObject().put("base64", "").put("bytesRead", 0).put("eof", true))
+                        return@execute
+                    }
+                    FileInputStream(file).use { fis ->
+                        fis.channel.position(offset)
+                        while (totalRead < length) {
+                            val n = fis.read(outBuf, totalRead, length - totalRead)
+                            if (n <= 0) {
+                                eof = true
+                                break
+                            }
+                            totalRead += n
+                        }
+                    }
+                    if (offset + totalRead >= fileLen) eof = true
+                } else {
+                    var readViaPfd = false
+                    try {
+                        context.contentResolver.openFileDescriptor(parsedUri, "r")?.use { pfd ->
+                            val statSize = pfd.statSize
+                            if (statSize >= 0L && offset >= statSize) {
+                                call.resolve(JSObject().put("base64", "").put("bytesRead", 0).put("eof", true))
+                                return@execute
+                            }
+                            FileInputStream(pfd.fileDescriptor).use { fis ->
+                                fis.channel.position(offset)
+                                while (totalRead < length) {
+                                    val n = fis.read(outBuf, totalRead, length - totalRead)
+                                    if (n <= 0) {
+                                        eof = true
+                                        break
+                                    }
+                                    totalRead += n
+                                }
+                            }
+                            if (statSize >= 0L && offset + totalRead >= statSize) eof = true
+                            readViaPfd = true
+                        }
+                    } catch (_: Exception) {
+                        readViaPfd = false
+                        totalRead = 0
+                        eof = false
+                    }
+                    if (!readViaPfd) {
+                        val stream = context.contentResolver.openInputStream(parsedUri)
+                            ?: run {
+                                call.reject("无法打开音频文件流")
+                                return@execute
+                            }
+                        stream.use { s ->
+                            var remainingSkip = offset
+                            val skipScratch = ByteArray(64 * 1024)
+                            while (remainingSkip > 0L) {
+                                val skipped = s.skip(remainingSkip)
+                                if (skipped > 0L) {
+                                    remainingSkip -= skipped
+                                } else {
+                                    val r = s.read(skipScratch, 0, minOf(skipScratch.size.toLong(), remainingSkip).toInt())
+                                    if (r <= 0) {
+                                        eof = true
+                                        break
+                                    }
+                                    remainingSkip -= r
+                                }
+                            }
+                            if (!eof) {
+                                while (totalRead < length) {
+                                    val n = s.read(outBuf, totalRead, length - totalRead)
+                                    if (n <= 0) {
+                                        eof = true
+                                        break
+                                    }
+                                    totalRead += n
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val encoded = if (totalRead > 0) Base64.encodeToString(outBuf, 0, totalRead, Base64.NO_WRAP) else ""
+                call.resolve(
+                    JSObject()
+                        .put("base64", encoded)
+                        .put("bytesRead", totalRead)
+                        .put("eof", eof),
+                )
+            } catch (e: Exception) {
+                call.reject("读取音频分片失败: ${e.message}", e)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun scanUploadFolderPaths(call: PluginCall) {
+        val rawTreeUri = call.getString("treeUri")?.trim().orEmpty()
+        if (rawTreeUri.isEmpty()) {
+            call.reject("Missing treeUri")
+            return
+        }
+        ioExecutor.execute {
+            try {
+                val maxBytes = 100L * 1024L * 1024L
+                val supportedExts = setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "ape", "wma", "opus")
+                val treeUri = Uri.parse(rawTreeUri)
+                val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                val paths = JSArray()
+                var skippedTooLarge = 0
+                var skippedUnsupported = 0
+
+                val queue = ArrayDeque<String>()
+                queue.add(rootDocId)
+                var visitedDirs = 0
+
+                while (queue.isNotEmpty() && paths.length() < 300 && visitedDirs < 80) {
+                    val dirDocId = queue.removeFirst()
+                    visitedDirs += 1
+                    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId)
+                    context.contentResolver.query(
+                        childrenUri,
+                        arrayOf(
+                            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                            DocumentsContract.Document.COLUMN_MIME_TYPE,
+                            DocumentsContract.Document.COLUMN_SIZE,
+                        ),
+                        null,
+                        null,
+                        null,
+                    )?.use { cursor ->
+                        val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                        val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                        val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                        val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                        while (cursor.moveToNext() && paths.length() < 300) {
+                            val childId = if (idIdx >= 0) cursor.getString(idIdx).orEmpty() else continue
+                            val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
+                            val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx).orEmpty() else ""
+                            val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else 0L
+                            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                queue.add(childId)
+                                continue
+                            }
+                            val ext = name.substringAfterLast('.', "").lowercase()
+                            if (!supportedExts.contains(ext)) {
+                                skippedUnsupported += 1
+                                continue
+                            }
+                            if (size > maxBytes) {
+                                skippedTooLarge += 1
+                                continue
+                            }
+                            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                            paths.put(docUri.toString())
+                        }
+                    }
+                }
+
+                call.resolve(
+                    JSObject()
+                        .put("paths", paths)
+                        .put("skippedTooLarge", skippedTooLarge)
+                        .put("skippedUnsupported", skippedUnsupported),
+                )
+            } catch (e: Exception) {
+                call.reject("扫描文件夹音频失败: ${e.message}", e)
+            }
+        }
     }
 
     @PluginMethod
@@ -3580,6 +3974,15 @@ class EchoSystemPlugin : Plugin() {
             } else {
                 pendingDeepLink = uri
             }
+        }
+
+        fun dispatchTvKeyEvent(key: String): Boolean {
+            val plugin = instance ?: return false
+            if (!plugin.hasListeners("tvKey")) return false
+            plugin.uiHandler.post {
+                plugin.notifyListeners("tvKey", JSObject().put("key", key))
+            }
+            return true
         }
 
         fun dispatchOpenPluginIntent(pluginId: String) {

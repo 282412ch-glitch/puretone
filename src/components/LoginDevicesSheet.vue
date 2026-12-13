@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Icon } from '@iconify/vue';
+import iconChevronDown from '@iconify/icons-tabler/chevron-down';
 import iconDevices from '@iconify/icons-tabler/devices';
 import iconDeviceMobile from '@iconify/icons-tabler/device-mobile';
 import iconDeviceDesktop from '@iconify/icons-tabler/device-desktop';
 import iconRefresh from '@iconify/icons-tabler/refresh';
 import iconLogout from '@iconify/icons-tabler/logout';
 import iconX from '@iconify/icons-tabler/x';
-import { kugouApi, type KugouLoginDeviceItem } from '@/services/kugou/kugouEngine';
+import {
+  groupKugouLoginDevices,
+  kugouApi,
+  type KugouLoginDeviceGroup,
+  type KugouLoginDeviceItem,
+} from '@/services/kugou/kugouEngine';
 import { useUiStore } from '@/stores/ui';
 import { echoSystem } from '@/native/echoSystem';
 
@@ -23,7 +29,55 @@ const ui = useUiStore();
 const loading = ref(false);
 const errorMsg = ref('');
 const devices = ref<KugouLoginDeviceItem[]>([]);
-const kickingId = ref('');
+const kickingKey = ref('');
+const expandedGroups = ref<Set<string>>(new Set());
+
+const deviceGroups = computed<KugouLoginDeviceGroup[]>(() => groupKugouLoginDevices(devices.value));
+
+const headerBadgeText = computed(() => {
+  const gCount = deviceGroups.value.length;
+  const sCount = devices.value.length;
+  if (sCount <= 0) return '';
+  return gCount === sCount ? `${gCount} 台` : `${gCount} 台 · ${sCount} 会话`;
+});
+
+function formatShortActiveTime(raw: string): string {
+  const clean = String(raw || '').trim();
+  if (!clean) return '';
+  const nowYear = String(new Date().getFullYear());
+  if (clean.startsWith(`${nowYear}-`)) {
+    return clean.slice(nowYear.length + 1);
+  }
+  return clean;
+}
+
+function formatShortPlatform(raw: string): string {
+  return String(raw || '')
+    .replace(/^安卓酷狗概念版$/i, '酷狗概念版')
+    .replace(/^安卓酷狗音乐$/i, '酷狗安卓')
+    .trim();
+}
+
+function formatDeviceSubtitle(dev: KugouLoginDeviceItem, includeMidTail = false): string {
+  const parts: string[] = [];
+  const plat = formatShortPlatform(dev.platform);
+  if (plat) parts.push(plat);
+  const t = formatShortActiveTime(dev.loginTime);
+  if (t) parts.push(t);
+  if (dev.ip) parts.push(dev.ip);
+  if (includeMidTail && dev.mid) {
+    parts.push(`#${dev.mid.slice(-4)}`);
+  }
+  return parts.join(' · ') || '在线会话';
+}
+
+function toggleGroupExpand(key: string) {
+  echoSystem.haptic('selection');
+  const next = new Set(expandedGroups.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  expandedGroups.value = next;
+}
 
 async function loadDevices() {
   loading.value = true;
@@ -44,9 +98,9 @@ async function loadDevices() {
 }
 
 async function kickDevice(dev: KugouLoginDeviceItem) {
-  if (!dev.canKick || dev.isCurrent || kickingId.value) return;
+  if (!dev.canKick || dev.isCurrent || kickingKey.value) return;
   echoSystem.haptic('medium');
-  kickingId.value = dev.id;
+  kickingKey.value = dev.id;
   try {
     const res = await kugouApi.kickLoginDevice({
       mid: dev.mid,
@@ -62,7 +116,39 @@ async function kickDevice(dev: KugouLoginDeviceItem) {
       ui.showToast(res.message || '下线失败，请稍后重试');
     }
   } finally {
-    kickingId.value = '';
+    kickingKey.value = '';
+  }
+}
+
+async function kickGroup(group: KugouLoginDeviceGroup) {
+  const targets = group.kickableSessions;
+  if (!targets.length || kickingKey.value) return;
+  if (targets.length === 1) {
+    await kickDevice(targets[0]);
+    return;
+  }
+  echoSystem.haptic('medium');
+  kickingKey.value = group.key;
+  const succeededIds = new Set<string>();
+  try {
+    for (const dev of targets) {
+      const res = await kugouApi.kickLoginDevice({
+        mid: dev.mid,
+        tokenTag: dev.tokenTag,
+        appId: dev.appId,
+        clientVer: dev.clientVer,
+      });
+      if (res.ok) succeededIds.add(dev.id);
+    }
+    if (succeededIds.size > 0) {
+      devices.value = devices.value.filter((d) => !succeededIds.has(d.id));
+      echoSystem.haptic('success');
+      ui.showToast(`已清理「${group.primary.deviceName}」下 ${succeededIds.size} 个历史会话`);
+    } else {
+      ui.showToast('批量下线失败，请稍后重试');
+    }
+  } finally {
+    kickingKey.value = '';
   }
 }
 
@@ -77,7 +163,10 @@ function isDesktopDevice(dev: KugouLoginDeviceItem): boolean {
 watch(
   () => props.open,
   (val) => {
-    if (val) void loadDevices();
+    if (val) {
+      expandedGroups.value = new Set();
+      void loadDevices();
+    }
   },
   { immediate: true },
 );
@@ -85,15 +174,15 @@ watch(
 
 <template>
   <Teleport to="body">
-    <Transition name="sheet-fade">
+    <Transition name="lg-modal" appear>
       <div
         v-if="open"
-        class="fixed inset-0 z-[130] bg-black/50 backdrop-blur-sm flex items-end md:items-center justify-center md:p-4"
+        class="fixed inset-0 z-[130] bg-black/48 flex items-end md:items-center justify-center md:p-4"
         data-login-devices-sheet
         @click.self="emit('close')"
       >
         <div
-          class="w-full md:max-w-[468px] max-h-[82vh] rounded-t-[28px] md:rounded-[24px] bg-[var(--bg-card)] border border-[var(--hairline)] shadow-2xl flex flex-col overflow-hidden pb-[var(--safe-bottom)] md:pb-0"
+          class="lg-sheet-panel login-devices-panel w-full md:max-w-[476px] max-h-[82vh] rounded-t-[28px] md:rounded-[24px] bg-[var(--lg-sheet-bg)] border border-[var(--hairline)] shadow-2xl flex flex-col overflow-hidden pb-[var(--safe-bottom)] md:pb-0"
           data-login-devices-card
         >
           <!-- Mobile Grabber -->
@@ -113,21 +202,21 @@ watch(
                     登录设备管理
                   </h3>
                   <span
-                    v-if="devices.length > 0"
+                    v-if="headerBadgeText"
                     class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--bg-subtle)] text-[var(--text-secondary)] tabular-nums"
                   >
-                    {{ devices.length }} 台
+                    {{ headerBadgeText }}
                   </span>
                 </div>
                 <p class="text-[12px] text-[var(--text-secondary)] m-0 mt-0.5 truncate">
-                  查看当前酷狗账号在线会话并支持远程下线
+                  同类会话已折叠 · 支持单踢或整组下线
                 </p>
               </div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                class="w-8 h-8 rounded-full bg-[var(--bg-subtle)] border-0 text-[var(--text-secondary)] flex items-center justify-center am-tap"
+                class="w-8 h-8 rounded-full bg-[var(--bg-subtle)] border-0 text-[var(--text-secondary)] flex items-center justify-center am-tap cursor-pointer"
                 :disabled="loading"
                 aria-label="刷新设备列表"
                 @click="loadDevices"
@@ -136,7 +225,7 @@ watch(
               </button>
               <button
                 type="button"
-                class="w-8 h-8 rounded-full bg-[var(--bg-subtle)] border-0 text-[var(--text-secondary)] flex items-center justify-center am-tap"
+                class="w-8 h-8 rounded-full bg-[var(--bg-subtle)] border-0 text-[var(--text-secondary)] flex items-center justify-center am-tap cursor-pointer"
                 aria-label="关闭"
                 @click="emit('close')"
               >
@@ -158,7 +247,7 @@ watch(
               <div class="text-[13.5px] font-medium text-[var(--text-primary)]">{{ errorMsg }}</div>
               <button
                 type="button"
-                class="h-8.5 px-5 rounded-full am-accent-bg text-[var(--accent-fg)] text-[13px] font-semibold border-0 am-tap"
+                class="h-8.5 px-5 rounded-full am-accent-bg text-[var(--accent-fg)] text-[13px] font-semibold border-0 am-tap cursor-pointer"
                 @click="loadDevices"
               >
                 重新获取
@@ -166,7 +255,7 @@ watch(
             </div>
 
             <div
-              v-else-if="!devices.length"
+              v-else-if="!deviceGroups.length"
               class="rounded-2xl bg-[var(--bg-card)] border border-[var(--hairline)] py-10 px-5 text-center space-y-2"
             >
               <div class="text-[14px] font-semibold text-[var(--text-primary)]">暂无可显示的登录设备</div>
@@ -175,61 +264,145 @@ watch(
               </div>
             </div>
 
-            <div
+            <TransitionGroup
               v-else
+              name="dev-list"
+              tag="div"
               class="rounded-2xl bg-[var(--bg-card)] border border-[var(--hairline)] divide-y divide-[var(--hairline)] overflow-hidden"
             >
               <div
-                v-for="dev in devices"
-                :key="dev.id"
-                class="px-3.5 py-3 flex items-center gap-3"
+                v-for="group in deviceGroups"
+                :key="group.key"
                 data-login-device-row
               >
-                <span
-                  class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                  :class="dev.isCurrent ? 'bg-[#34c759]/14 text-[#34c759]' : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'"
-                >
-                  <Icon :icon="isDesktopDevice(dev) ? iconDeviceDesktop : iconDeviceMobile" class="w-5 h-5" />
-                </span>
+                <div class="px-3.5 py-3 flex items-center gap-3">
+                  <span
+                    class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                    :class="group.isCurrent ? 'bg-[#34c759]/14 text-[#34c759]' : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'"
+                  >
+                    <Icon :icon="isDesktopDevice(group.primary) ? iconDeviceDesktop : iconDeviceMobile" class="w-5 h-5" />
+                  </span>
 
-                <div class="flex-1 min-w-0">
-                  <div class="flex items-center gap-1.5 min-w-0">
-                    <span class="text-[14.5px] font-semibold text-[var(--text-primary)] truncate">
-                      {{ dev.deviceName }}
+                  <button
+                    type="button"
+                    class="flex-1 min-w-0 border-0 bg-transparent p-0 text-left"
+                    :class="group.sessions.length > 1 ? 'cursor-pointer' : 'cursor-default'"
+                    @click="group.sessions.length > 1 && toggleGroupExpand(group.key)"
+                  >
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <span class="text-[14.5px] font-semibold text-[var(--text-primary)] truncate">
+                        {{ group.primary.deviceName }}
+                      </span>
+                      <span
+                        v-if="group.isCurrent"
+                        class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#34c759]/14 text-[#34c759] shrink-0"
+                      >
+                        本机
+                      </span>
+                      <span
+                        v-else-if="group.sessions.length > 1"
+                        class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--accent)]/12 am-accent-text inline-flex items-center gap-0.5 shrink-0"
+                        data-login-device-group-badge
+                      >
+                        <span>{{ group.sessions.length }} 个会话</span>
+                        <Icon
+                          :icon="iconChevronDown"
+                          class="w-3 h-3 transition-transform duration-200"
+                          :class="{ 'rotate-180': expandedGroups.has(group.key) }"
+                        />
+                      </span>
+                      <span
+                        v-else-if="group.primary.loginTypeLabel"
+                        class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--bg-subtle)] text-[var(--text-secondary)] shrink-0"
+                      >
+                        {{ group.primary.loginTypeLabel }}
+                      </span>
+                    </div>
+                    <div class="text-[11.5px] text-[var(--text-secondary)] truncate mt-0.5 tabular-nums">
+                      {{ formatDeviceSubtitle(group.primary) }}
+                    </div>
+                  </button>
+
+                  <button
+                    v-if="group.kickableSessions.length > 0"
+                    type="button"
+                    class="h-8 px-3 rounded-full bg-[#ff3b30]/12 text-[#ff3b30] text-[12px] font-semibold border-0 inline-flex items-center gap-1 shrink-0 am-tap cursor-pointer disabled:opacity-45"
+                    :disabled="Boolean(kickingKey)"
+                    @click="kickGroup(group)"
+                  >
+                    <Icon :icon="iconLogout" class="w-3.5 h-3.5" />
+                    <span>
+                      {{
+                        kickingKey === group.key || kickingKey === group.primary.id
+                          ? '下线中'
+                          : group.sessions.length > 1
+                            ? '全部下线'
+                            : '踢下线'
+                      }}
                     </span>
-                    <span
-                      v-if="dev.isCurrent"
-                      class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#34c759]/14 text-[#34c759] shrink-0"
-                    >
-                      本机
-                    </span>
-                    <span
-                      v-else-if="dev.loginTypeLabel"
-                      class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--bg-subtle)] text-[var(--text-secondary)] shrink-0"
-                    >
-                      {{ dev.loginTypeLabel }}
-                    </span>
-                  </div>
-                  <div class="text-[11.5px] text-[var(--text-secondary)] truncate mt-0.5 tabular-nums">
-                    {{ [dev.platform, dev.loginTime ? `活跃于 ${dev.loginTime}` : '', dev.ip].filter(Boolean).join(' · ') || '在线会话' }}
-                  </div>
+                  </button>
                 </div>
 
-                <button
-                  v-if="dev.canKick"
-                  type="button"
-                  class="h-8 px-3 rounded-full bg-[#ff3b30]/12 text-[#ff3b30] text-[12px] font-semibold border-0 inline-flex items-center gap-1 shrink-0 am-tap disabled:opacity-45"
-                  :disabled="kickingId === dev.id"
-                  @click="kickDevice(dev)"
-                >
-                  <Icon :icon="iconLogout" class="w-3.5 h-3.5" />
-                  <span>{{ kickingId === dev.id ? '下线中' : '踢下线' }}</span>
-                </button>
+                <!-- Collapsible Child Sessions for Folded Same-Name Devices -->
+                <Transition name="am-fold">
+                  <div
+                    v-if="group.sessions.length > 1 && expandedGroups.has(group.key)"
+                    class="bg-[var(--bg-subtle)]/55 border-t border-[var(--hairline)] divide-y divide-[var(--hairline)]"
+                    data-login-device-sublist
+                  >
+                    <div
+                      v-for="sub in group.sessions"
+                      :key="sub.id"
+                      class="pl-14 pr-3.5 py-2.5 flex items-center justify-between gap-2.5"
+                    >
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5">
+                          <span
+                            v-if="sub.loginTypeLabel"
+                            class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--bg-card)] text-[var(--text-secondary)] shrink-0"
+                          >
+                            {{ sub.loginTypeLabel }}
+                          </span>
+                          <span class="text-[12px] font-medium text-[var(--text-primary)] truncate tabular-nums">
+                            {{ formatDeviceSubtitle(sub, true) }}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        v-if="sub.canKick"
+                        type="button"
+                        class="h-7 px-2.5 rounded-full bg-[#ff3b30]/10 text-[#ff3b30] text-[11.5px] font-semibold border-0 shrink-0 am-tap cursor-pointer disabled:opacity-45"
+                        :disabled="Boolean(kickingKey)"
+                        @click="kickDevice(sub)"
+                      >
+                        {{ kickingKey === sub.id ? '下线中' : '踢下线' }}
+                      </button>
+                    </div>
+                  </div>
+                </Transition>
               </div>
-            </div>
+            </TransitionGroup>
           </div>
         </div>
       </div>
     </Transition>
   </Teleport>
 </template>
+
+<style scoped>
+/* Desktop centered modal spring pop override (Mobile inherits bottom spring slide from .lg-modal) */
+@media (min-width: 768px) {
+  .lg-modal-enter-from > .login-devices-panel,
+  .lg-modal-leave-to > .login-devices-panel {
+    transform: translate3d(0, 12px, 0) scale(0.96);
+  }
+}
+
+.dev-list-leave-active {
+  transition: opacity 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dev-list-leave-to {
+  opacity: 0;
+  transform: translate3d(18px, 0, 0);
+}
+</style>

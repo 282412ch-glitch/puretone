@@ -1,0 +1,1078 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import QRCode from 'qrcode';
+import { Icon } from '@iconify/vue';
+import iconRadio from '@iconify/icons-tabler/radio';
+import iconPlaylist from '@iconify/icons-tabler/playlist';
+import iconCloud from '@iconify/icons-tabler/cloud';
+import iconSearch from '@iconify/icons-tabler/search';
+import iconDevices from '@iconify/icons-tabler/devices';
+import iconSettings from '@iconify/icons-tabler/settings';
+import iconMusic from '@iconify/icons-tabler/music';
+import iconMicrophone from '@iconify/icons-tabler/microphone-2';
+import iconPlayerPlayFilled from '@iconify/icons-tabler/player-play-filled';
+import iconPlayerPauseFilled from '@iconify/icons-tabler/player-pause-filled';
+import iconPlayerSkipBackFilled from '@iconify/icons-tabler/player-skip-back-filled';
+import iconPlayerSkipForwardFilled from '@iconify/icons-tabler/player-skip-forward-filled';
+import iconRefresh from '@iconify/icons-tabler/refresh';
+import iconQrcode from '@iconify/icons-tabler/qrcode';
+import iconArrowLeft from '@iconify/icons-tabler/arrow-left';
+import iconUser from '@iconify/icons-tabler/user';
+import iconX from '@iconify/icons-tabler/x';
+import type { EqPresetId } from '@/constants/audioEq';
+import type { CloudSongItem, PlaylistSummary, Song } from '@/types/music';
+import { kugouApi, type PersonalFmMode, type RankChartSummary } from '@/services/kugou/kugouEngine';
+import { useAccountsStore } from '@/stores/accounts';
+import { usePlayerStore } from '@/stores/player';
+import { useSettingsStore } from '@/stores/settings';
+import { useUiStore } from '@/stores/ui';
+import { useConnectStore } from '@/services/sync/meluneConnectService';
+import { echoSystem } from '@/native/echoSystem';
+import type { UiFormFactorOverride } from '@/platform/runtime';
+import { useSpatialNav } from './useSpatialNav';
+import TvNowPlayingStage from './TvNowPlayingStage.vue';
+import './tv-stage.css';
+
+type TvSectionId = 'home' | 'fm' | 'library' | 'cloud' | 'search' | 'settings';
+type TvModalId = '' | 'login' | 'remote';
+
+const accounts = useAccountsStore();
+const player = usePlayerStore();
+const settings = useSettingsStore();
+const ui = useUiStore();
+const connect = useConnectStore();
+
+const rootRef = ref<HTMLElement | null>(null);
+const activeSection = ref<TvSectionId>('home');
+const activeModal = ref<TvModalId>('');
+const ktvOpen = ref(false);
+
+// Home / Browse Data
+const dailySongs = ref<Song[]>([]);
+const rankCharts = ref<RankChartSummary[]>([]);
+const activeChart = ref<RankChartSummary | null>(null);
+const activeChartSongs = ref<Song[]>([]);
+const activeChartLoading = ref(false);
+const userPlaylists = ref<PlaylistSummary[]>([]);
+const activePlaylistName = ref('');
+const activePlaylistSongs = ref<Song[]>([]);
+const cloudSongs = ref<CloudSongItem[]>([]);
+const hotKeywords = ref<string[]>(['周杰伦', '王菲', '陈奕迅', '林俊杰', '邓紫棋', '粤语经典', '流行热歌', '纯音乐']);
+const searchQuery = ref('');
+const searchResults = ref<Song[]>([]);
+const dockNowMs = ref(0);
+let dockTickTimer: ReturnType<typeof setInterval> | null = null;
+
+// QR Login modal state
+const loginQrDataUrl = ref('');
+const loginQrStatus = ref('打开酷狗音乐 App 扫一扫，3 秒同步歌单与云盘');
+let loginQrKey = '';
+let loginPollTimer: ReturnType<typeof setInterval> | null = null;
+
+// Built-in Phone-to-TV MELUNE Connect Remote modal state
+const remoteQrDataUrl = ref('');
+const remoteHostUrl = ref('');
+const remotePin = ref('');
+
+const topNavTabs: Array<{ id: TvSectionId; label: string }> = [
+  { id: 'home', label: '发现' },
+  { id: 'fm', label: '私人 FM' },
+  { id: 'library', label: '资料库' },
+  { id: 'cloud', label: '音乐云盘' },
+  { id: 'search', label: '搜索' },
+];
+
+const fmModes: Array<{ id: PersonalFmMode; label: string; sub: string }> = [
+  { id: 'normal', label: '客厅漫游 FM', sub: '根据你的听歌习惯智能连播' },
+  { id: 'small', label: '小众发现 FM', sub: '避开大众榜单，邂逅宝藏好歌' },
+  { id: 'peak', label: '高燃派对 FM', sub: '客厅聚会与动感节奏精选' },
+  { id: 'radio', label: '轻缓氛围 FM', sub: '下午茶与夜晚放松轻音乐' },
+];
+
+const formFactorChoices: Array<{ id: UiFormFactorOverride; label: string }> = [
+  { id: 'auto', label: '自动识别' },
+  { id: 'tv', label: '电视大屏' },
+  { id: 'car', label: '车机驾驶舱' },
+  { id: 'mobile', label: '手机平板' },
+];
+
+const tvEqChoices: Array<{ id: Exclude<EqPresetId, 'custom'>; label: string }> = [
+  { id: 'flat', label: '原声直出' },
+  { id: 'live', label: '客厅影院环绕' },
+  { id: 'bass', label: '重低音增强' },
+  { id: 'vocal', label: '清晰人声' },
+  { id: 'night', label: '深夜轻柔' },
+];
+
+const featuredHeroCover = computed(
+  () =>
+    player.currentSong?.coverUrl ||
+    dailySongs.value[0]?.coverUrl ||
+    rankCharts.value[0]?.coverUrl ||
+    '',
+);
+
+const featuredHeroTitle = computed(() => {
+  if (dailySongs.value.length > 0) return '今日每日精选';
+  if (player.currentSong) return player.currentSong.title;
+  if (rankCharts.value[0]) return rankCharts.value[0].name;
+  return '客厅 Hi-Res 沉浸音乐';
+});
+
+const featuredHeroSubtitle = computed(() => {
+  if (dailySongs.value.length > 0) {
+    const names = dailySongs.value
+      .slice(0, 3)
+      .map((s) => `${s.title} - ${s.artist}`)
+      .join(' · ');
+    return `${dailySongs.value.length} 首专属推荐 · ${names}`;
+  }
+  if (player.currentSong) {
+    return `${player.currentSong.artist} · 按确定键进入 3 米全景逐字 KTV 歌词大屏`;
+  }
+  const topPreview = rankCharts.value[0]?.previewSongs || [];
+  if (topPreview.length > 0) {
+    const names = topPreview
+      .slice(0, 3)
+      .map((s) => (s.artist ? `${s.title} (${s.artist})` : s.title))
+      .join(' · ');
+    return `实时热播：${names}`;
+  }
+  return '方向键随心挑选热榜与歌单 · 支持手机扫码无线点歌';
+});
+
+const dockDurationMs = computed(() => Math.max(1, player.durationMs || (player.currentSong?.duration || 0) * 1000));
+const dockProgressPct = computed(() => {
+  if (!player.currentSong) return 0;
+  return Math.max(0, Math.min(100, (dockNowMs.value / dockDurationMs.value) * 100));
+});
+const dockClimaxStyle = computed(() => {
+  const c = player.climaxRange;
+  if (!c || !player.currentSong || dockDurationMs.value <= 0) return null;
+  const left = Math.max(0, Math.min(96, (c.startMs / dockDurationMs.value) * 100));
+  const width = Math.max(3, Math.min(100 - left, ((c.endMs - c.startMs) / dockDurationMs.value) * 100));
+  return { left: `${left}%`, width: `${width}%` };
+});
+
+const homeTrackPreview = computed(() => (dailySongs.value.length ? dailySongs.value : player.queue).slice(0, 8));
+
+const currentLyricSnippet = computed(() => {
+  const lines = player.lyrics.lines;
+  if (!lines.length) {
+    return player.currentSong
+      ? `${player.currentSong.artist} · ${player.sourceTag || 'FLAC 无损'}`
+      : '方向键自由选歌 · 手机扫码远程点歌';
+  }
+  const pos = player.getInterpolatedTimeMs();
+  let ans = lines[0];
+  for (const line of lines) {
+    if (line.startMs <= pos + 80) ans = line;
+    else break;
+  }
+  return ans?.text || '';
+});
+
+const { focusFirstInScope } = useSpatialNav({
+  rootRef,
+  isOverlayOpen: () => ktvOpen.value || activeModal.value !== '',
+  onBack: () => {
+    if (activeModal.value) {
+      activeModal.value = '';
+      stopLoginPoll();
+      void nextTick(() => focusFirstInScope(ktvOpen.value ? '[data-tv-autofocus]' : '[data-tv-hero-play]'));
+      return;
+    }
+    if (ktvOpen.value) {
+      ktvOpen.value = false;
+      void nextTick(() => focusFirstInScope('[data-tv-hero-play]'));
+      return;
+    }
+    if (activeChart.value) {
+      closeChartDrill();
+      return;
+    }
+    if (activePlaylistSongs.value.length > 0) {
+      activePlaylistSongs.value = [];
+      activePlaylistName.value = '';
+      return;
+    }
+    if (activeSection.value !== 'home') {
+      activeSection.value = 'home';
+      void nextTick(() => focusFirstInScope('[data-tv-nav="home"]'));
+    }
+  },
+  onMediaKey: (key) => {
+    if (key === 'MediaPlayPause') void player.togglePlay();
+    else if (key === 'MediaTrackNext') void player.next();
+    else if (key === 'MediaTrackPrevious') void player.previous(true);
+  },
+});
+
+function stopLoginPoll() {
+  if (loginPollTimer) {
+    clearInterval(loginPollTimer);
+    loginPollTimer = null;
+  }
+}
+
+async function openLoginModal() {
+  activeModal.value = 'login';
+  void nextTick(() => focusFirstInScope('[data-tv-modal-close]'));
+  await generateTvLoginQr();
+}
+
+async function generateTvLoginQr() {
+  stopLoginPoll();
+  loginQrStatus.value = '正在生成电视专属扫码登录凭证…';
+  try {
+    const res = await kugouApi.createLoginQr();
+    loginQrKey = res.key;
+    loginQrDataUrl.value = res.qrImg || (await QRCode.toDataURL(res.url, { width: 220, margin: 1 }));
+    loginQrStatus.value = '打开酷狗音乐 App 扫一扫，3 秒同步歌单与私人云盘';
+    loginPollTimer = setInterval(async () => {
+      if (!loginQrKey || accounts.isLoggedIn || activeModal.value !== 'login') {
+        stopLoginPoll();
+        return;
+      }
+      try {
+        const chk = await kugouApi.checkLoginQr(loginQrKey);
+        const d = chk?.body?.data || {};
+        const st = Number(d.status ?? -1);
+        if (st === 2) {
+          loginQrStatus.value = '已扫描，请在手机上点击确认登录…';
+        } else if (st === 4 && d.token && d.userid) {
+          stopLoginPoll();
+          await accounts.addOrUpdateAccount({
+            userid: String(d.userid),
+            token: String(d.token),
+            nickname: String(d.nickname || '酷狗音乐人'),
+            avatar: String(d.pic || ''),
+            addedAt: Date.now(),
+            lastUsedAt: Date.now(),
+          });
+          activeModal.value = '';
+          ui.showToast('电视端扫码登录成功');
+          void loadHomeData();
+        } else if (st === 0) {
+          loginQrStatus.value = '二维码已过期，按确定刷新重新获取';
+          stopLoginPoll();
+        }
+      } catch {
+        // retry next tick
+      }
+    }, 2500);
+  } catch {
+    loginQrStatus.value = '二维码暂不可用，请检查网络连接后重试';
+  }
+}
+
+async function openRemoteModal() {
+  activeModal.value = 'remote';
+  void nextTick(() => focusFirstInScope('[data-tv-modal-close]'));
+  try {
+    await echoSystem.setLanHostDeviceName('MELUNE 客厅电视');
+    const info = await echoSystem.startLanHost();
+    const hostIp = String(info?.hostIp || connect.hostInfo?.hostIp || '192.168.1.100');
+    const port = Number(info?.port || connect.hostInfo?.port || 28640);
+    const pin = String(info?.pin || connect.hostInfo?.pin || '286400');
+    const pairingUrl = String(info?.pairingUrl || `http://${hostIp}:${port}/?pin=${pin}&role=tv`);
+    remoteHostUrl.value = `${hostIp}:${port}`;
+    remotePin.value = pin;
+    remoteQrDataUrl.value = await QRCode.toDataURL(pairingUrl, { width: 220, margin: 1 });
+  } catch {
+    remoteHostUrl.value = '请确保手机与电视连接同一 Wi-Fi';
+    remotePin.value = '局域网自动发现';
+    remoteQrDataUrl.value = await QRCode.toDataURL('melune://connect/tv-remote', { width: 220, margin: 1 }).catch(() => '');
+  }
+}
+
+async function loadHomeData() {
+  const [ranks, daily, hots] = await Promise.all([
+    kugouApi.getRankList().catch(() => []),
+    accounts.isLoggedIn ? kugouApi.getEverydayRecommend().catch(() => []) : Promise.resolve([]),
+    kugouApi.getHotSearch().catch(() => []),
+  ]);
+  rankCharts.value = ranks.slice(0, 12);
+  dailySongs.value = daily.slice(0, 24);
+  const extractedHot = hots.filter(Boolean).slice(0, 10);
+  if (extractedHot.length) hotKeywords.value = extractedHot;
+
+  if (accounts.isLoggedIn) {
+    userPlaylists.value = await kugouApi.getUserPlaylists().catch(() => []);
+  }
+}
+
+async function playHeroAction() {
+  if (dailySongs.value.length) {
+    void player.playQueue(dailySongs.value, 0);
+    return;
+  }
+  if (player.queue.length) {
+    void player.togglePlay(true);
+    return;
+  }
+  if (rankCharts.value[0]) {
+    const res = await kugouApi.getRankSongs(rankCharts.value[0].rankId, 1, 30).catch(() => ({ songs: [] as Song[] }));
+    if (res.songs.length) {
+      void player.playQueue(res.songs, 0);
+      ui.showToast(`正在播放 ${rankCharts.value[0].name}`);
+      return;
+    }
+  }
+  startFm('normal');
+}
+
+function handleDockPlayToggle() {
+  if (!player.queue.length) {
+    void playHeroAction();
+    return;
+  }
+  void player.togglePlay();
+}
+
+async function openRankChart(chart: RankChartSummary) {
+  activeChart.value = chart;
+  activeChartSongs.value = [];
+  activeChartLoading.value = true;
+  void nextTick(() => focusFirstInScope('[data-tv-chart-play-all]'));
+  try {
+    const res = await kugouApi.getRankSongs(chart.rankId, 1, 40).catch(() => ({ songs: [] as Song[] }));
+    activeChartSongs.value = res.songs;
+  } finally {
+    activeChartLoading.value = false;
+  }
+}
+
+function closeChartDrill() {
+  activeChart.value = null;
+  activeChartSongs.value = [];
+  void nextTick(() => focusFirstInScope('[data-tv-hero-play]'));
+}
+
+async function openUserPlaylist(pl: PlaylistSummary) {
+  const tracks = await kugouApi.getPlaylistTracks(pl.globalCollectionId, 1, 50).catch(() => []);
+  activePlaylistName.value = pl.name;
+  activePlaylistSongs.value = tracks;
+}
+
+async function loadCloudList() {
+  if (!accounts.isLoggedIn) {
+    cloudSongs.value = [];
+    return;
+  }
+  const res = await kugouApi.getCloudSongs(1, 100).catch(() => ({ songs: [] as CloudSongItem[] }));
+  cloudSongs.value = res.songs;
+}
+
+async function runTvSearch(keyword?: string) {
+  const kw = (keyword ?? searchQuery.value).trim();
+  if (!kw) return;
+  searchQuery.value = kw;
+  const res = await kugouApi.searchSongs(kw, 1, 20).catch(() => ({ songs: [] as Song[] }));
+  searchResults.value = res.songs;
+}
+
+function switchSection(id: TvSectionId) {
+  activeSection.value = id;
+  activeChart.value = null;
+  activeChartSongs.value = [];
+  activePlaylistSongs.value = [];
+  activePlaylistName.value = '';
+  if (id === 'cloud') void loadCloudList();
+  else if (id === 'library' && accounts.isLoggedIn && !userPlaylists.value.length) {
+    void kugouApi.getUserPlaylists().then((list) => {
+      userPlaylists.value = list;
+    });
+  }
+}
+
+function startFm(mode: PersonalFmMode) {
+  void player.playPersonalFm({ mode });
+  ui.showToast('已开启客厅私人漫游 FM');
+}
+
+function openKtvStage() {
+  ktvOpen.value = true;
+  void nextTick(() => focusFirstInScope('[data-tv-autofocus]'));
+}
+
+watch(ktvOpen, (open) => {
+  if (open) void nextTick(() => focusFirstInScope('[data-tv-autofocus]'));
+});
+
+watch(
+  () => ui.complianceModalOpen,
+  (open) => {
+    if (!open && !ktvOpen.value && !activeModal.value) {
+      void nextTick(() => focusFirstInScope('[data-tv-hero-play]'));
+    }
+  },
+);
+
+onMounted(() => {
+  void loadHomeData();
+  dockNowMs.value = player.getInterpolatedTimeMs();
+  dockTickTimer = setInterval(() => {
+    dockNowMs.value = player.getInterpolatedTimeMs();
+  }, 450);
+});
+
+onUnmounted(() => {
+  stopLoginPoll();
+  if (dockTickTimer) {
+    clearInterval(dockTickTimer);
+    dockTickTimer = null;
+  }
+});
+</script>
+
+<template>
+  <div ref="rootRef" class="tv-shell-root" data-tv-shell>
+    <!-- Full-Bleed Dynamic Cinema Aura -->
+    <div
+      class="tv-ambient-bg"
+      :style="featuredHeroCover ? { backgroundImage: `url(${JSON.stringify(featuredHeroCover)})` } : undefined"
+      aria-hidden="true"
+    />
+    <div class="tv-ambient-vignette" aria-hidden="true" />
+
+    <!-- Apple Music tvOS 26 Floating Top Navigation Bar -->
+    <header class="tv-topbar" data-tv-zone="topbar">
+      <div class="tv-brand">
+        <span class="tv-brand-mark">M</span>
+        <span class="tv-brand-name">弥音</span>
+      </div>
+
+      <nav class="tv-pill-nav" aria-label="电视顶栏导航">
+        <button
+          v-for="tab in topNavTabs"
+          :key="tab.id"
+          type="button"
+          class="tv-pill-tab tv-focusable"
+          :class="{ 'is-active': activeSection === tab.id }"
+          data-tv-focusable
+          :data-tv-nav="tab.id"
+          @click="switchSection(tab.id)"
+        >
+          {{ tab.label }}
+        </button>
+      </nav>
+
+      <div class="tv-top-actions">
+        <button
+          type="button"
+          class="tv-util-pill tv-focusable"
+          data-tv-focusable
+          data-tv-remote-btn
+          @click="openRemoteModal"
+        >
+          <Icon :icon="iconDevices" class="w-4 h-4 shrink-0" />
+          <span>手机点歌</span>
+        </button>
+
+        <button
+          type="button"
+          class="tv-util-pill tv-focusable"
+          data-tv-focusable
+          data-tv-login-btn
+          @click="accounts.isLoggedIn ? switchSection('library') : openLoginModal()"
+        >
+          <Icon :icon="iconUser" class="w-4 h-4 shrink-0" />
+          <span>{{ accounts.isLoggedIn ? accounts.activeAccount?.nickname : '扫码登录' }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="tv-util-pill tv-focusable !px-2.5"
+          :class="{ '!bg-white/22': activeSection === 'settings' }"
+          aria-label="设置"
+          data-tv-focusable
+          @click="switchSection('settings')"
+        >
+          <Icon :icon="iconSettings" class="w-4.5 h-4.5" />
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Full-Width Cinema Viewport with tvOS Page & Chart Transitions -->
+    <main class="tv-canvas" data-tv-zone="main">
+      <Transition name="tv-page-swap" mode="out-in">
+      <!-- HOME: Chart Drill-In OR Editorial Hero Banner + Dual Borderless Square Poster Shelves -->
+      <div v-if="activeSection === 'home'" :key="activeChart ? `chart-${activeChart.rankId}` : 'home-main'">
+        <template v-if="activeChart">
+          <div class="tv-chart-drill-header" data-tv-chart-drill>
+            <div class="flex items-center gap-5 min-w-0 flex-1">
+              <img
+                v-if="activeChart.coverUrl"
+                :src="activeChart.coverUrl"
+                alt=""
+                class="tv-chart-drill-cover"
+              />
+              <div class="min-w-0">
+                <div class="tv-hero-eyebrow">{{ activeChart.zone || '实时音乐榜单' }} · {{ activeChart.updateFrequency || '实时更新' }}</div>
+                <h1 class="text-[30px] font-extrabold text-white m-0 truncate">{{ activeChart.name }}</h1>
+                <p class="text-[14px] text-white/68 mt-1 mb-0 truncate">
+                  {{ activeChartLoading ? '正在加载榜单曲目…' : `共 ${activeChartSongs.length} 首热门曲目 · 方向键自由挑选` }}
+                </p>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                class="tv-btn-white tv-focusable"
+                data-tv-focusable
+                data-tv-chart-play-all
+                :disabled="!activeChartSongs.length"
+                @click="activeChartSongs.length && player.playQueue(activeChartSongs, 0)"
+              >
+                <Icon :icon="iconPlayerPlayFilled" class="w-4.5 h-4.5" />
+                <span>播放全部</span>
+              </button>
+              <button
+                type="button"
+                class="tv-btn-glass tv-focusable"
+                data-tv-focusable
+                @click="closeChartDrill"
+              >
+                <Icon :icon="iconArrowLeft" class="w-4.5 h-4.5" />
+                <span>返回榜单</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="activeChartLoading" class="py-12 text-center text-[17px] text-white/60">
+            正在拉取「{{ activeChart.name }}」曲目列表…
+          </div>
+          <div v-else-if="!activeChartSongs.length" class="py-12 text-center text-[17px] text-white/60">
+            暂无可展示榜单歌曲，请稍后重试
+          </div>
+          <div v-else class="tv-track-grid">
+            <button
+              v-for="(s, idx) in activeChartSongs"
+              :key="`${s.hash || s.id}_${idx}`"
+              type="button"
+              class="tv-track-item tv-focusable"
+              :class="{ 'is-playing': player.currentSong?.id === s.id }"
+              data-tv-focusable
+              @click="player.playQueue(activeChartSongs, idx)"
+            >
+              <span class="w-6 text-center text-[13.5px] font-mono tabular-nums text-white/50 shrink-0">{{ idx + 1 }}</span>
+              <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0" />
+              <span v-else class="w-11 h-11 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+                <Icon :icon="iconMusic" class="w-5 h-5 text-white/45" />
+              </span>
+              <span class="flex-1 min-w-0">
+                <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
+                <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }}</span>
+              </span>
+            </button>
+          </div>
+        </template>
+
+        <template v-else>
+          <section class="tv-editorial-hero" data-tv-hero-banner>
+            <div
+              class="tv-hero-backdrop"
+              :style="featuredHeroCover ? { backgroundImage: `url(${JSON.stringify(featuredHeroCover)})` } : undefined"
+              aria-hidden="true"
+            />
+            <div class="tv-hero-scrim" aria-hidden="true" />
+
+            <div class="tv-hero-content">
+              <div class="tv-hero-copy">
+                <div class="tv-hero-eyebrow">MELUNE TV · FEATURED FOR LIVING ROOM</div>
+                <h1 class="tv-hero-headline">{{ featuredHeroTitle }}</h1>
+                <p class="tv-hero-sub">{{ featuredHeroSubtitle }}</p>
+
+                <div class="tv-hero-actions">
+                  <button
+                    type="button"
+                    class="tv-btn-white tv-focusable"
+                    data-tv-focusable
+                    data-tv-autofocus
+                    data-tv-hero-play
+                    @click="playHeroAction"
+                  >
+                    <Icon :icon="iconPlayerPlayFilled" class="w-4.5 h-4.5" />
+                    <span>立即播放</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    data-tv-focusable
+                    data-tv-ktv-open
+                    @click="openKtvStage"
+                  >
+                    <Icon :icon="iconMicrophone" class="w-4.5 h-4.5" />
+                    <span>KTV 歌词大屏</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    data-tv-focusable
+                    @click="startFm('normal')"
+                  >
+                    <Icon :icon="iconRadio" class="w-4.5 h-4.5" />
+                    <span>私人 FM</span>
+                  </button>
+                </div>
+              </div>
+
+              <img
+                v-if="featuredHeroCover"
+                :src="featuredHeroCover"
+                alt=""
+                class="tv-hero-art-showcase"
+              />
+            </div>
+          </section>
+
+          <!-- Borderless Apple TV Poster Shelf Row 1: Hot Charts -->
+          <section v-if="rankCharts.length">
+            <h2 class="tv-shelf-header">热门音乐榜单</h2>
+            <div class="tv-poster-shelf">
+              <button
+                v-for="chart in rankCharts.slice(0, 6)"
+                :key="chart.rankId"
+                type="button"
+                class="tv-poster-btn tv-focusable"
+                data-tv-focusable
+                @click="openRankChart(chart)"
+              >
+                <div class="tv-poster-art-wrap">
+                  <img v-if="chart.coverUrl" :src="chart.coverUrl" alt="" class="tv-poster-img" />
+                  <div v-else class="w-full h-full flex items-center justify-center">
+                    <Icon :icon="iconMusic" class="w-10 h-10 text-white/35" />
+                  </div>
+                </div>
+                <div class="tv-poster-title">{{ chart.name }}</div>
+                <div class="tv-poster-sub">{{ chart.updateFrequency || '实时更新' }}</div>
+              </button>
+            </div>
+          </section>
+
+          <!-- Borderless Apple TV Poster Shelf Row 2: Curated Genre & Region Charts -->
+          <section v-if="rankCharts.length > 6">
+            <h2 class="tv-shelf-header">精选分类榜单</h2>
+            <div class="tv-poster-shelf">
+              <button
+                v-for="chart in rankCharts.slice(6, 12)"
+                :key="chart.rankId"
+                type="button"
+                class="tv-poster-btn tv-focusable"
+                data-tv-focusable
+                @click="openRankChart(chart)"
+              >
+                <div class="tv-poster-art-wrap">
+                  <img v-if="chart.coverUrl" :src="chart.coverUrl" alt="" class="tv-poster-img" />
+                  <div v-else class="w-full h-full flex items-center justify-center">
+                    <Icon :icon="iconMusic" class="w-10 h-10 text-white/35" />
+                  </div>
+                </div>
+                <div class="tv-poster-title">{{ chart.name }}</div>
+                <div class="tv-poster-sub">{{ chart.updateFrequency || '精选更新' }}</div>
+              </button>
+            </div>
+          </section>
+
+          <!-- Clean Borderless Track Picks / Active Queue -->
+          <section v-if="homeTrackPreview.length">
+            <h2 class="tv-shelf-header">{{ dailySongs.length ? '为你精选' : '当前播放队列' }}</h2>
+            <div class="tv-track-grid">
+              <button
+                v-for="(s, idx) in homeTrackPreview"
+                :key="`${s.hash || s.id}_${idx}`"
+                type="button"
+                class="tv-track-item tv-focusable"
+                :class="{ 'is-playing': player.currentSong?.id === s.id }"
+                data-tv-focusable
+                @click="player.playQueue(dailySongs.length ? dailySongs : player.queue, idx)"
+              >
+                <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0" />
+                <span v-else class="w-11 h-11 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+                  <Icon :icon="iconMusic" class="w-5 h-5 text-white/45" />
+                </span>
+                <span class="flex-1 min-w-0">
+                  <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
+                  <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }}</span>
+                </span>
+              </button>
+            </div>
+          </section>
+        </template>
+      </div>
+
+      <!-- PERSONAL FM -->
+      <div v-else-if="activeSection === 'fm'" key="fm">
+        <h2 class="tv-shelf-header">客厅私人漫游电台</h2>
+        <div class="grid grid-cols-2 gap-4">
+          <button
+            v-for="m in fmModes"
+            :key="m.id"
+            type="button"
+            class="rounded-2xl p-6 bg-white/8 border-0 text-left text-white cursor-pointer flex flex-col justify-between min-h-[120px] tv-focusable"
+            :class="{ '!bg-[#fa2d48]/28': player.fmMode === m.id && player.playMode === 'fm' }"
+            data-tv-focusable
+            @click="startFm(m.id)"
+          >
+            <Icon :icon="iconRadio" class="w-7 h-7 text-[#fa2d48]" />
+            <div>
+              <div class="text-[20px] font-bold">{{ m.label }}</div>
+              <div class="text-[13.5px] text-white/65 mt-1">{{ m.sub }}</div>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- LIBRARY -->
+      <div v-else-if="activeSection === 'library'" :key="activePlaylistSongs.length ? `pl-${activePlaylistName}` : 'library'">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="tv-shelf-header !mb-0">{{ activePlaylistName || '我的资料库' }}</h2>
+          <button
+            v-if="activePlaylistSongs.length"
+            type="button"
+            class="tv-btn-glass tv-focusable"
+            data-tv-focusable
+            @click="activePlaylistSongs = []; activePlaylistName = ''"
+          >
+            返回歌单列表
+          </button>
+        </div>
+
+        <div v-if="!accounts.isLoggedIn" class="py-12 text-center space-y-4">
+          <div class="text-[18px] text-white/75">使用酷狗音乐 App 扫码登录，即刻同步你的全部收藏与歌单</div>
+          <button type="button" class="tv-btn-white tv-focusable" data-tv-focusable @click="openLoginModal">
+            <Icon :icon="iconQrcode" class="w-5 h-5" />
+            <span>打开扫码登录</span>
+          </button>
+        </div>
+        <div v-else-if="activePlaylistSongs.length" class="tv-track-grid">
+          <button
+            v-for="(s, idx) in activePlaylistSongs"
+            :key="s.hash || s.id"
+            type="button"
+            class="tv-track-item tv-focusable"
+            data-tv-focusable
+            @click="player.playQueue(activePlaylistSongs, idx)"
+          >
+            <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0" />
+            <span class="flex-1 min-w-0">
+              <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
+              <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }}</span>
+            </span>
+          </button>
+        </div>
+        <div v-else class="tv-poster-shelf">
+          <button
+            v-for="pl in userPlaylists"
+            :key="pl.id"
+            type="button"
+            class="tv-poster-btn tv-focusable"
+            data-tv-focusable
+            @click="openUserPlaylist(pl)"
+          >
+            <div class="tv-poster-art-wrap">
+              <img v-if="pl.coverUrl" :src="pl.coverUrl" alt="" class="tv-poster-img" />
+              <div v-else class="w-full h-full flex items-center justify-center">
+                <Icon :icon="iconPlaylist" class="w-10 h-10 text-white/35" />
+              </div>
+            </div>
+            <div class="tv-poster-title">{{ pl.name }}</div>
+            <div class="tv-poster-sub">{{ pl.trackCount }} 首歌曲</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- CLOUD DISK -->
+      <div v-else-if="activeSection === 'cloud'" key="cloud">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="tv-shelf-header !mb-0">私人音乐云盘（{{ cloudSongs.length }}）</h2>
+          <button type="button" class="tv-btn-glass tv-focusable" data-tv-focusable @click="loadCloudList">
+            <Icon :icon="iconRefresh" class="w-4 h-4" />
+            <span>刷新</span>
+          </button>
+        </div>
+        <div v-if="!cloudSongs.length" class="py-12 text-center space-y-4">
+          <div class="text-[17px] text-white/70">
+            {{ accounts.isLoggedIn ? '云盘暂时为空，可在手机或 PC 端上传音频后在此畅听' : '登录后自动同步你的酷狗私人音乐云盘' }}
+          </div>
+          <button v-if="!accounts.isLoggedIn" type="button" class="tv-btn-white tv-focusable" data-tv-focusable @click="openLoginModal">
+            扫码登录
+          </button>
+        </div>
+        <div v-else class="tv-track-grid">
+          <button
+            v-for="(s, idx) in cloudSongs"
+            :key="s.kvId || s.hash || s.id"
+            type="button"
+            class="tv-track-item tv-focusable"
+            :class="{ 'is-playing': player.currentSong?.id === s.id }"
+            data-tv-focusable
+            @click="player.playQueue(cloudSongs, idx)"
+          >
+            <span class="w-11 h-11 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+              <Icon :icon="iconCloud" class="w-5 h-5" />
+            </span>
+            <span class="flex-1 min-w-0">
+              <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
+              <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }} · 音乐云盘</span>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <!-- SEARCH -->
+      <div v-else-if="activeSection === 'search'" key="search">
+        <h2 class="tv-shelf-header">遥控热词与搜索点歌</h2>
+        <form class="flex items-center gap-3 mb-4" @submit.prevent="runTvSearch()">
+          <input
+            v-model="searchQuery"
+            type="text"
+            placeholder="输入歌名/歌手，或点选下方热词…"
+            class="flex-1 h-11 px-4 rounded-full bg-white/10 border border-white/16 text-[15px] text-white placeholder:text-white/45 tv-focusable"
+            data-tv-focusable
+          />
+          <button type="submit" class="tv-btn-white tv-focusable !h-11" data-tv-focusable>
+            <Icon :icon="iconSearch" class="w-4.5 h-4.5" />
+            <span>搜索</span>
+          </button>
+        </form>
+
+        <div class="flex flex-wrap gap-2.5 mb-5">
+          <button
+            v-for="kw in hotKeywords"
+            :key="kw"
+            type="button"
+            class="tv-util-pill tv-focusable"
+            data-tv-focusable
+            @click="runTvSearch(kw)"
+          >
+            {{ kw }}
+          </button>
+        </div>
+
+        <div v-if="searchResults.length" class="tv-track-grid">
+          <button
+            v-for="(s, idx) in searchResults"
+            :key="s.hash || s.id"
+            type="button"
+            class="tv-track-item tv-focusable"
+            data-tv-focusable
+            @click="player.playQueue(searchResults, idx)"
+          >
+            <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0" />
+            <span class="flex-1 min-w-0">
+              <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
+              <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }}</span>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <!-- SETTINGS -->
+      <div v-else-if="activeSection === 'settings'" key="settings">
+        <h2 class="tv-shelf-header">电视偏好设置</h2>
+        <div class="space-y-6">
+          <div class="space-y-2.5">
+            <div class="text-[16px] font-bold">界面形态切换</div>
+            <div class="flex flex-wrap gap-2.5">
+              <button
+                v-for="opt in formFactorChoices"
+                :key="opt.id"
+                type="button"
+                class="tv-btn-glass tv-focusable"
+                :class="{ '!bg-white !text-[#090a0f]': settings.uiFormFactorMode === opt.id }"
+                data-tv-focusable
+                @click="settings.uiFormFactorMode = opt.id"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-2.5">
+            <div class="text-[16px] font-bold">默认串流音质</div>
+            <div class="flex flex-wrap gap-2.5">
+              <button
+                v-for="q in (['high', 'flac', '320', '128'] as const)"
+                :key="q"
+                type="button"
+                class="tv-btn-glass tv-focusable"
+                :class="{ '!bg-white !text-[#090a0f]': settings.quality === q }"
+                data-tv-focusable
+                @click="settings.quality = q"
+              >
+                {{ q === 'high' ? 'Hi-Res 母带' : q === 'flac' ? '无损 FLAC' : q === '320' ? '高品 320K' : '标准 128K' }}
+              </button>
+            </div>
+          </div>
+          <div class="space-y-2.5">
+            <div class="text-[16px] font-bold">客厅音效预设</div>
+            <div class="flex flex-wrap gap-2.5">
+              <button
+                v-for="eq in tvEqChoices"
+                :key="eq.id"
+                type="button"
+                class="tv-btn-glass tv-focusable"
+                :class="{ '!bg-white !text-[#090a0f]': settings.eqPreset === eq.id }"
+                data-tv-focusable
+                @click="settings.applyEqPreset(eq.id); ui.showToast(`已切换 ${eq.label}`)"
+              >
+                {{ eq.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-2.5">
+            <div class="text-[16px] font-bold">大屏歌词显示</div>
+            <div class="flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                class="tv-btn-glass tv-focusable"
+                :class="{ '!bg-white !text-[#090a0f]': settings.showTranslation }"
+                data-tv-focusable
+                @click="settings.showTranslation = !settings.showTranslation"
+              >
+                {{ settings.showTranslation ? '双语译文：已开启' : '双语译文：已关闭' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      </Transition>
+    </main>
+
+    <!-- Slim Floating Apple TV Bottom Now-Playing Pill with Live Progress Line -->
+    <footer class="tv-dock" data-tv-zone="dock">
+      <div class="tv-dock-progress" aria-hidden="true">
+        <div v-if="dockClimaxStyle" class="tv-dock-climax" :style="dockClimaxStyle" />
+        <div class="tv-dock-progress-fill" :style="{ width: `${dockProgressPct}%` }" />
+      </div>
+
+      <button
+        type="button"
+        class="tv-dock-track-btn tv-focusable"
+        data-tv-focusable
+        @click="openKtvStage"
+      >
+        <img
+          v-if="player.currentSong?.coverUrl"
+          :src="player.currentSong.coverUrl"
+          alt=""
+          class="w-10 h-10 rounded-full object-cover shrink-0"
+        />
+        <span v-else class="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center shrink-0">
+          <Icon :icon="iconMusic" class="w-5 h-5 text-white/50" />
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-[14.5px] font-bold text-white truncate">
+            {{ player.currentSong?.title || '弥音 MELUNE TV' }}
+          </span>
+          <span class="block text-[12px] text-white/62 truncate">
+            {{ currentLyricSnippet }}
+          </span>
+        </span>
+      </button>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          class="tv-dock-btn tv-focusable"
+          data-tv-focusable
+          aria-label="上一首"
+          @click="player.previous(true)"
+        >
+          <Icon :icon="iconPlayerSkipBackFilled" class="w-4.5 h-4.5" />
+        </button>
+        <button
+          type="button"
+          class="tv-dock-btn is-primary tv-focusable"
+          data-tv-focusable
+          aria-label="播放暂停"
+          @click="handleDockPlayToggle"
+        >
+          <Icon :icon="player.isPlaying ? iconPlayerPauseFilled : iconPlayerPlayFilled" class="w-5 h-5" />
+        </button>
+        <button
+          type="button"
+          class="tv-dock-btn tv-focusable"
+          data-tv-focusable
+          aria-label="下一首"
+          @click="player.next()"
+        >
+          <Icon :icon="iconPlayerSkipForwardFilled" class="w-4.5 h-4.5" />
+        </button>
+        <button
+          type="button"
+          class="tv-dock-btn tv-focusable"
+          data-tv-focusable
+          data-tv-dock-ktv
+          @click="openKtvStage"
+        >
+          <Icon :icon="iconMicrophone" class="w-4 h-4" />
+          <span>KTV 歌词</span>
+        </button>
+      </div>
+    </footer>
+
+    <!-- Centered tvOS Frosted Glass Modal for QR Login OR Phone-to-TV Remote -->
+    <Transition name="tv-modal-pop" appear>
+    <div v-if="activeModal" class="tv-modal-scrim" data-tv-scope="overlay">
+      <div class="tv-modal-card">
+        <div class="tv-qr-box">
+          <img
+            v-if="activeModal === 'login' ? loginQrDataUrl : remoteQrDataUrl"
+            :src="activeModal === 'login' ? loginQrDataUrl : remoteQrDataUrl"
+            alt="二维码"
+            class="w-full h-full object-contain"
+          />
+          <Icon v-else :icon="iconQrcode" class="w-16 h-16 text-neutral-400" />
+        </div>
+
+        <div class="flex-1 min-w-0 space-y-3">
+          <div class="text-[22px] font-extrabold text-white">
+            {{ activeModal === 'login' ? '手机扫码登录弥音 TV' : '手机无线遥控客厅点歌' }}
+          </div>
+          <p class="text-[14px] text-white/72 m-0 leading-relaxed">
+            {{
+              activeModal === 'login'
+                ? loginQrStatus
+                : '在手机端打开 弥音 → 弥音接力 → 扫一扫，即可把客厅电视当无线点歌台，远程选歌、推队列、切 KTV 伴奏。'
+            }}
+          </p>
+          <div v-if="activeModal === 'remote'" class="flex flex-wrap gap-2 text-[13px] font-mono">
+            <span class="px-3 py-1 rounded-full bg-white/10 text-white/90">{{ remoteHostUrl }}</span>
+            <span class="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300">PIN: {{ remotePin }}</span>
+          </div>
+          <div class="flex items-center gap-3 pt-1">
+            <button
+              v-if="activeModal === 'login'"
+              type="button"
+              class="tv-btn-white tv-focusable"
+              data-tv-focusable
+              @click="generateTvLoginQr"
+            >
+              <Icon :icon="iconRefresh" class="w-4 h-4" />
+              <span>刷新二维码</span>
+            </button>
+            <button
+              type="button"
+              class="tv-btn-glass tv-focusable"
+              data-tv-focusable
+              data-tv-modal-close
+              @click="activeModal = ''; stopLoginPoll()"
+            >
+              <Icon :icon="iconX" class="w-4 h-4" />
+              <span>关闭</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    </Transition>
+
+    <TvNowPlayingStage :open="ktvOpen" @close="ktvOpen = false" @open-remote="openRemoteModal" />
+  </div>
+</template>

@@ -10,7 +10,7 @@ export const APP_REPO = 'HaydenXue/puretone';
 export const APP_REPO_URL = `https://github.com/${APP_REPO}`;
 export const APP_RELEASES_URL = `${APP_REPO_URL}/releases`;
 export const APP_AUTHOR = 'HaydenXue';
-export const FALLBACK_APP_VERSION = '2.8.3-beta.2';
+export const FALLBACK_APP_VERSION = '2.8.3-beta.3';
 
 const LAST_CHECK_KEY = 'update.lastCheckAt.v1';
 const SKIPPED_VERSION_KEY = 'update.skippedVersion.v1';

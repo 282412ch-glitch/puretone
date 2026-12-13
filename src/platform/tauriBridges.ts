@@ -20,12 +20,15 @@ import type {
   AudioDownloadProgressEvent,
   DownloadAudioFileOptions,
   DownloadAudioFileResult,
+  FileSliceBase64Result,
   LocalAudioScanOptions,
   LocalAudioScanResult,
   LocalAudioTrackInfo,
   PickedLocalFilesResult,
   PickedLocalFolderResult,
+  ScanUploadFolderResult,
   SnapshotCacheStats,
+  UploadAudioProbeResult,
 } from '@/native/echoSystem';
 
 export interface DesktopAudioOutputDevice {
@@ -618,6 +621,15 @@ export const tauriSystemBridge = {
   },
   cancelAudioDownload(taskId: string): Promise<{ cancelled: boolean }> {
     return tauriInvoke<{ cancelled: boolean }>('echo_sys_cancel_download', { taskId });
+  },
+  probeUploadAudioFile(path: string): Promise<UploadAudioProbeResult> {
+    return tauriInvoke<UploadAudioProbeResult>('echo_sys_probe_upload_file', { path });
+  },
+  readFileSliceBase64(path: string, offset: number, length: number): Promise<FileSliceBase64Result> {
+    return tauriInvoke<FileSliceBase64Result>('echo_sys_read_file_slice_base64', { path, offset, length });
+  },
+  scanUploadFolderPaths(folderPath: string): Promise<ScanUploadFolderResult> {
+    return tauriInvoke<ScanUploadFolderResult>('echo_sys_scan_folder_upload_paths', { folderPath });
   },
   saveImageToPictures(base64Image: string, fileName?: string): Promise<{ saved: boolean; path?: string }> {
     return tauriInvoke<{ saved: boolean; path?: string }>('echo_sys_save_image', { base64Image, fileName });

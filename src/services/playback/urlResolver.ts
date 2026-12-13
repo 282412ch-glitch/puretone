@@ -56,6 +56,7 @@ export function isDirectAudioUri(url?: string | null): boolean {
 export function classifyAudioSourceBucket(sourceTag?: string, isUnblocked?: boolean): string {
   const tag = String(sourceTag || '').trim();
   if (tag === '试听片段' || /试听/i.test(tag)) return 'trial';
+  if (tag === '音乐云盘') return 'cloud';
   if (/本地缓存|本地音频|本地无损|本地音乐|PC 无损 NAS|PC NAS/i.test(tag)) return 'local';
   if (/酷狗异版|kugou-alt/i.test(tag)) return 'kugou-alt';
   if (/酷我|kuwo/i.test(tag)) return 'kuwo';
@@ -533,6 +534,33 @@ export async function resolvePlayableStream(
   if (!forcePluginFallback && typeof navigator !== 'undefined' && navigator.onLine === false) {
     const offlineLocal = await tryResolveLocalCachedStream(song, preferredQuality);
     if (offlineLocal) return offlineLocal;
+  }
+
+  // 0a-cloud. KuGou Personal Cloud Disk priority path (fixes auto-next failing on private/unmatched cloud tracks!)
+  const isCloudTrack = Boolean(song.isCloudTrack || song.sourceTag === '音乐云盘');
+  const cloudTargetHash = (song.cloudHash || song.hash || '').trim();
+  if (isCloudTrack && cloudTargetHash && !forcePluginFallback) {
+    try {
+      const cloudUrl = await kugouApi.getCloudSongUrl(cloudTargetHash, {
+        albumAudioId: song.mixSongId,
+        audioId: song.fileId,
+        name: song.title,
+      });
+      if (cloudUrl) {
+        const verified = formatVerifiedQualityTag({}, preferredQuality, cloudUrl, song.duration);
+        const cloudRes: ResolvedStream = {
+          url: cloudUrl,
+          quality: verified.quality,
+          sourceTag: '音乐云盘',
+          isUnblocked: false,
+          cacheKey: buildAudioCacheKey(song, verified.quality, '音乐云盘', false),
+        };
+        setCachedResolvedStream(song, preferredQuality, cloudRes);
+        return cloudRes;
+      }
+    } catch {
+      // fall through gracefully to standard catalog / unblock fallback
+    }
   }
 
   // 0b. User-pinned extension audio source takes priority when an audio.resolver plugin is installed

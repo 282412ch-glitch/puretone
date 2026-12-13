@@ -1,0 +1,1028 @@
+/* MELUNE Car Cockpit — Apple CarPlay x HarmonyOS Borderless HMI Design System
+ * Zero nested card borders, zero clipped horizontal tabs, zero loud promo boxes.
+ * Adapts cleanly across AAOS 1024x768, standard 1280x720, 21:9 1920x720, and 680x720 map split-screen.
+ * Compliant with Android WebView CSS Guard (-webkit-backdrop-filter before backdrop-filter, sRGB tokens).
+ */
+
+.car-root {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: var(--safe-top, 0px) var(--safe-right, 0px) var(--safe-bottom, 0px) var(--safe-left, 0px);
+  display: grid;
+  grid-template-columns: 72px minmax(330px, 39%) 1fr;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  user-select: none;
+  transition: background-color 0.28s ease, color 0.28s ease;
+}
+
+.car-root.is-dark {
+  background: #0a0b0f;
+  color: #f5f6fa;
+  --car-rail-bg: rgba(14, 16, 22, 0.72);
+  --car-hairline: rgba(255, 255, 255, 0.085);
+  --car-surface-soft: rgba(255, 255, 255, 0.07);
+  --car-surface-hover: rgba(255, 255, 255, 0.11);
+  --car-row-active: rgba(250, 45, 72, 0.16);
+  --car-text-primary: #f7f8fc;
+  --car-text-secondary: rgba(245, 246, 250, 0.62);
+  --car-text-muted: rgba(245, 246, 250, 0.42);
+  --car-play-bg: #ffffff;
+  --car-play-fg: #0b0c10;
+  --car-ctrl-bg: rgba(255, 255, 255, 0.1);
+  --car-ctrl-fg: #ffffff;
+  --car-track-bg: rgba(255, 255, 255, 0.16);
+}
+
+.car-root.is-light {
+  background: #f5f6f9;
+  color: #11131a;
+  --car-rail-bg: rgba(255, 255, 255, 0.76);
+  --car-hairline: rgba(17, 19, 26, 0.085);
+  --car-surface-soft: rgba(17, 19, 26, 0.055);
+  --car-surface-hover: rgba(17, 19, 26, 0.09);
+  --car-row-active: rgba(250, 45, 72, 0.11);
+  --car-text-primary: #11131a;
+  --car-text-secondary: rgba(17, 19, 26, 0.6);
+  --car-text-muted: rgba(17, 19, 26, 0.42);
+  --car-play-bg: #14161f;
+  --car-play-fg: #ffffff;
+  --car-ctrl-bg: rgba(17, 19, 26, 0.075);
+  --car-ctrl-fg: #11131a;
+  --car-track-bg: rgba(17, 19, 26, 0.12);
+}
+
+/* Seamless full-bleed album-artwork ambient wash across entire cockpit */
+.car-ambient-wash {
+  position: absolute;
+  inset: -14%;
+  z-index: 0;
+  background-size: cover;
+  background-position: 24% 48%;
+  filter: blur(84px) saturate(1.45);
+  pointer-events: none;
+  transition: background-image 0.65s ease, opacity 0.3s ease;
+}
+
+.car-root.is-dark .car-ambient-wash {
+  opacity: 0.36;
+}
+
+.car-root.is-light .car-ambient-wash {
+  opacity: 0.24;
+}
+
+.car-ambient-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.car-root.is-dark .car-ambient-scrim {
+  background: linear-gradient(90deg, rgba(10, 11, 15, 0.34) 0%, rgba(10, 11, 15, 0.78) 54%, rgba(10, 11, 15, 0.9) 100%);
+}
+
+.car-root.is-light .car-ambient-scrim {
+  background: linear-gradient(90deg, rgba(245, 246, 249, 0.34) 0%, rgba(245, 246, 249, 0.8) 54%, rgba(245, 246, 249, 0.91) 100%);
+}
+
+/* Zone 1: Slim 72px CarPlay / HarmonyOS Vertical Icon Rail (ZERO clipping!) */
+.car-rail {
+  position: relative;
+  z-index: 2;
+  background: var(--car-rail-bg);
+  border-right: 1px solid var(--car-hairline);
+  -webkit-backdrop-filter: blur(28px) saturate(1.3);
+  backdrop-filter: blur(28px) saturate(1.3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0;
+  min-height: 0;
+}
+
+.car-rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.car-rail-btn {
+  width: 54px;
+  height: 52px;
+  border-radius: 15px;
+  border: 0;
+  background: transparent;
+  color: var(--car-text-secondary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.14s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+.car-rail-btn:active {
+  transform: scale(0.92);
+}
+
+.car-rail-btn.is-active {
+  background: #fa2d48;
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(250, 45, 72, 0.34);
+}
+
+.car-rail-label {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+}
+
+/* Zone 2: Borderless Center-Left Now Playing Stage */
+.car-player-stage {
+  position: relative;
+  z-index: 2;
+  border-right: 1px solid var(--car-hairline);
+  padding: 22px 26px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.car-stage-hero {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.car-artwork-frame {
+  width: min(236px, 34vh);
+  height: min(236px, 34vh);
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--car-surface-soft);
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.36);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.car-artwork-frame:active {
+  transform: scale(0.96);
+}
+
+.car-artwork-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.car-meta-block {
+  width: 100%;
+  text-align: center;
+  min-width: 0;
+}
+
+.car-song-title {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--car-text-primary);
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.car-song-artist {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--car-text-secondary);
+  margin: 4px 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.car-lyric-line {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--car-text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 4px 8px;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.car-lyric-line:hover {
+  color: var(--car-text-primary);
+}
+
+/* Sleek Apple Music Progress Bar */
+.car-scrubber-wrap {
+  width: 100%;
+  padding: 6px 0 10px;
+}
+
+.car-scrubber-hit {
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+.car-scrubber-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--car-track-bg);
+  overflow: hidden;
+}
+
+.car-scrubber-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #fa2d48;
+  transition: width 0.14s linear;
+}
+
+.car-climax-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(255, 198, 66, 0.52);
+  pointer-events: none;
+}
+
+.car-time-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--car-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Borderless High-Contrast Blind-Touch Transport Controls (64px / 74px) */
+.car-controls-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 4px 0 10px;
+}
+
+.car-ctrl-skip {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--car-ctrl-bg);
+  color: var(--car-ctrl-fg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+
+.car-ctrl-skip:active {
+  transform: scale(0.91);
+}
+
+.car-ctrl-play {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--car-play-bg);
+  color: var(--car-play-fg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.24);
+  transition: transform 0.12s ease;
+}
+
+.car-ctrl-play:active {
+  transform: scale(0.92);
+}
+
+.car-subtools-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.car-ghost-pill {
+  height: 40px;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--car-text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.car-ghost-pill.is-active {
+  background: var(--car-row-active);
+  color: #fa2d48;
+}
+
+.car-climax-chip {
+  border: 0;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #f59e0b;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.car-seg-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--car-surface-soft);
+}
+
+.car-seg-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--car-text-secondary);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.car-seg-btn.is-active {
+  background: var(--car-play-bg);
+  color: var(--car-play-fg);
+}
+
+.car-ghost-pill:hover,
+.car-ghost-pill:active {
+  background: var(--car-surface-soft);
+  color: var(--car-text-primary);
+}
+
+.car-ghost-pill:active,
+.car-action-chip:active,
+.car-seg-btn:active,
+.car-climax-chip:active {
+  transform: scale(0.95);
+}
+
+.car-row:active {
+  transform: scale(0.988);
+}
+
+.car-poster-item:active,
+.car-fm-tile:active {
+  transform: scale(0.96);
+}
+
+.car-action-chip,
+.car-seg-btn,
+.car-climax-chip,
+.car-poster-item,
+.car-fm-tile {
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+/* Zone 3: Borderless Right Editorial Content Feed */
+.car-feed-stage {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 18px 26px 12px;
+}
+
+.car-feed-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--car-hairline);
+  flex-shrink: 0;
+}
+
+.car-feed-title {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--car-text-primary);
+  margin: 0;
+}
+
+.car-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.car-action-chip {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--car-surface-soft);
+  color: var(--car-text-primary);
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.car-action-chip.is-accent {
+  background: #fa2d48;
+  color: #ffffff;
+}
+
+.car-feed-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: 6px;
+  scrollbar-width: none;
+}
+
+.car-feed-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.car-track-list {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+/* Clean Borderless Hairline Track Row (Apple Music / CarPlay style) */
+.car-row {
+  width: 100%;
+  height: 70px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--car-hairline);
+  background: transparent;
+  color: var(--car-text-primary);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 0;
+  transition: background-color 0.14s ease;
+}
+
+.car-row:hover {
+  background: var(--car-surface-soft);
+}
+
+.car-row.is-active {
+  background: var(--car-row-active);
+  border-radius: 14px;
+  border-bottom-color: transparent;
+}
+
+.car-row-cover {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--car-surface-soft);
+  flex-shrink: 0;
+}
+
+.car-row-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--car-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.car-row.is-active .car-row-title {
+  color: #fa2d48;
+}
+
+.car-row-artist {
+  font-size: 13.5px;
+  color: var(--car-text-secondary);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.car-playlist-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  padding: 12px 2px 24px;
+}
+
+.car-poster-item {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: var(--car-text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.car-poster-art {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 16px;
+  object-fit: cover;
+  background: var(--car-surface-soft);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+}
+
+.car-fm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding-top: 12px;
+}
+
+.car-fm-tile {
+  height: 112px;
+  padding: 18px 20px;
+  border-radius: 18px;
+  border: 1px solid var(--car-hairline);
+  background: var(--car-surface-soft);
+  color: var(--car-text-primary);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.car-fm-tile.is-active {
+  background: var(--car-row-active);
+  border-color: rgba(250, 45, 72, 0.55);
+}
+
+/* Ultra-Wide 21:9 Panoramic Cockpit (1920x720) */
+@media (min-width: 1520px) {
+  .car-root {
+    grid-template-columns: 76px 420px 1fr;
+  }
+
+  .car-track-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+  }
+
+  .car-playlist-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+/* Map Split-Screen (680x720) & Rotating Portrait Mode */
+@media (max-width: 780px) {
+  .car-root {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr 62px;
+  }
+
+  .car-rail {
+    order: 3;
+    flex-direction: row;
+    border-right: 0;
+    border-top: 1px solid var(--car-hairline);
+    padding: 0 8px;
+    justify-content: space-around;
+  }
+
+  .car-rail-group {
+    flex-direction: row;
+    justify-content: space-around;
+    gap: 2px;
+  }
+
+  .car-rail-group.is-bottom {
+    width: auto;
+  }
+
+  .car-rail-btn {
+    width: 48px;
+    height: 46px;
+    border-radius: 12px;
+  }
+
+  .car-player-stage {
+    order: 1;
+    border-right: 0;
+    border-bottom: 1px solid var(--car-hairline);
+    padding: 14px 18px 10px;
+  }
+
+  .car-stage-hero {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 14px;
+  }
+
+  .car-artwork-frame {
+    width: 72px;
+    height: 72px;
+    border-radius: 14px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+  }
+
+  .car-meta-block {
+    text-align: left;
+    flex: 1;
+  }
+
+  .car-song-title {
+    font-size: 18px;
+  }
+
+  .car-song-artist {
+    font-size: 13.5px;
+  }
+
+  .car-lyric-line {
+    display: none;
+  }
+
+  .car-scrubber-wrap {
+    padding: 4px 0 4px;
+  }
+
+  .car-controls-row {
+    gap: 18px;
+    padding: 2px 0 4px;
+  }
+
+  .car-ctrl-skip {
+    width: 54px;
+    height: 54px;
+  }
+
+  .car-ctrl-play {
+    width: 64px;
+    height: 64px;
+  }
+
+  .car-feed-stage {
+    order: 2;
+    padding: 12px 16px 6px;
+  }
+
+  .car-feed-title {
+    font-size: 20px;
+  }
+
+  .car-playlist-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .car-eq-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .car-seg-btn {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+}
+
+/* Compact Vertical Calibration for AAOS 1024x768 (596px unobstructed height) & Short Panoramic Strips */
+@media (max-height: 640px) {
+  .car-rail {
+    padding: 8px 0;
+  }
+
+  .car-rail-group {
+    gap: 3px;
+  }
+
+  .car-rail-btn {
+    width: 50px;
+    height: 46px;
+    border-radius: 13px;
+    gap: 2px;
+  }
+
+  .car-rail-label {
+    font-size: 9.5px;
+  }
+
+  .car-player-stage {
+    padding: 12px 20px 10px;
+  }
+
+  .car-stage-hero {
+    gap: 10px;
+  }
+
+  .car-artwork-frame {
+    width: min(192px, 33vh);
+    height: min(192px, 33vh);
+    border-radius: 18px;
+  }
+
+  .car-song-title {
+    font-size: 20px;
+  }
+
+  .car-song-artist {
+    font-size: 14px;
+    margin-top: 2px;
+  }
+
+  .car-lyric-line {
+    font-size: 13px;
+    padding: 2px 6px;
+  }
+
+  .car-scrubber-wrap {
+    padding: 2px 0 6px;
+  }
+
+  .car-controls-row {
+    gap: 18px;
+    padding: 2px 0 6px;
+  }
+
+  .car-ctrl-skip {
+    width: 56px;
+    height: 56px;
+  }
+
+  .car-ctrl-play {
+    width: 66px;
+    height: 66px;
+  }
+
+  .car-ghost-pill {
+    height: 36px;
+    min-width: 36px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+
+  .car-feed-stage {
+    padding: 12px 20px 8px;
+  }
+
+  .car-feed-header {
+    padding-bottom: 10px;
+  }
+
+  .car-feed-title {
+    font-size: 22px;
+  }
+
+  .car-action-chip {
+    height: 36px;
+    padding: 0 14px;
+    font-size: 13px;
+  }
+
+  .car-row {
+    height: 62px;
+    padding: 0 10px;
+    gap: 12px;
+  }
+
+  .car-row-cover {
+    width: 44px;
+    height: 44px;
+    border-radius: 9px;
+  }
+
+  .car-row-title {
+    font-size: 16px;
+  }
+
+  .car-row-artist {
+    font-size: 13px;
+  }
+}
+
+/* Horizontal CarPlay Modals (QR Scan Login & Car Audio EQ Presets) */
+.car-modal-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  background: rgba(6, 8, 13, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.car-modal-card {
+  width: min(680px, 92vw);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  border-radius: 26px;
+  background: #171923;
+  color: #f6f7fb;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 26px 30px;
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.55);
+}
+
+.car-root.is-light .car-modal-card {
+  background: #ffffff;
+  color: #11131a;
+  border: 1px solid rgba(17, 19, 26, 0.1);
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.22);
+}
+
+.car-qr-frame {
+  width: 192px;
+  height: 192px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 1px solid rgba(17, 19, 26, 0.1);
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.car-eq-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.car-eq-tile {
+  padding: 16px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--car-hairline);
+  background: var(--car-surface-soft);
+  color: var(--car-text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.car-eq-tile:active {
+  transform: scale(0.96);
+}
+
+.car-eq-tile.is-active {
+  background: var(--car-row-active);
+  border-color: #fa2d48;
+}
+
+/* Fullscreen Passenger / Parked Lyrics Overlay */
+.car-lyrics-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(8, 10, 15, 0.94);
+  -webkit-backdrop-filter: blur(26px);
+  backdrop-filter: blur(26px);
+  color: #ffffff;
+  padding: 24px 36px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Apple CarPlay x HarmonyOS Driving-Safe Motion Transitions (Pure GPU transform + opacity) */
+.car-feed-swap-enter-active,
+.car-feed-swap-leave-active {
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.car-feed-swap-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+}
+
+.car-feed-swap-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0);
+}
+
+.car-modal-pop-enter-active {
+  transition: opacity 230ms ease;
+}
+
+.car-modal-pop-leave-active {
+  transition: opacity 180ms ease;
+}
+
+.car-modal-pop-enter-from,
+.car-modal-pop-leave-to {
+  opacity: 0;
+}
+
+.car-modal-pop-enter-active .car-modal-card {
+  transition: transform 270ms cubic-bezier(0.22, 1, 0.36, 1), opacity 210ms ease;
+}
+
+.car-modal-pop-leave-active .car-modal-card {
+  transition: transform 190ms cubic-bezier(0.32, 0.72, 0, 1), opacity 170ms ease;
+}
+
+.car-modal-pop-enter-from .car-modal-card,
+.car-modal-pop-leave-to .car-modal-card {
+  transform: translate3d(0, 14px, 0) scale(0.94);
+  opacity: 0;
+}
+
+.car-lyrics-slide-enter-active {
+  transition: opacity 260ms ease, transform 290ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.car-lyrics-slide-leave-active {
+  transition: opacity 200ms ease, transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.car-lyrics-slide-enter-from,
+.car-lyrics-slide-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 28px, 0);
+}
+
+.car-art-swap-enter-active,
+.car-art-swap-leave-active {
+  transition: opacity 210ms ease, transform 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.car-art-swap-enter-from {
+  opacity: 0;
+  transform: scale(0.95);
+}
+
+.car-art-swap-leave-to {
+  opacity: 0;
+  transform: scale(1.03);
+}

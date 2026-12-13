@@ -50,7 +50,7 @@ export function shouldShowComplianceDisclaimer(
 </script>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useUiStore } from '@/stores/ui';
 import { useI18n } from '@/i18n';
 import { echoSystem } from '@/native/echoSystem';
@@ -60,9 +60,48 @@ import PureToneMark from './PureToneMark.vue';
 const ui = useUiStore();
 const { t } = useI18n();
 const currentVersion = ref(FALLBACK_APP_VERSION);
+const acceptBtnRef = ref<HTMLButtonElement | null>(null);
+
+function focusPrimaryAccept() {
+  void nextTick(() => {
+    setTimeout(() => {
+      acceptBtnRef.value?.focus();
+    }, 60);
+  });
+}
+
+function handleModalKeydown(ev: KeyboardEvent) {
+  if (!ui.complianceModalOpen || ui.complianceAccepted) return;
+  if (ev.key === 'Enter' || ev.key === ' ') {
+    const active = document.activeElement;
+    if (active && active.tagName === 'BUTTON' && active !== acceptBtnRef.value) {
+      return;
+    }
+    ev.preventDefault();
+    void acceptAndClose();
+  }
+}
+
+watch(
+  () => ui.complianceModalOpen,
+  (open) => {
+    if (open && !ui.complianceAccepted) {
+      focusPrimaryAccept();
+    }
+  },
+  { immediate: true },
+);
 
 onMounted(async () => {
+  window.addEventListener('keydown', handleModalKeydown);
   currentVersion.value = await getCurrentAppVersion();
+  if (ui.complianceModalOpen && !ui.complianceAccepted) {
+    focusPrimaryAccept();
+  }
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleModalKeydown);
 });
 
 const clauses = computed(() => [
@@ -159,8 +198,11 @@ async function openRepo() {
 
         <div v-else class="space-y-2">
           <button
+            ref="acceptBtnRef"
             type="button"
-            class="w-full h-11 rounded-[14px] am-accent-bg text-[var(--accent-fg)] text-[14.5px] font-semibold border-0 am-tap shadow-sm"
+            autofocus
+            class="compliance-focus-btn w-full h-11 rounded-[14px] am-accent-bg text-[var(--accent-fg)] text-[14.5px] font-semibold border-0 am-tap shadow-sm"
+            data-compliance-accept
             @click="acceptAndClose"
           >
             {{ t('compliance.accept') }}
@@ -168,14 +210,14 @@ async function openRepo() {
           <div class="grid grid-cols-2 gap-2">
             <button
               type="button"
-              class="h-9 rounded-[12px] bg-[var(--bg-subtle)] border-0 text-[12px] font-semibold text-[var(--text-secondary)] am-tap"
+              class="compliance-focus-btn h-9 rounded-[12px] bg-[var(--bg-subtle)] border-0 text-[12px] font-semibold text-[var(--text-secondary)] am-tap"
               @click="declineAndExit"
             >
               {{ t('compliance.declineExit') }}
             </button>
             <button
               type="button"
-              class="h-9 rounded-[12px] bg-transparent border-0 text-[12px] font-medium am-accent-text am-tap truncate"
+              class="compliance-focus-btn h-9 rounded-[12px] bg-transparent border-0 text-[12px] font-medium am-accent-text am-tap truncate"
               @click="openRepo"
             >
               {{ t('compliance.viewRepo') }}
@@ -186,3 +228,11 @@ async function openRepo() {
     </div>
   </Transition>
 </template>
+
+<style scoped>
+.compliance-focus-btn:focus,
+.compliance-focus-btn:focus-visible {
+  outline: 3px solid rgba(255, 255, 255, 0.92);
+  outline-offset: 2px;
+}
+</style>

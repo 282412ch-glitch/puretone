@@ -1222,7 +1222,9 @@ class EchoPlaybackService : MediaLibraryService() {
                 LIBRARY_ROOT_ID -> listOf(
                     buildBrowsableFolderItem(LIBRARY_QUEUE_ID, "当前播放队列"),
                     buildBrowsableFolderItem(LIBRARY_FAVORITES_ID, "我喜欢的音乐"),
+                    buildPlayableStationItem(LIBRARY_DAILY_ID, "每日推荐", "根据你的听歌品味精选 30 首"),
                     buildPlayableStationItem(LIBRARY_FM_ID, "私人 FM", "一键开启随心漫游电台"),
+                    buildPlayableStationItem(LIBRARY_CLOUD_ID, "音乐云盘", "流式畅听酷狗私有云盘曲库"),
                     buildBrowsableFolderItem(LIBRARY_HISTORY_ID, "最近播放"),
                     buildBrowsableFolderItem(LIBRARY_LOCAL_ID, "本地音乐"),
                 )
@@ -1248,7 +1250,9 @@ class EchoPlaybackService : MediaLibraryService() {
                 mediaId == LIBRARY_ROOT_ID -> buildBrowsableFolderItem(LIBRARY_ROOT_ID, getString(R.string.app_name))
                 mediaId == LIBRARY_QUEUE_ID -> buildBrowsableFolderItem(LIBRARY_QUEUE_ID, "当前播放队列")
                 mediaId == LIBRARY_FAVORITES_ID -> buildBrowsableFolderItem(LIBRARY_FAVORITES_ID, "我喜欢的音乐")
+                mediaId == LIBRARY_DAILY_ID -> buildPlayableStationItem(LIBRARY_DAILY_ID, "每日推荐", "根据你的听歌品味精选 30 首")
                 mediaId == LIBRARY_FM_ID -> buildPlayableStationItem(LIBRARY_FM_ID, "私人 FM", "一键开启随心漫游电台")
+                mediaId == LIBRARY_CLOUD_ID -> buildPlayableStationItem(LIBRARY_CLOUD_ID, "音乐云盘", "流式畅听酷狗私有云盘曲库")
                 mediaId == LIBRARY_HISTORY_ID -> buildBrowsableFolderItem(LIBRARY_HISTORY_ID, "最近播放")
                 mediaId == LIBRARY_LOCAL_ID -> buildBrowsableFolderItem(LIBRARY_LOCAL_ID, "本地音乐")
                 mediaId.startsWith(LIBRARY_QUEUE_ITEM_PREFIX) -> {
@@ -1306,6 +1310,14 @@ class EchoPlaybackService : MediaLibraryService() {
                         currentPlayMode = "fm"
                         launchNativeAutonomousNextFromCatalog(currentTrackSeq)
                     }
+                }
+            } else if (firstId == LIBRARY_DAILY_ID) {
+                mainHandler.post {
+                    bridgeListener?.onMediaCommand("playDailyRecommend", null)
+                }
+            } else if (firstId == LIBRARY_CLOUD_ID) {
+                mainHandler.post {
+                    bridgeListener?.onMediaCommand("playCloudDisk", null)
                 }
             } else if (firstId.startsWith(LIBRARY_HISTORY_ITEM_PREFIX)) {
                 val idx = firstId.removePrefix(LIBRARY_HISTORY_ITEM_PREFIX).toIntOrNull()
@@ -5579,6 +5591,8 @@ class EchoPlaybackService : MediaLibraryService() {
         const val LIBRARY_FAVORITES_ID = "melune_favorites"
         const val LIBRARY_LOCAL_ID = "melune_local"
         const val LIBRARY_FM_ID = "melune_fm"
+        const val LIBRARY_DAILY_ID = "melune_daily"
+        const val LIBRARY_CLOUD_ID = "melune_cloud"
         const val LIBRARY_HISTORY_ID = "melune_history"
         const val LIBRARY_QUEUE_ITEM_PREFIX = "melune_q_"
         const val LIBRARY_FAV_ITEM_PREFIX = "melune_fav_"

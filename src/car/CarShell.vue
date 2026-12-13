@@ -1,0 +1,1069 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import QRCode from 'qrcode';
+import { Icon } from '@iconify/vue';
+import iconAdjustments from '@iconify/icons-tabler/adjustments-horizontal';
+import iconBolt from '@iconify/icons-tabler/bolt';
+import iconCompass from '@iconify/icons-tabler/compass';
+import iconHeart from '@iconify/icons-tabler/heart';
+import iconHeartFilled from '@iconify/icons-tabler/heart-filled';
+import iconPlaylist from '@iconify/icons-tabler/playlist';
+import iconRadio from '@iconify/icons-tabler/radio';
+import iconCloud from '@iconify/icons-tabler/cloud';
+import iconDeviceSdCard from '@iconify/icons-tabler/device-sd-card';
+import iconSearch from '@iconify/icons-tabler/search';
+import iconSettings from '@iconify/icons-tabler/settings';
+import iconMusic from '@iconify/icons-tabler/music';
+import iconQrcode from '@iconify/icons-tabler/qrcode';
+import iconRefresh from '@iconify/icons-tabler/refresh';
+import iconSun from '@iconify/icons-tabler/sun';
+import iconMoon from '@iconify/icons-tabler/moon';
+import iconRepeat from '@iconify/icons-tabler/repeat';
+import iconRepeatOnce from '@iconify/icons-tabler/repeat-once';
+import iconArrowsShuffle from '@iconify/icons-tabler/arrows-shuffle';
+import iconPlayerPlayFilled from '@iconify/icons-tabler/player-play-filled';
+import iconPlayerPauseFilled from '@iconify/icons-tabler/player-pause-filled';
+import iconPlayerSkipBackFilled from '@iconify/icons-tabler/player-skip-back-filled';
+import iconPlayerSkipForwardFilled from '@iconify/icons-tabler/player-skip-forward-filled';
+import iconX from '@iconify/icons-tabler/x';
+import type { EqPresetId } from '@/constants/audioEq';
+import type { CloudSongItem, PlaylistSummary, Song } from '@/types/music';
+import { kugouApi, type PersonalFmMode } from '@/services/kugou/kugouEngine';
+import { useAccountsStore } from '@/stores/accounts';
+import { usePlayerStore } from '@/stores/player';
+import { useSettingsStore } from '@/stores/settings';
+import { useUiStore } from '@/stores/ui';
+import { echoSystem } from '@/native/echoSystem';
+import type { UiFormFactorOverride } from '@/platform/runtime';
+import './car-cockpit.css';
+
+type CarTabId = 'discover' | 'favorites' | 'playlists' | 'fm' | 'cloud' | 'local' | 'search' | 'settings';
+type DiscoverFeedSub = 'recommend' | 'queue' | 'recent';
+
+const accounts = useAccountsStore();
+const player = usePlayerStore();
+const settings = useSettingsStore();
+const ui = useUiStore();
+
+const activeTab = ref<CarTabId>('discover');
+const discoverSub = ref<DiscoverFeedSub>('recommend');
+const lyricsModalOpen = ref(false);
+const eqModalOpen = ref(false);
+const qrModalOpen = ref(false);
+const qrDataUrl = ref('');
+const qrStatus = ref('打开手机酷狗音乐 App 扫一扫，3 秒同步歌单、红心与云盘');
+let qrKey = '';
+let qrPollTimer: ReturnType<typeof setInterval> | null = null;
+
+const keepScreenOn = ref(true);
+const nowMs = ref(0);
+const isDraggingScrub = ref(false);
+const dragRatio = ref(0);
+let tickTimer: ReturnType<typeof setInterval> | null = null;
+let autoResumeTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Content lists
+const dailySongs = ref<Song[]>([]);
+const favoriteSongs = ref<Song[]>([]);
+const playlists = ref<PlaylistSummary[]>([]);
+const openedPlaylistName = ref('');
+const openedPlaylistSongs = ref<Song[]>([]);
+const cloudSongs = ref<CloudSongItem[]>([]);
+const localSongs = ref<Song[]>([]);
+const searchQuery = ref('');
+const searchResults = ref<Song[]>([]);
+const hotWords = ref<string[]>(['周杰伦', '王菲', '陈奕迅', '林俊杰', '开车嗨歌', '怀旧粤语', '民谣', '纯音乐']);
+
+const primaryRailTabs: Array<{ id: CarTabId; label: string; icon: any }> = [
+  { id: 'discover', label: '发现', icon: iconCompass },
+  { id: 'favorites', label: '喜欢', icon: iconHeart },
+  { id: 'playlists', label: '歌单', icon: iconPlaylist },
+  { id: 'fm', label: '电台', icon: iconRadio },
+  { id: 'cloud', label: '云盘', icon: iconCloud },
+  { id: 'local', label: '本地', icon: iconDeviceSdCard },
+  { id: 'search', label: '搜索', icon: iconSearch },
+];
+
+const fmChoices: Array<{ id: PersonalFmMode; label: string; sub: string }> = [
+  { id: 'normal', label: '驾车漫游 FM', sub: '贴合听歌口味，全程自动连播' },
+  { id: 'peak', label: '高速提神 FM', sub: '明快节拍与热门精选，长途解乏' },
+  { id: 'small', label: '小众发现 FM', sub: '避开千篇一律，发掘宝藏曲目' },
+  { id: 'radio', label: '夜行舒缓 FM', sub: '柔和人声与轻缓旋律，夜间巡航' },
+];
+
+const formFactorChoices: Array<{ id: UiFormFactorOverride; label: string }> = [
+  { id: 'auto', label: '自动识别' },
+  { id: 'car', label: '车机驾驶舱' },
+  { id: 'mobile', label: '手机平板' },
+  { id: 'tv', label: '电视大屏' },
+];
+
+const tabHeadingMap: Record<CarTabId, string> = {
+  discover: '为你发现',
+  favorites: '我喜欢的音乐',
+  playlists: '我的歌单',
+  fm: '私人漫游 FM',
+  cloud: '音乐云盘',
+  local: '本地曲库',
+  search: '语音与搜索',
+  settings: '驾驶舱偏好',
+};
+
+const carEqPresets: Array<{ id: Exclude<EqPresetId, 'custom'>; label: string; sub: string }> = [
+  { id: 'flat', label: '原声直出', sub: '忠实还原无损母带动态' },
+  { id: 'live', label: '车载环绕', sub: '拓宽车厢声场与空间包围感' },
+  { id: 'bass', label: '澎湃低音', sub: '强化低频下潜与鼓点冲击力' },
+  { id: 'vocal', label: '清晰人声', sub: '对抗胎噪风噪，突出人声解析' },
+  { id: 'pop', label: '流行质感', sub: '明快通透，适合华语流行金曲' },
+  { id: 'night', label: '夜间轻柔', sub: '收敛高频刺耳感，深夜久听不累' },
+];
+
+const song = computed(() => player.currentSong);
+const durationMs = computed(() => Math.max(1, player.durationMs || (song.value?.duration || 0) * 1000));
+const displayMs = computed(() => (isDraggingScrub.value ? Math.round(dragRatio.value * durationMs.value) : nowMs.value));
+const progressPct = computed(() => Math.max(0, Math.min(100, (displayMs.value / durationMs.value) * 100)));
+
+const climaxBandStyle = computed(() => {
+  const c = player.climaxRange;
+  if (!c || durationMs.value <= 0) return null;
+  const left = Math.max(0, Math.min(96, (c.startMs / durationMs.value) * 100));
+  const width = Math.max(3, Math.min(100 - left, ((c.endMs - c.startMs) / durationMs.value) * 100));
+  return { left: `${left}%`, width: `${width}%` };
+});
+
+const activeLyricIndex = computed(() => {
+  const lines = player.lyrics.lines;
+  if (!lines.length) return -1;
+  const t = nowMs.value + 80;
+  let ans = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].startMs <= t) ans = i;
+    else break;
+  }
+  return ans;
+});
+
+const currentLyricText = computed(() => {
+  const lines = player.lyrics.lines;
+  if (!lines.length) return song.value ? '轻点查看歌词' : '从右侧挑选音乐即刻启程';
+  return (lines[activeLyricIndex.value] || lines[0])?.text || '';
+});
+
+const playModeIcon = computed(() => {
+  if (player.playMode === 'repeat-one') return iconRepeatOnce;
+  if (player.playMode === 'shuffle') return iconArrowsShuffle;
+  return iconRepeat;
+});
+
+const playModeLabel = computed(() => {
+  if (player.playMode === 'repeat-one') return '单曲';
+  if (player.playMode === 'shuffle') return '随机';
+  return '循环';
+});
+
+const activeEqShortLabel = computed(() => {
+  const match = carEqPresets.find((p) => p.id === settings.eqPreset);
+  return match && match.id !== 'flat' ? match.label.slice(0, 2) : '音效';
+});
+
+const discoverTrackList = computed(() => {
+  if (discoverSub.value === 'queue') return player.queue;
+  if (discoverSub.value === 'recent') return player.recentPlays;
+  return dailySongs.value.length ? dailySongs.value : player.queue;
+});
+
+function formatTime(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function formatSongDur(sec?: number): string {
+  const s = Math.max(0, Math.floor(Number(sec || 0)));
+  if (s <= 0) return '';
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function calcScrubRatio(ev: PointerEvent | MouseEvent, target: HTMLElement): number {
+  const rect = target.getBoundingClientRect();
+  if (rect.width <= 0) return 0;
+  return Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+}
+
+function onScrubPointerDown(ev: PointerEvent) {
+  const target = ev.currentTarget as HTMLElement | null;
+  if (!target) return;
+  target.setPointerCapture?.(ev.pointerId);
+  isDraggingScrub.value = true;
+  dragRatio.value = calcScrubRatio(ev, target);
+}
+
+function onScrubPointerMove(ev: PointerEvent) {
+  if (!isDraggingScrub.value) return;
+  const target = ev.currentTarget as HTMLElement | null;
+  if (!target) return;
+  dragRatio.value = calcScrubRatio(ev, target);
+}
+
+function onScrubPointerUp(ev: PointerEvent) {
+  if (!isDraggingScrub.value) return;
+  const target = ev.currentTarget as HTMLElement | null;
+  if (target) {
+    dragRatio.value = calcScrubRatio(ev, target);
+    target.releasePointerCapture?.(ev.pointerId);
+  }
+  const targetMs = Math.round(dragRatio.value * durationMs.value);
+  isDraggingScrub.value = false;
+  nowMs.value = targetMs;
+  void player.seek(targetMs);
+}
+
+function jumpToClimax() {
+  const c = player.climaxRange;
+  if (!c) return;
+  echoSystem.haptic('light');
+  nowMs.value = c.startMs;
+  void player.seek(c.startMs);
+  ui.showToast('已跳转至副歌高潮');
+}
+
+function selectCarEq(preset: Exclude<EqPresetId, 'custom'>, label: string) {
+  echoSystem.haptic('selection');
+  settings.applyEqPreset(preset);
+  ui.showToast(`已切换车载音效：${label}`);
+  eqModalOpen.value = false;
+}
+
+function stopCarQrPoll() {
+  if (qrPollTimer) {
+    clearInterval(qrPollTimer);
+    qrPollTimer = null;
+  }
+}
+
+async function openCarQrLogin() {
+  echoSystem.haptic('light');
+  qrModalOpen.value = true;
+  await refreshCarLoginQr();
+}
+
+function closeCarQrLogin() {
+  qrModalOpen.value = false;
+  stopCarQrPoll();
+}
+
+async function refreshCarLoginQr() {
+  stopCarQrPoll();
+  qrStatus.value = '正在生成车机专属扫码凭证…';
+  try {
+    const res = await kugouApi.createLoginQr();
+    qrKey = res.key;
+    qrDataUrl.value = res.qrImg || (await QRCode.toDataURL(res.url, { width: 200, margin: 1 }));
+    qrStatus.value = '使用手机酷狗音乐 App 扫一扫，免输手机号 3 秒同步全部歌单与云盘';
+    qrPollTimer = setInterval(async () => {
+      if (!qrKey || accounts.isLoggedIn || !qrModalOpen.value) {
+        stopCarQrPoll();
+        return;
+      }
+      try {
+        const chk = await kugouApi.checkLoginQr(qrKey);
+        const d = chk?.body?.data || {};
+        const st = Number(d.status ?? -1);
+        if (st === 2) {
+          qrStatus.value = '已扫描，请在手机端点击确认登录…';
+        } else if (st === 4 && d.token && d.userid) {
+          stopCarQrPoll();
+          await accounts.addOrUpdateAccount({
+            userid: String(d.userid),
+            token: String(d.token),
+            nickname: String(d.nickname || '酷狗音乐人'),
+            avatar: String(d.pic || ''),
+            addedAt: Date.now(),
+            lastUsedAt: Date.now(),
+          });
+          qrModalOpen.value = false;
+          ui.showToast('车机端扫码登录成功');
+          void loadDiscover();
+          void loadPlaylistsAndFavorites();
+        } else if (st === 0) {
+          qrStatus.value = '二维码已过期，请轻点刷新二维码';
+          stopCarQrPoll();
+        }
+      } catch {
+        // retry on next tick
+      }
+    }, 2500);
+  } catch {
+    qrStatus.value = '二维码暂不可用，请检查车机网络连接后点刷新';
+    qrDataUrl.value = await QRCode.toDataURL('melune://car/login', { width: 200, margin: 1 }).catch(() => '');
+  }
+}
+
+function toggleDayNight() {
+  echoSystem.haptic('selection');
+  settings.appearance = settings.isDark ? 'light' : 'dark';
+}
+
+async function toggleKeepScreenOn() {
+  keepScreenOn.value = !keepScreenOn.value;
+  await echoSystem.setKeepScreenOn(keepScreenOn.value);
+}
+
+async function loadDiscover() {
+  const [daily, ranks] = await Promise.all([
+    accounts.isLoggedIn ? kugouApi.getEverydayRecommend().catch(() => []) : Promise.resolve([]),
+    kugouApi.getRankList().catch(() => []),
+  ]);
+  if (daily.length) {
+    dailySongs.value = daily;
+  } else if (ranks.length) {
+    const top = await kugouApi.getRankSongs(ranks[0].rankId, 1, 30).catch(() => ({ songs: [] }));
+    dailySongs.value = top.songs;
+  }
+}
+
+async function loadPlaylistsAndFavorites() {
+  if (!accounts.isLoggedIn) return;
+  const pls = await kugouApi.getUserPlaylists().catch(() => []);
+  playlists.value = pls;
+  const fav = pls.find((p) => p.isFavorite) || pls[0];
+  if (fav && !favoriteSongs.value.length) {
+    favoriteSongs.value = await kugouApi.getPlaylistTracks(fav.globalCollectionId, 1, 60).catch(() => []);
+  }
+}
+
+async function openPlaylist(pl: PlaylistSummary) {
+  const tracks = await kugouApi.getPlaylistTracks(pl.globalCollectionId, 1, 80).catch(() => []);
+  openedPlaylistName.value = pl.name;
+  openedPlaylistSongs.value = tracks;
+}
+
+async function loadCloud() {
+  if (!accounts.isLoggedIn) {
+    cloudSongs.value = [];
+    return;
+  }
+  const res = await kugouApi.getCloudSongs(1, 100).catch(() => ({ songs: [] as CloudSongItem[] }));
+  cloudSongs.value = res.songs;
+}
+
+async function loadLocalMusic() {
+  const res = await echoSystem.scanLocalAudio({ minDurationSec: 10, limit: 300, excludeRecordings: true }).catch(() => ({
+    granted: false,
+    tracks: [],
+    total: 0,
+    folders: [],
+  }));
+  localSongs.value = res.tracks.map((t) => ({
+    id: t.id,
+    hash: '',
+    title: t.title || t.fileName,
+    artist: t.artist || '本地车机曲库',
+    album: t.album || t.folder || '本地音乐',
+    duration: t.duration,
+    coverUrl: t.coverUrl || '',
+    resolvedUrl: t.contentUri,
+    sourceTag: t.format ? `本地 ${t.format}` : '本地音频',
+  }));
+}
+
+async function runSearch(kw?: string) {
+  const query = (kw ?? searchQuery.value).trim();
+  if (!query) return;
+  searchQuery.value = query;
+  const res = await kugouApi.searchSongs(query, 1, 25).catch(() => ({ songs: [] as Song[] }));
+  searchResults.value = res.songs;
+}
+
+function selectTab(id: CarTabId) {
+  echoSystem.haptic('selection');
+  activeTab.value = id;
+  openedPlaylistSongs.value = [];
+  openedPlaylistName.value = '';
+  if (id === 'favorites' || id === 'playlists') void loadPlaylistsAndFavorites();
+  else if (id === 'cloud') void loadCloud();
+  else if (id === 'local') void loadLocalMusic();
+}
+
+onMounted(() => {
+  nowMs.value = player.getInterpolatedTimeMs();
+  tickTimer = setInterval(() => {
+    nowMs.value = player.getInterpolatedTimeMs();
+  }, 200);
+
+  void loadDiscover();
+  if (accounts.isLoggedIn) {
+    void loadPlaylistsAndFavorites();
+  }
+  void echoSystem.setKeepScreenOn(keepScreenOn.value);
+
+  if (settings.carAutoResumeOnLaunch && player.queue.length > 0 && !player.isPlaying) {
+    autoResumeTimer = setTimeout(() => {
+      autoResumeTimer = null;
+      if (settings.carAutoResumeOnLaunch && player.queue.length > 0 && !player.isPlaying) {
+        void player.togglePlay(true).catch(() => {});
+      }
+    }, 600);
+  }
+});
+
+onUnmounted(() => {
+  if (tickTimer) clearInterval(tickTimer);
+  if (autoResumeTimer) clearTimeout(autoResumeTimer);
+  stopCarQrPoll();
+  void echoSystem.setKeepScreenOn(false);
+});
+</script>
+
+<template>
+  <div
+    class="car-root"
+    :class="settings.isDark ? 'is-dark' : 'is-light'"
+    data-car-shell
+  >
+    <!-- Seamless full-bleed album-artwork ambient glow -->
+    <div
+      class="car-ambient-wash"
+      :style="song?.coverUrl ? { backgroundImage: `url(${JSON.stringify(song.coverUrl)})` } : undefined"
+      aria-hidden="true"
+    />
+    <div class="car-ambient-scrim" aria-hidden="true" />
+
+    <!-- ZONE 1: Slim 72px CarPlay / HarmonyOS Vertical Icon Rail -->
+    <nav class="car-rail" aria-label="车机导航" data-car-rail>
+      <div class="car-rail-group">
+        <button
+          v-for="tab in primaryRailTabs"
+          :key="tab.id"
+          type="button"
+          class="car-rail-btn"
+          :class="{ 'is-active': activeTab === tab.id }"
+          :data-car-tab="tab.id"
+          :aria-label="tab.label"
+          @click="selectTab(tab.id)"
+        >
+          <Icon :icon="tab.icon" class="w-5.5 h-5.5 shrink-0" />
+          <span class="car-rail-label">{{ tab.label }}</span>
+        </button>
+      </div>
+
+      <div class="car-rail-group is-bottom">
+        <button
+          type="button"
+          class="car-rail-btn"
+          :class="{ 'is-active': activeTab === 'settings' }"
+          data-car-tab="settings"
+          aria-label="设置"
+          @click="selectTab('settings')"
+        >
+          <Icon :icon="iconSettings" class="w-5.5 h-5.5 shrink-0" />
+          <span class="car-rail-label">设置</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- ZONE 2: Borderless Center-Left Now Playing Cockpit -->
+    <section class="car-player-stage" data-car-player-deck>
+      <div class="car-stage-hero">
+        <button
+          type="button"
+          class="car-artwork-frame"
+          aria-label="查看全屏歌词"
+          @click="lyricsModalOpen = true"
+        >
+          <Transition name="car-art-swap" mode="out-in">
+            <img v-if="song?.coverUrl" :key="song.id || song.coverUrl" :src="song.coverUrl" alt="" class="car-artwork-img" />
+            <Icon v-else key="empty-art" :icon="iconMusic" class="w-16 h-16 opacity-35" />
+          </Transition>
+        </button>
+
+        <div class="car-meta-block">
+          <h1 class="car-song-title">{{ song?.title || '弥音 MELUNE' }}</h1>
+          <p class="car-song-artist">{{ song?.artist || '车载驾驶舱 · 随时启程' }}</p>
+        </div>
+
+        <button
+          type="button"
+          class="car-lyric-line"
+          data-car-lyric-peek
+          @click="lyricsModalOpen = true"
+        >
+          {{ currentLyricText }}
+        </button>
+      </div>
+
+      <!-- Tactile Drag Progress Scrubber + Climax Band & One-Tap Chorus Jump -->
+      <div class="car-scrubber-wrap">
+        <div
+          class="car-scrubber-hit touch-none"
+          @pointerdown="onScrubPointerDown"
+          @pointermove="onScrubPointerMove"
+          @pointerup="onScrubPointerUp"
+          @pointercancel="isDraggingScrub = false"
+        >
+          <div class="car-scrubber-track">
+            <div v-if="climaxBandStyle" class="car-climax-band" :style="climaxBandStyle" />
+            <div class="car-scrubber-fill" :style="{ width: `${progressPct}%` }" />
+          </div>
+        </div>
+        <div class="car-time-row">
+          <span>{{ formatTime(displayMs) }}</span>
+          <div class="flex items-center gap-1.5">
+            <span>{{ player.sourceTag || settings.quality.toUpperCase() }}</span>
+            <button
+              v-if="player.climaxRange"
+              type="button"
+              class="car-climax-chip"
+              data-car-jump-climax
+              @click="jumpToClimax"
+            >
+              <Icon :icon="iconBolt" class="w-3 h-3" />
+              <span>副歌</span>
+            </button>
+          </div>
+          <span>{{ formatTime(durationMs) }}</span>
+        </div>
+      </div>
+
+      <!-- High-Contrast Blind-Touch Transport Controls -->
+      <div class="car-controls-row" data-car-transport>
+        <button
+          type="button"
+          class="car-ctrl-skip"
+          aria-label="上一首"
+          data-car-btn-prev
+          @click="echoSystem.haptic('medium'); player.previous(true)"
+        >
+          <Icon :icon="iconPlayerSkipBackFilled" class="w-7 h-7" />
+        </button>
+
+        <button
+          type="button"
+          class="car-ctrl-play"
+          aria-label="播放暂停"
+          data-car-btn-play
+          @click="echoSystem.haptic('medium'); player.togglePlay()"
+        >
+          <Icon :icon="player.isPlaying ? iconPlayerPauseFilled : iconPlayerPlayFilled" class="w-8.5 h-8.5" />
+        </button>
+
+        <button
+          type="button"
+          class="car-ctrl-skip"
+          aria-label="下一首"
+          data-car-btn-next
+          @click="echoSystem.haptic('medium'); player.next()"
+        >
+          <Icon :icon="iconPlayerSkipForwardFilled" class="w-7 h-7" />
+        </button>
+      </div>
+
+      <!-- Symmetric 4-Pill Minimal Cockpit Utilities -->
+      <div class="car-subtools-row" data-car-subtools>
+        <button
+          type="button"
+          class="car-ghost-pill"
+          :class="{ 'is-active': player.isCurrentFavorite }"
+          aria-label="喜欢歌曲"
+          :disabled="!song"
+          @click="song && player.toggleFavorite(song)"
+        >
+          <Icon
+            :icon="player.isCurrentFavorite ? iconHeartFilled : iconHeart"
+            class="w-4.5 h-4.5 shrink-0"
+            :class="player.isCurrentFavorite ? 'text-[#fa2d48]' : ''"
+          />
+          <span>喜欢</span>
+        </button>
+
+        <button
+          type="button"
+          class="car-ghost-pill"
+          aria-label="切换播放模式"
+          @click="player.cyclePlayMode()"
+        >
+          <Icon :icon="playModeIcon" class="w-4.5 h-4.5 shrink-0" />
+          <span>{{ playModeLabel }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="car-ghost-pill"
+          :class="{ 'is-active': settings.eqPreset !== 'flat' }"
+          data-car-eq-trigger
+          @click="echoSystem.haptic('light'); eqModalOpen = true"
+        >
+          <Icon :icon="iconAdjustments" class="w-4.5 h-4.5 shrink-0" />
+          <span>{{ activeEqShortLabel }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="car-ghost-pill"
+          data-car-daynight-toggle
+          @click="toggleDayNight"
+        >
+          <Icon :icon="settings.isDark ? iconSun : iconMoon" class="w-4.5 h-4.5 shrink-0" />
+          <span>{{ settings.isDark ? '日间' : '夜间' }}</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ZONE 3: Borderless Right Editorial Content Feed -->
+    <section class="car-feed-stage" data-car-browser>
+      <header class="car-feed-header">
+        <div v-if="activeTab === 'discover'" class="car-seg-bar" data-car-discover-seg>
+          <button
+            type="button"
+            class="car-seg-btn"
+            :class="{ 'is-active': discoverSub === 'recommend' }"
+            data-car-sub="recommend"
+            @click="discoverSub = 'recommend'"
+          >
+            为你发现
+          </button>
+          <button
+            type="button"
+            class="car-seg-btn"
+            :class="{ 'is-active': discoverSub === 'queue' }"
+            data-car-sub="queue"
+            @click="discoverSub = 'queue'"
+          >
+            队列 ({{ player.queue.length }})
+          </button>
+          <button
+            type="button"
+            class="car-seg-btn"
+            :class="{ 'is-active': discoverSub === 'recent' }"
+            data-car-sub="recent"
+            @click="discoverSub = 'recent'"
+          >
+            最近
+          </button>
+        </div>
+        <h2 v-else class="car-feed-title">
+          {{ activeTab === 'playlists' && openedPlaylistName ? openedPlaylistName : tabHeadingMap[activeTab] }}
+        </h2>
+
+        <div class="car-header-actions">
+          <template v-if="activeTab === 'discover'">
+            <button
+              type="button"
+              class="car-action-chip is-accent"
+              @click="discoverTrackList.length ? player.playQueue(discoverTrackList, 0) : player.playPersonalFm({ mode: 'normal' })"
+            >
+              <Icon :icon="iconPlayerPlayFilled" class="w-4 h-4" />
+              <span>播放全部</span>
+            </button>
+            <button
+              v-if="!accounts.isLoggedIn"
+              type="button"
+              class="car-action-chip"
+              data-car-qr-login-trigger
+              @click="openCarQrLogin"
+            >
+              <Icon :icon="iconQrcode" class="w-4 h-4" />
+              <span>扫码登录</span>
+            </button>
+            <button
+              v-else
+              type="button"
+              class="car-action-chip"
+              @click="player.playPersonalFm({ mode: 'peak' }); ui.showToast('已开启高速提神 FM')"
+            >
+              <Icon :icon="iconRadio" class="w-4 h-4" />
+              <span>私人 FM</span>
+            </button>
+          </template>
+          <button
+            v-else-if="activeTab === 'playlists' && openedPlaylistSongs.length"
+            type="button"
+            class="car-action-chip"
+            @click="openedPlaylistSongs = []; openedPlaylistName = ''"
+          >
+            返回歌单
+          </button>
+        </div>
+      </header>
+
+      <div class="car-feed-scroll">
+        <Transition name="car-feed-swap" mode="out-in">
+        <!-- DISCOVER / QUEUE / RECENT (Borderless Hairline Track List — 85%+ Vertical Music Space!) -->
+        <div v-if="activeTab === 'discover'" :key="`discover-${discoverSub}`">
+          <div v-if="!discoverTrackList.length" class="py-16 text-center text-[16px] opacity-60">
+            {{
+              discoverSub === 'queue'
+                ? '当前播放队列为空，请从「为你发现」点选歌曲'
+                : discoverSub === 'recent'
+                  ? '暂无最近播放记录'
+                  : '正在拉取推荐曲目…'
+            }}
+          </div>
+          <div v-else class="car-track-list">
+            <button
+              v-for="(s, idx) in discoverTrackList"
+              :key="`${s.hash || s.id}_${idx}`"
+              type="button"
+              class="car-row"
+              :class="{ 'is-active': player.currentSong?.id === s.id }"
+              @click="player.playQueue(discoverTrackList, idx)"
+            >
+              <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="car-row-cover" />
+              <span v-else class="car-row-cover flex items-center justify-center">
+                <Icon :icon="iconMusic" class="w-5 h-5 opacity-45" />
+              </span>
+              <span class="flex-1 min-w-0">
+                <span class="block car-row-title">{{ s.title }}</span>
+                <span class="block car-row-artist">{{ s.artist }}<span v-if="s.album"> · {{ s.album }}</span></span>
+              </span>
+              <span class="text-[13px] font-mono tabular-nums opacity-45 shrink-0">{{ formatSongDur(s.duration) }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- FAVORITES -->
+        <div v-else-if="activeTab === 'favorites'" key="favorites">
+          <div v-if="!favoriteSongs.length" class="py-14 text-center space-y-4">
+            <div class="text-[16px] opacity-60">
+              {{ accounts.isLoggedIn ? '正在同步「我喜欢的音乐」…' : '登录酷狗账号同步红心歌单' }}
+            </div>
+            <button v-if="!accounts.isLoggedIn" type="button" class="car-action-chip is-accent" @click="openCarQrLogin">
+              <Icon :icon="iconQrcode" class="w-4 h-4" />
+              <span>扫码登录</span>
+            </button>
+          </div>
+          <div v-else class="car-track-list">
+            <button
+              v-for="(s, idx) in favoriteSongs"
+              :key="s.hash || s.id"
+              type="button"
+              class="car-row"
+              :class="{ 'is-active': player.currentSong?.id === s.id }"
+              @click="player.playQueue(favoriteSongs, idx)"
+            >
+              <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="car-row-cover" />
+              <span class="flex-1 min-w-0">
+                <span class="block car-row-title">{{ s.title }}</span>
+                <span class="block car-row-artist">{{ s.artist }}</span>
+              </span>
+              <span class="text-[13px] font-mono tabular-nums opacity-45 shrink-0">{{ formatSongDur(s.duration) }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- PLAYLISTS (Borderless Square Poster Grid -> Hairline Track List) -->
+        <div v-else-if="activeTab === 'playlists'" :key="openedPlaylistSongs.length ? `pl-${openedPlaylistName}` : 'playlists'">
+          <div v-if="openedPlaylistSongs.length" class="car-track-list">
+            <button
+              v-for="(s, idx) in openedPlaylistSongs"
+              :key="s.hash || s.id"
+              type="button"
+              class="car-row"
+              :class="{ 'is-active': player.currentSong?.id === s.id }"
+              @click="player.playQueue(openedPlaylistSongs, idx)"
+            >
+              <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="car-row-cover" />
+              <span class="flex-1 min-w-0">
+                <span class="block car-row-title">{{ s.title }}</span>
+                <span class="block car-row-artist">{{ s.artist }}</span>
+              </span>
+            </button>
+          </div>
+          <div v-else-if="!playlists.length" class="py-14 text-center space-y-4">
+            <div class="text-[16px] opacity-60">
+              {{ accounts.isLoggedIn ? '正在加载歌单…' : '登录酷狗账号同步自建与收藏歌单' }}
+            </div>
+            <button v-if="!accounts.isLoggedIn" type="button" class="car-action-chip is-accent" @click="openCarQrLogin">
+              <Icon :icon="iconQrcode" class="w-4 h-4" />
+              <span>扫码登录</span>
+            </button>
+          </div>
+          <div v-else class="car-playlist-grid">
+            <button
+              v-for="pl in playlists"
+              :key="pl.id"
+              type="button"
+              class="car-poster-item"
+              @click="openPlaylist(pl)"
+            >
+              <img v-if="pl.coverUrl" :src="pl.coverUrl" alt="" class="car-poster-art" />
+              <div v-else class="car-poster-art flex items-center justify-center">
+                <Icon :icon="iconPlaylist" class="w-10 h-10 opacity-40" />
+              </div>
+              <div class="text-[15px] font-bold truncate">{{ pl.name }}</div>
+              <div class="text-[12.5px] opacity-55 -mt-1">{{ pl.trackCount }} 首</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- PERSONAL FM -->
+        <div v-else-if="activeTab === 'fm'" key="fm">
+          <div class="car-fm-grid">
+            <button
+              v-for="f in fmChoices"
+              :key="f.id"
+              type="button"
+              class="car-fm-tile"
+              :class="{ 'is-active': player.fmMode === f.id && player.playMode === 'fm' }"
+              @click="player.playPersonalFm({ mode: f.id }); ui.showToast(`已切换 ${f.label}`)"
+            >
+              <Icon :icon="iconRadio" class="w-6 h-6 text-[#fa2d48]" />
+              <div>
+                <div class="text-[18px] font-bold">{{ f.label }}</div>
+                <div class="text-[13px] opacity-60 mt-1">{{ f.sub }}</div>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <!-- CLOUD DISK -->
+        <div v-else-if="activeTab === 'cloud'" key="cloud">
+          <div v-if="!cloudSongs.length" class="py-14 text-center space-y-4">
+            <div class="text-[16px] opacity-60">
+              {{ accounts.isLoggedIn ? '云盘暂无歌曲，可在手机或 PC 端上传后同步畅听' : '登录后自动同步酷狗音乐云盘曲库' }}
+            </div>
+            <button v-if="!accounts.isLoggedIn" type="button" class="car-action-chip is-accent" @click="openCarQrLogin">
+              <Icon :icon="iconQrcode" class="w-4 h-4" />
+              <span>扫码登录</span>
+            </button>
+          </div>
+          <div v-else class="car-track-list">
+            <button
+              v-for="(s, idx) in cloudSongs"
+              :key="s.kvId || s.hash || s.id"
+              type="button"
+              class="car-row"
+              :class="{ 'is-active': player.currentSong?.id === s.id }"
+              @click="player.playQueue(cloudSongs, idx)"
+            >
+              <span class="car-row-cover flex items-center justify-center text-emerald-500">
+                <Icon :icon="iconCloud" class="w-6 h-6" />
+              </span>
+              <span class="flex-1 min-w-0">
+                <span class="block car-row-title">{{ s.title }}</span>
+                <span class="block car-row-artist">{{ s.artist }} · 音乐云盘</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- LOCAL CAR / USB -->
+        <div v-else-if="activeTab === 'local'" key="local">
+          <div v-if="!localSongs.length" class="py-16 text-center text-[16px] opacity-60">
+            未扫描到车机本地或 U 盘音频
+          </div>
+          <div v-else class="car-track-list">
+            <button
+              v-for="(s, idx) in localSongs"
+              :key="s.id"
+              type="button"
+              class="car-row"
+              :class="{ 'is-active': player.currentSong?.id === s.id }"
+              @click="player.playQueue(localSongs, idx)"
+            >
+              <span class="car-row-cover flex items-center justify-center">
+                <Icon :icon="iconDeviceSdCard" class="w-6 h-6 opacity-60" />
+              </span>
+              <span class="flex-1 min-w-0">
+                <span class="block car-row-title">{{ s.title }}</span>
+                <span class="block car-row-artist">{{ s.artist }} · {{ s.sourceTag }}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- VOICE & BIG-TOUCH SEARCH -->
+        <div v-else-if="activeTab === 'search'" key="search">
+          <form class="flex items-center gap-3 py-3" @submit.prevent="runSearch()">
+            <input
+              v-model="searchQuery"
+              type="text"
+              placeholder="语音输入或搜索歌名/歌手…"
+              class="flex-1 h-12 px-4 rounded-full border border-[var(--car-hairline)] bg-[var(--car-surface-soft)] text-[16px] text-[var(--car-text-primary)] outline-none"
+            />
+            <button type="submit" class="car-action-chip is-accent !h-12 !px-6">搜索</button>
+          </form>
+
+          <div class="flex flex-wrap gap-2 pb-3">
+            <button
+              v-for="kw in hotWords"
+              :key="kw"
+              type="button"
+              class="car-action-chip"
+              @click="runSearch(kw)"
+            >
+              {{ kw }}
+            </button>
+          </div>
+
+          <div v-if="searchResults.length" class="car-track-list">
+            <button
+              v-for="(s, idx) in searchResults"
+              :key="s.hash || s.id"
+              type="button"
+              class="car-row"
+              @click="player.playQueue(searchResults, idx)"
+            >
+              <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="car-row-cover" />
+              <span class="flex-1 min-w-0">
+                <span class="block car-row-title">{{ s.title }}</span>
+                <span class="block car-row-artist">{{ s.artist }}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- SETTINGS (Clean Borderless Rows) -->
+        <div v-else-if="activeTab === 'settings'" key="settings">
+          <div class="divide-y divide-[var(--car-hairline)]">
+            <div class="py-4 flex items-center justify-between gap-4">
+              <div>
+                <div class="text-[17px] font-bold">启动车机自动续播</div>
+                <div class="text-[13px] opacity-60 mt-0.5">上车打开弥音自动恢复上次歌单与播放进度</div>
+              </div>
+              <input v-model="settings.carAutoResumeOnLaunch" type="checkbox" class="ios-switch scale-115 shrink-0" />
+            </div>
+
+            <div class="py-4 flex items-center justify-between gap-4">
+              <div>
+                <div class="text-[17px] font-bold">驾驶播放屏幕常亮</div>
+                <div class="text-[13px] opacity-60 mt-0.5">防止中控息屏中断歌词与播控视图</div>
+              </div>
+              <input :checked="keepScreenOn" type="checkbox" class="ios-switch scale-115 shrink-0" @change="toggleKeepScreenOn" />
+            </div>
+
+            <div class="py-4 space-y-2.5">
+              <div class="text-[17px] font-bold">日夜外观（支持车灯跟随）</div>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  v-for="ap in ([{ id: 'system', label: '跟随车灯' }, { id: 'light', label: '日间防眩光' }, { id: 'dark', label: '夜间深邃' }] as const)"
+                  :key="ap.id"
+                  type="button"
+                  class="car-action-chip"
+                  :class="{ 'is-accent': settings.appearance === ap.id }"
+                  @click="settings.appearance = ap.id"
+                >
+                  {{ ap.label }}
+                </button>
+              </div>
+            </div>
+
+            <div class="py-4 space-y-2.5">
+              <div class="text-[17px] font-bold">设备界面形态</div>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  v-for="opt in formFactorChoices"
+                  :key="opt.id"
+                  type="button"
+                  class="car-action-chip"
+                  :class="{ 'is-accent': settings.uiFormFactorMode === opt.id }"
+                  @click="settings.uiFormFactorMode = opt.id"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        </Transition>
+      </div>
+    </section>
+
+    <!-- Dedicated Landscape Car QR Scan Login Modal (Zero phone keyboard!) -->
+    <Transition name="car-modal-pop" appear>
+    <div v-if="qrModalOpen" class="car-modal-scrim" data-car-qr-modal @click.self="closeCarQrLogin">
+      <div class="car-modal-card flex items-center gap-7">
+        <div class="car-qr-frame">
+          <img v-if="qrDataUrl" :src="qrDataUrl" alt="车机扫码登录二维码" class="w-full h-full object-contain" />
+          <Icon v-else :icon="iconQrcode" class="w-16 h-16 text-neutral-400" />
+        </div>
+        <div class="flex-1 min-w-0 space-y-3">
+          <div class="text-[22px] font-extrabold">手机扫码登录弥音车机</div>
+          <p class="text-[14px] opacity-70 m-0 leading-relaxed">{{ qrStatus }}</p>
+          <div class="flex items-center gap-3 pt-1">
+            <button type="button" class="car-action-chip is-accent" @click="refreshCarLoginQr">
+              <Icon :icon="iconRefresh" class="w-4 h-4" />
+              <span>刷新二维码</span>
+            </button>
+            <button type="button" class="car-action-chip" @click="closeCarQrLogin">
+              <Icon :icon="iconX" class="w-4 h-4" />
+              <span>关闭</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    </Transition>
+
+    <!-- One-Tap Car Audio EQ Preset Modal -->
+    <Transition name="car-modal-pop" appear>
+    <div v-if="eqModalOpen" class="car-modal-scrim" data-car-eq-modal @click.self="eqModalOpen = false">
+      <div class="car-modal-card">
+        <div class="flex items-center justify-between gap-4">
+          <div>
+            <div class="text-[21px] font-extrabold">车载声场与音效预设</div>
+            <div class="text-[13px] opacity-60 mt-0.5">针对车厢空间与行驶胎噪优化的 10 段均衡器曲线</div>
+          </div>
+          <button
+            type="button"
+            class="w-10 h-10 rounded-full border-0 bg-[var(--car-surface-soft)] text-[var(--car-text-primary)] flex items-center justify-center cursor-pointer"
+            aria-label="关闭车载音效"
+            @click="eqModalOpen = false"
+          >
+            <Icon :icon="iconX" class="w-5 h-5" />
+          </button>
+        </div>
+
+        <div class="car-eq-grid">
+          <button
+            v-for="preset in carEqPresets"
+            :key="preset.id"
+            type="button"
+            class="car-eq-tile"
+            :class="{ 'is-active': settings.eqPreset === preset.id }"
+            @click="selectCarEq(preset.id, preset.label)"
+          >
+            <div class="text-[16px] font-bold">{{ preset.label }}</div>
+            <div class="text-[12px] opacity-65 mt-1 leading-snug">{{ preset.sub }}</div>
+          </button>
+        </div>
+      </div>
+    </div>
+    </Transition>
+
+    <!-- Fullscreen Passenger / Parked Lyrics Modal -->
+    <Transition name="car-lyrics-slide" appear>
+    <div v-if="lyricsModalOpen" class="car-lyrics-modal" data-car-lyrics-modal>
+      <div class="flex items-center justify-between pb-4 border-b border-white/15">
+        <div class="min-w-0">
+          <div class="text-[22px] font-bold truncate">{{ song?.title || '歌词预览' }}</div>
+          <div class="text-[14px] text-white/65 truncate">{{ song?.artist }}</div>
+        </div>
+        <button
+          type="button"
+          class="w-12 h-12 rounded-full border-0 bg-white/12 text-white flex items-center justify-center cursor-pointer"
+          aria-label="关闭全屏歌词"
+          @click="lyricsModalOpen = false"
+        >
+          <Icon :icon="iconX" class="w-6 h-6" />
+        </button>
+      </div>
+      <div class="flex-1 overflow-y-auto py-8 space-y-5 text-center">
+        <div
+          v-for="(line, idx) in player.lyrics.lines"
+          :key="`${line.startMs}_${idx}`"
+          class="transition-all duration-200"
+          :class="idx === activeLyricIndex ? 'text-[28px] font-extrabold text-white' : 'text-[20px] font-semibold text-white/40'"
+        >
+          <div>{{ line.text }}</div>
+          <div v-if="settings.showTranslation && line.translation" class="text-[16px] text-white/60 mt-1">
+            {{ line.translation }}
+          </div>
+        </div>
+        <div v-if="!player.lyrics.lines.length" class="py-16 text-[20px] text-white/55">
+          暂无同步歌词
+        </div>
+      </div>
+    </div>
+    </Transition>
+  </div>
+</template>

@@ -73,6 +73,8 @@ export interface MediaCommandEvent {
     | 'toggleFavorite'
     | 'cyclePlayMode'
     | 'startPersonalFm'
+    | 'playDailyRecommend'
+    | 'playCloudDisk'
     | `playIndex:${number}`;
   positionMs?: number;
 }

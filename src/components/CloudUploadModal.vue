@@ -1,0 +1,928 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { Icon } from '@iconify/vue';
+import iconCloudUpload from '@iconify/icons-tabler/cloud-upload';
+import iconUpload from '@iconify/icons-tabler/upload';
+import iconFolder from '@iconify/icons-tabler/folder';
+import iconSearch from '@iconify/icons-tabler/search';
+import iconDeviceMobile from '@iconify/icons-tabler/device-mobile';
+import iconCheck from '@iconify/icons-tabler/check';
+import iconX from '@iconify/icons-tabler/x';
+import iconRefresh from '@iconify/icons-tabler/refresh';
+import iconBolt from '@iconify/icons-tabler/bolt';
+import iconMusic from '@iconify/icons-tabler/music';
+import iconChevronLeft from '@iconify/icons-tabler/chevron-left';
+import iconTrash from '@iconify/icons-tabler/trash';
+import { echoSystem, type LocalAudioTrackInfo } from '@/native/echoSystem';
+import { isNativeAppRuntime } from '@/platform/runtime';
+import { kugouApi } from '@/services/kugou/kugouEngine';
+import {
+  formatCloudFileSize,
+  songToManualMatch,
+  useCloudUploadStore,
+  validateCloudUploadCandidate,
+  type CloudManualMatchInfo,
+} from '@/services/cloud/cloudUploadStore';
+import { useUiStore } from '@/stores/ui';
+import type { Song } from '@/types/music';
+
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    variant?: 'desktop' | 'mobile';
+    initialTab?: 'choose' | 'queue';
+  }>(),
+  {
+    variant: 'desktop',
+    initialTab: 'choose',
+  },
+);
+
+const emit = defineEmits<{
+  (e: 'close'): void;
+}>();
+
+const uploadStore = useCloudUploadStore();
+const ui = useUiStore();
+
+const panelMode = ref<'choose' | 'match' | 'local-library' | 'queue'>('choose');
+const fileInputRef = ref<HTMLInputElement | null>(null);
+const folderInputRef = ref<HTMLInputElement | null>(null);
+const matchFileInputRef = ref<HTMLInputElement | null>(null);
+
+// Manual Match Upload state
+const matchNativePath = ref('');
+const matchWebFile = ref<File | null>(null);
+const matchFileName = ref('');
+const matchQuery = ref('');
+const matchSearching = ref(false);
+const matchCandidates = ref<Song[]>([]);
+const selectedMatch = ref<CloudManualMatchInfo | null>(null);
+
+// Mobile / Local Library picker state
+const localLoading = ref(false);
+const localTracks = ref<LocalAudioTrackInfo[]>([]);
+const localFilter = ref('');
+const selectedLocalUris = ref<Set<string>>(new Set());
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    if (isOpen) {
+      panelMode.value = props.initialTab === 'queue' && uploadStore.tasks.length > 0 ? 'queue' : 'choose';
+    }
+  },
+);
+
+const filteredLocalTracks = computed(() => {
+  const kw = localFilter.value.trim().toLowerCase();
+  if (!kw) return localTracks.value;
+  return localTracks.value.filter(
+    (t) =>
+      t.title.toLowerCase().includes(kw) ||
+      t.artist.toLowerCase().includes(kw) ||
+      t.fileName.toLowerCase().includes(kw),
+  );
+});
+
+async function handleUploadSongsClick() {
+  echoSystem.haptic('light');
+  if (isNativeAppRuntime()) {
+    const picked = await echoSystem.pickLocalAudioFiles();
+    if (picked.cancelled || !picked.paths.length) return;
+    const count = uploadStore.enqueueNativePaths(picked.paths);
+    if (count > 0) {
+      ui.showToast(`已将 ${count} 首歌曲加入云盘上传队列`);
+      panelMode.value = 'queue';
+    }
+    return;
+  }
+  fileInputRef.value?.click();
+}
+
+async function handleUploadFolderClick() {
+  echoSystem.haptic('light');
+  if (isNativeAppRuntime()) {
+    const picked = await echoSystem.pickLocalAudioFolder();
+    const target = picked.path || picked.treeUri || '';
+    if (picked.cancelled || !target) return;
+    ui.showToast('正在扫描文件夹内音频文件…');
+    try {
+      const scanned = await echoSystem.scanUploadFolderPaths(target);
+      if (!scanned.paths.length) {
+        ui.showToast(
+          scanned.skippedTooLarge > 0
+            ? `文件夹内音频均超过 100MB 限制（跳过 ${scanned.skippedTooLarge} 个）`
+            : '该文件夹内未找到可上传音频（MP3/FLAC/WAV/M4A 等）',
+        );
+        return;
+      }
+      const count = uploadStore.enqueueNativePaths(scanned.paths);
+      const skipHint = scanned.skippedTooLarge > 0 ? `，已跳过 ${scanned.skippedTooLarge} 个超 100MB 文件` : '';
+      ui.showToast(`已加入 ${count} 首文件夹音频至上传队列${skipHint}`);
+      panelMode.value = 'queue';
+    } catch (err: any) {
+      ui.showToast(err?.message || '扫描文件夹失败');
+    }
+    return;
+  }
+  folderInputRef.value?.click();
+}
+
+function handleWebFilesSelected(ev: Event) {
+  const input = ev.target as HTMLInputElement;
+  const list = Array.from(input.files || []);
+  input.value = '';
+  if (!list.length) return;
+  const { added, rejected } = uploadStore.enqueueWebFiles(list);
+  if (added > 0) {
+    const skipText = rejected.length ? `（跳过 ${rejected.length} 个不兼容/超限文件）` : '';
+    ui.showToast(`已添加 ${added} 首到上传队列${skipText}`);
+    panelMode.value = 'queue';
+  } else if (rejected.length) {
+    ui.showToast(rejected[0].reason);
+  }
+}
+
+async function openMatchUploadMode() {
+  echoSystem.haptic('light');
+  matchNativePath.value = '';
+  matchWebFile.value = null;
+  matchFileName.value = '';
+  matchQuery.value = '';
+  matchCandidates.value = [];
+  selectedMatch.value = null;
+  panelMode.value = 'match';
+}
+
+async function pickMatchAudioFile() {
+  if (isNativeAppRuntime()) {
+    const picked = await echoSystem.pickLocalAudioFiles();
+    if (picked.cancelled || !picked.paths.length) return;
+    const first = picked.paths[0];
+    matchNativePath.value = first;
+    matchWebFile.value = null;
+    try {
+      const probe = await echoSystem.probeUploadAudioFile(first);
+      if (!probe.supported) {
+        ui.showToast(`不支持的格式 .${probe.ext}`);
+        matchNativePath.value = '';
+        return;
+      }
+      if (probe.tooLarge) {
+        ui.showToast('单文件超过 100MB 云盘上限');
+        matchNativePath.value = '';
+        return;
+      }
+      matchFileName.value = probe.fileName;
+      matchQuery.value = [probe.artist, probe.title].filter(Boolean).join(' ') || probe.fileName.replace(/\.[^.]+$/, '');
+      void runMatchCatalogSearch();
+    } catch {
+      const base = first.split(/[\\/]/).pop() || 'audio.mp3';
+      matchFileName.value = base;
+      matchQuery.value = base.replace(/\.[^.]+$/, '');
+      void runMatchCatalogSearch();
+    }
+    return;
+  }
+  matchFileInputRef.value?.click();
+}
+
+function handleMatchWebFileSelected(ev: Event) {
+  const input = ev.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  const check = validateCloudUploadCandidate(file.name, file.size);
+  if (!check.valid) {
+    ui.showToast(check.reason || '不支持的文件');
+    return;
+  }
+  matchWebFile.value = file;
+  matchNativePath.value = '';
+  matchFileName.value = file.name;
+  matchQuery.value = file.name.replace(/\.[^.]+$/, '');
+  void runMatchCatalogSearch();
+}
+
+async function runMatchCatalogSearch() {
+  const kw = matchQuery.value.trim();
+  if (!kw) return;
+  matchSearching.value = true;
+  try {
+    const res = await kugouApi.searchSongs(kw, 1, 15);
+    matchCandidates.value = res.songs || [];
+  } catch {
+    matchCandidates.value = [];
+  } finally {
+    matchSearching.value = false;
+  }
+}
+
+function selectMatchSong(song: Song) {
+  selectedMatch.value = songToManualMatch(song);
+}
+
+function submitManualMatchUpload() {
+  if (!matchNativePath.value && !matchWebFile.value) {
+    ui.showToast('请先选择需要上传的本地音频文件');
+    return;
+  }
+  const match = selectedMatch.value || undefined;
+  if (matchNativePath.value) {
+    uploadStore.enqueueNativePaths([matchNativePath.value], {
+      manualMatch: match,
+      hints: {
+        [matchNativePath.value]: { fileName: matchFileName.value },
+      },
+    });
+  } else if (matchWebFile.value) {
+    uploadStore.enqueueWebFiles([matchWebFile.value], { manualMatch: match });
+  }
+  ui.showToast(match ? `已绑定「${match.trackName}」并开始上传` : '已加入上传队列');
+  panelMode.value = 'queue';
+}
+
+async function openLocalLibraryPicker() {
+  echoSystem.haptic('light');
+  panelMode.value = 'local-library';
+  selectedLocalUris.value = new Set();
+  if (localTracks.value.length > 0) return;
+  localLoading.value = true;
+  try {
+    const granted = await echoSystem.checkLocalAudioPermission();
+    if (!granted) {
+      await echoSystem.requestLocalAudioPermission();
+    }
+    const res = await echoSystem.scanLocalAudio({ minDurationSec: 5, limit: 300, excludeRecordings: true });
+    localTracks.value = (res.tracks || []).filter((t) => {
+      const check = validateCloudUploadCandidate(t.fileName || `${t.title}.${t.format}`, t.sizeBytes || 1);
+      return check.valid;
+    });
+  } catch {
+    localTracks.value = [];
+  } finally {
+    localLoading.value = false;
+  }
+}
+
+function toggleLocalTrack(uri: string) {
+  const next = new Set(selectedLocalUris.value);
+  if (next.has(uri)) next.delete(uri);
+  else next.add(uri);
+  selectedLocalUris.value = next;
+}
+
+function submitSelectedLocalTracks() {
+  const uris = Array.from(selectedLocalUris.value);
+  if (!uris.length) return;
+  const hints: Record<string, { fileName?: string; title?: string; artist?: string; sizeBytes?: number }> = {};
+  for (const t of localTracks.value) {
+    const key = t.relativePath && props.variant === 'desktop' ? t.relativePath : t.contentUri;
+    if (selectedLocalUris.value.has(key)) {
+      hints[key] = {
+        fileName: t.fileName,
+        title: t.title,
+        artist: t.artist,
+        sizeBytes: t.sizeBytes,
+      };
+    }
+  }
+  uploadStore.enqueueNativePaths(uris, { hints });
+  ui.showToast(`已将 ${uris.length} 首本地音乐加入云盘上传队列`);
+  panelMode.value = 'queue';
+}
+</script>
+
+<template>
+  <Teleport to="body">
+    <Transition name="cloud-modal-fade" appear>
+      <div
+        v-if="open"
+        class="cloud-upload-backdrop"
+        :class="variant === 'mobile' ? 'is-mobile' : 'is-desktop'"
+        data-cloud-upload-modal
+        @click.self="emit('close')"
+      >
+        <div
+          class="cloud-upload-dialog"
+          :class="variant === 'mobile' ? 'is-mobile' : 'is-desktop'"
+          role="dialog"
+          aria-modal="true"
+          aria-label="上传到云盘"
+        >
+          <!-- Hidden file inputs for Web / Browser preview fallback -->
+          <input
+            ref="fileInputRef"
+            type="file"
+            multiple
+            accept="audio/*,.mp3,.flac,.wav,.m4a,.aac,.ogg,.ape,.wma,.opus"
+            class="hidden"
+            @change="handleWebFilesSelected"
+          />
+          <input
+            ref="folderInputRef"
+            type="file"
+            multiple
+            webkitdirectory
+            class="hidden"
+            @change="handleWebFilesSelected"
+          />
+          <input
+            ref="matchFileInputRef"
+            type="file"
+            accept="audio/*,.mp3,.flac,.wav,.m4a,.aac,.ogg,.ape,.wma,.opus"
+            class="hidden"
+            @change="handleMatchWebFileSelected"
+          />
+
+          <!-- Top Grabber for Mobile Sheet -->
+          <div v-if="variant === 'mobile'" class="flex justify-center pt-2 pb-1">
+            <span class="w-9 h-1 rounded-full bg-[var(--text-tertiary)]/35" />
+          </div>
+
+          <!-- Header -->
+          <header class="cloud-upload-header">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <button
+                v-if="panelMode === 'match' || panelMode === 'local-library'"
+                type="button"
+                class="w-8 h-8 rounded-full border-0 bg-[var(--bg-subtle)] text-[var(--text-primary)] flex items-center justify-center cursor-pointer shrink-0"
+                aria-label="返回"
+                @click="panelMode = 'choose'"
+              >
+                <Icon :icon="iconChevronLeft" class="w-4.5 h-4.5" />
+              </button>
+              <span class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
+                <Icon :icon="iconCloudUpload" class="w-5 h-5" />
+              </span>
+              <div class="min-w-0">
+                <h2 class="text-[17px] font-bold text-[var(--text-primary)] m-0 leading-tight truncate">
+                  {{
+                    panelMode === 'match'
+                      ? '匹配上传'
+                      : panelMode === 'local-library'
+                        ? '从本机曲库上传'
+                        : '上传到云盘'
+                  }}
+                </h2>
+                <p class="text-[11.5px] text-[var(--text-secondary)] m-0 mt-0.5 truncate">
+                  云端秒传 · 流式分片 · 单文件 ≤ 100MB
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              class="w-8 h-8 rounded-full border-0 bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center cursor-pointer shrink-0"
+              aria-label="关闭"
+              @click="emit('close')"
+            >
+              <Icon :icon="iconX" class="w-4.5 h-4.5" />
+            </button>
+          </header>
+
+          <!-- Mode Switcher Pills when queue has tasks -->
+          <div v-if="uploadStore.tasks.length > 0 && (panelMode === 'choose' || panelMode === 'queue')" class="px-5 pb-3">
+            <div class="inline-flex p-1 rounded-[12px] bg-[var(--bg-subtle)] border border-[var(--hairline)]">
+              <button
+                type="button"
+                class="h-7.5 px-3.5 rounded-[9px] text-[12.5px] font-semibold border-0 cursor-pointer transition-all"
+                :class="
+                  panelMode === 'choose'
+                    ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
+                    : 'bg-transparent text-[var(--text-secondary)]'
+                "
+                @click="panelMode = 'choose'"
+              >
+                上传方式
+              </button>
+              <button
+                type="button"
+                class="h-7.5 px-3.5 rounded-[9px] text-[12.5px] font-semibold border-0 cursor-pointer transition-all flex items-center gap-1.5"
+                :class="
+                  panelMode === 'queue'
+                    ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
+                    : 'bg-transparent text-[var(--text-secondary)]'
+                "
+                @click="panelMode = 'queue'"
+              >
+                <span>传输队列</span>
+                <span
+                  class="px-1.5 py-0.2 rounded-full text-[11px] tabular-nums"
+                  :class="
+                    uploadStore.activeCount > 0
+                      ? 'bg-emerald-500/20 text-emerald-500'
+                      : 'bg-[var(--hairline)] text-[var(--text-secondary)]'
+                  "
+                >
+                  {{ uploadStore.tasks.length }}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- BODY: 3-Mode EchoMusic-Inspired Upload Cards with smooth panel swap -->
+          <Transition name="cloud-panel-swap" mode="out-in">
+          <div v-if="panelMode === 'choose'" key="choose" class="cloud-upload-body space-y-2.5">
+            <button
+              type="button"
+              class="cloud-mode-card"
+              data-cloud-mode-songs
+              @click="handleUploadSongsClick"
+            >
+              <span class="cloud-mode-icon is-emerald">
+                <Icon :icon="iconUpload" class="w-5.5 h-5.5" />
+              </span>
+              <span class="flex-1 min-w-0 text-left">
+                <span class="block text-[15px] font-semibold text-[var(--text-primary)]">上传歌曲</span>
+                <span class="block text-[12.5px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                  上传时自动匹配歌曲信息，支持多选与云端秒传，单文件不超过 100MB
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="cloud-mode-card"
+              data-cloud-mode-folder
+              @click="handleUploadFolderClick"
+            >
+              <span class="cloud-mode-icon is-emerald">
+                <Icon :icon="iconFolder" class="w-5.5 h-5.5" />
+              </span>
+              <span class="flex-1 min-w-0 text-left">
+                <span class="block text-[15px] font-semibold text-[var(--text-primary)]">上传文件夹</span>
+                <span class="block text-[12.5px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                  收集文件夹内所有音频文件（MP3 / FLAC / WAV / M4A 等）后自动匹配上传
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="cloud-mode-card"
+              data-cloud-mode-match
+              @click="openMatchUploadMode"
+            >
+              <span class="cloud-mode-icon is-emerald">
+                <Icon :icon="iconSearch" class="w-5.5 h-5.5" />
+              </span>
+              <span class="flex-1 min-w-0 text-left">
+                <span class="block text-[15px] font-semibold text-[var(--text-primary)]">匹配上传</span>
+                <span class="block text-[12.5px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                  上传时手动搜索并绑定曲库歌曲信息（正版封面 / 逐字歌词），单文件不超过 100MB
+                </span>
+              </span>
+            </button>
+
+            <button
+              v-if="isNativeAppRuntime()"
+              type="button"
+              class="cloud-mode-card"
+              data-cloud-mode-local
+              @click="openLocalLibraryPicker"
+            >
+              <span class="cloud-mode-icon is-accent">
+                <Icon :icon="iconDeviceMobile" class="w-5.5 h-5.5" />
+              </span>
+              <span class="flex-1 min-w-0 text-left">
+                <span class="block text-[15px] font-semibold text-[var(--text-primary)]">从本机已扫描曲库挑选</span>
+                <span class="block text-[12.5px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                  直接勾选本地音乐中已识别的无损/MP3 文件，一键同步到私人音乐云盘
+                </span>
+              </span>
+            </button>
+          </div>
+
+          <!-- BODY: Manual Match Upload Workflow -->
+          <div v-else-if="panelMode === 'match'" key="match" class="cloud-upload-body space-y-3">
+            <div class="rounded-[14px] bg-[var(--bg-subtle)] border border-[var(--hairline)] p-3.5 flex items-center justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <div class="text-[12px] text-[var(--text-secondary)]">第 1 步 · 选择本地音频文件</div>
+                <div class="text-[14px] font-semibold text-[var(--text-primary)] truncate mt-0.5">
+                  {{ matchFileName || '尚未选择音频文件' }}
+                </div>
+              </div>
+              <button
+                type="button"
+                class="h-8.5 px-3.5 rounded-[10px] border-0 am-accent-bg text-[12.5px] font-semibold cursor-pointer shrink-0"
+                @click="pickMatchAudioFile"
+              >
+                {{ matchFileName ? '重新选择' : '选择文件' }}
+              </button>
+            </div>
+
+            <div class="space-y-2">
+              <div class="text-[12px] text-[var(--text-secondary)]">第 2 步 · 搜索酷狗曲库并绑定歌曲元数据</div>
+              <form class="flex items-center gap-2" @submit.prevent="runMatchCatalogSearch">
+                <div class="flex-1 h-9.5 px-3 rounded-[10px] bg-[var(--bg-subtle)] border border-[var(--hairline)] flex items-center gap-2">
+                  <Icon :icon="iconSearch" class="w-4 h-4 text-[var(--text-tertiary)] shrink-0" />
+                  <input
+                    v-model="matchQuery"
+                    type="text"
+                    placeholder="输入歌名或歌手搜索匹配项…"
+                    class="flex-1 min-w-0 bg-transparent border-0 outline-none text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  class="h-9.5 px-4 rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-card)] text-[13px] font-semibold text-[var(--text-primary)] cursor-pointer shrink-0"
+                  :disabled="matchSearching"
+                >
+                  {{ matchSearching ? '搜索中…' : '搜索' }}
+                </button>
+              </form>
+
+              <div class="max-h-[210px] overflow-y-auto space-y-1.5 pr-0.5">
+                <button
+                  v-for="cand in matchCandidates"
+                  :key="cand.hash || cand.id"
+                  type="button"
+                  class="w-full p-2.5 rounded-[12px] border text-left flex items-center gap-2.5 cursor-pointer transition-colors"
+                  :class="
+                    selectedMatch?.hashStd === cand.hash
+                      ? 'border-emerald-500 bg-emerald-500/10'
+                      : 'border-[var(--hairline)] bg-[var(--bg-subtle)]/60 hover:bg-[var(--bg-subtle)]'
+                  "
+                  @click="selectMatchSong(cand)"
+                >
+                  <img
+                    v-if="cand.coverUrl"
+                    :src="cand.coverUrl"
+                    alt=""
+                    class="w-9 h-9 rounded-[7px] object-cover shrink-0 bg-[var(--bg-subtle)]"
+                  />
+                  <span v-else class="w-9 h-9 rounded-[7px] bg-[var(--bg-subtle)] flex items-center justify-center shrink-0">
+                    <Icon :icon="iconMusic" class="w-4 h-4 text-[var(--text-tertiary)]" />
+                  </span>
+                  <span class="flex-1 min-w-0">
+                    <span class="block text-[13.5px] font-semibold text-[var(--text-primary)] truncate">{{ cand.title }}</span>
+                    <span class="block text-[11.5px] text-[var(--text-secondary)] truncate">
+                      {{ cand.artist }}<span v-if="cand.album"> · {{ cand.album }}</span>
+                    </span>
+                  </span>
+                  <span
+                    v-if="selectedMatch?.hashStd === cand.hash"
+                    class="w-5.5 h-5.5 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0"
+                  >
+                    <Icon :icon="iconCheck" class="w-3.5 h-3.5" />
+                  </span>
+                </button>
+                <div
+                  v-if="!matchSearching && !matchCandidates.length"
+                  class="py-6 text-center text-[12.5px] text-[var(--text-tertiary)]"
+                >
+                  选择本地文件或输入歌名，点选目标曲库歌曲即可精准绑定封面与歌词
+                </div>
+              </div>
+            </div>
+
+            <div class="pt-1 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                class="h-9.5 px-4 rounded-[11px] border border-[var(--hairline)] bg-transparent text-[13px] font-medium text-[var(--text-secondary)] cursor-pointer"
+                @click="panelMode = 'choose'"
+              >
+                返回
+              </button>
+              <button
+                type="button"
+                class="h-9.5 px-5 rounded-[11px] border-0 bg-emerald-500 text-white text-[13px] font-semibold cursor-pointer disabled:opacity-45"
+                :disabled="!matchNativePath && !matchWebFile"
+                @click="submitManualMatchUpload"
+              >
+                {{ selectedMatch ? '绑定匹配并上传' : '直接上传' }}
+              </button>
+            </div>
+          </div>
+
+          <!-- BODY: Local Library Multi-Select -->
+          <div v-else-if="panelMode === 'local-library'" key="local-library" class="cloud-upload-body space-y-3">
+            <div class="h-9.5 px-3 rounded-[10px] bg-[var(--bg-subtle)] border border-[var(--hairline)] flex items-center gap-2">
+              <Icon :icon="iconSearch" class="w-4 h-4 text-[var(--text-tertiary)] shrink-0" />
+              <input
+                v-model="localFilter"
+                type="text"
+                placeholder="筛选本机音频（仅展示 ≤ 100MB 兼容格式）…"
+                class="flex-1 min-w-0 bg-transparent border-0 outline-none text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+              />
+            </div>
+
+            <div v-if="localLoading" class="py-10 text-center text-[13px] text-[var(--text-secondary)]">
+              正在扫描本机音频曲库…
+            </div>
+            <div v-else-if="!filteredLocalTracks.length" class="py-10 text-center text-[13px] text-[var(--text-tertiary)]">
+              未找到可上传的本机音频文件
+            </div>
+            <div v-else class="max-h-[260px] overflow-y-auto space-y-1.5 pr-0.5">
+              <button
+                v-for="t in filteredLocalTracks"
+                :key="t.id"
+                type="button"
+                class="w-full p-2.5 rounded-[12px] border text-left flex items-center gap-2.5 cursor-pointer"
+                :class="
+                  selectedLocalUris.has(variant === 'desktop' && t.relativePath ? t.relativePath : t.contentUri)
+                    ? 'border-emerald-500 bg-emerald-500/10'
+                    : 'border-[var(--hairline)] bg-[var(--bg-subtle)]/50'
+                "
+                @click="toggleLocalTrack(variant === 'desktop' && t.relativePath ? t.relativePath : t.contentUri)"
+              >
+                <span
+                  class="w-5 h-5 rounded-md border flex items-center justify-center shrink-0"
+                  :class="
+                    selectedLocalUris.has(variant === 'desktop' && t.relativePath ? t.relativePath : t.contentUri)
+                      ? 'bg-emerald-500 border-emerald-500 text-white'
+                      : 'border-[var(--text-tertiary)]/50 bg-transparent'
+                  "
+                >
+                  <Icon
+                    v-if="selectedLocalUris.has(variant === 'desktop' && t.relativePath ? t.relativePath : t.contentUri)"
+                    :icon="iconCheck"
+                    class="w-3.5 h-3.5"
+                  />
+                </span>
+                <span class="flex-1 min-w-0">
+                  <span class="block text-[13.5px] font-semibold text-[var(--text-primary)] truncate">{{ t.title }}</span>
+                  <span class="block text-[11.5px] text-[var(--text-secondary)] truncate">
+                    {{ t.artist || '本地音频' }} · {{ t.format }} · {{ formatCloudFileSize(t.sizeBytes) }}
+                  </span>
+                </span>
+              </button>
+            </div>
+
+            <div class="pt-1 flex items-center justify-between gap-2">
+              <span class="text-[12.5px] text-[var(--text-secondary)] tabular-nums">
+                已勾选 {{ selectedLocalUris.size }} 首
+              </span>
+              <button
+                type="button"
+                class="h-9.5 px-5 rounded-[11px] border-0 bg-emerald-500 text-white text-[13px] font-semibold cursor-pointer disabled:opacity-45"
+                :disabled="selectedLocalUris.size === 0"
+                @click="submitSelectedLocalTracks"
+              >
+                上传所选歌曲
+              </button>
+            </div>
+          </div>
+
+          <!-- BODY: Live Upload Queue -->
+          <div v-else key="queue" class="cloud-upload-body space-y-2.5">
+            <div class="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
+              <span>
+                进行中 {{ uploadStore.activeCount }} · 已完成 {{ uploadStore.doneCount }}
+                <template v-if="uploadStore.failedCount > 0"> · 失败 {{ uploadStore.failedCount }}</template>
+              </span>
+              <button
+                v-if="uploadStore.doneCount > 0 || uploadStore.failedCount > 0"
+                type="button"
+                class="text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-transparent border-0 cursor-pointer flex items-center gap-1 p-0"
+                @click="uploadStore.clearFinished()"
+              >
+                <Icon :icon="iconTrash" class="w-3.5 h-3.5" />
+                <span>清理已结束</span>
+              </button>
+            </div>
+
+            <div v-if="!uploadStore.tasks.length" class="py-10 text-center text-[13px] text-[var(--text-tertiary)]">
+              当前暂无上传任务
+            </div>
+            <div v-else class="max-h-[300px] overflow-y-auto space-y-2 pr-0.5">
+              <div
+                v-for="task in uploadStore.tasks"
+                :key="task.id"
+                class="rounded-[14px] bg-[var(--bg-subtle)] border border-[var(--hairline)] p-3 space-y-2"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">{{ task.title }}</span>
+                      <span
+                        v-if="task.instantUpload"
+                        class="px-1.5 py-0.5 rounded-full bg-emerald-500/18 text-emerald-500 text-[10.5px] font-semibold inline-flex items-center gap-0.5 shrink-0"
+                      >
+                        <Icon :icon="iconBolt" class="w-3 h-3" />
+                        <span>秒传</span>
+                      </span>
+                    </div>
+                    <div class="text-[11.5px] text-[var(--text-secondary)] truncate mt-0.5">
+                      <span v-if="task.artist">{{ task.artist }} · </span>
+                      <span>{{ task.ext.toUpperCase() }}</span>
+                      <span v-if="task.sizeBytes > 0"> · {{ formatCloudFileSize(task.sizeBytes) }}</span>
+                      <span v-if="task.partLabel"> · {{ task.partLabel }}</span>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button
+                      v-if="task.status === 'error' || task.status === 'cancelled'"
+                      type="button"
+                      class="w-7 h-7 rounded-lg border-0 bg-[var(--bg-card)] text-[var(--text-primary)] flex items-center justify-center cursor-pointer"
+                      aria-label="重试"
+                      @click="uploadStore.retryTask(task.id)"
+                    >
+                      <Icon :icon="iconRefresh" class="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      v-if="task.status === 'queued' || task.status === 'probing' || task.status === 'matching' || task.status === 'uploading' || task.status === 'committing'"
+                      type="button"
+                      class="w-7 h-7 rounded-lg border-0 bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-rose-500 flex items-center justify-center cursor-pointer"
+                      aria-label="取消上传"
+                      @click="uploadStore.cancelTask(task.id)"
+                    >
+                      <Icon :icon="iconX" class="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Progress Track -->
+                <div class="h-1.5 rounded-full bg-[var(--hairline)] overflow-hidden">
+                  <div
+                    class="h-full rounded-full transition-all duration-200"
+                    :class="
+                      task.status === 'error'
+                        ? 'bg-rose-500'
+                        : task.status === 'done'
+                          ? 'bg-emerald-500'
+                          : 'am-accent-bg'
+                    "
+                    :style="{ width: `${Math.max(4, Math.min(100, task.percent))}%` }"
+                  />
+                </div>
+
+                <div
+                  class="text-[11.5px] flex items-center justify-between"
+                  :class="
+                    task.status === 'error'
+                      ? 'text-rose-500'
+                      : task.status === 'done'
+                        ? 'text-emerald-500'
+                        : 'text-[var(--text-secondary)]'
+                  "
+                >
+                  <span class="truncate">{{ task.message }}</span>
+                  <span class="tabular-nums font-mono shrink-0 ml-2">{{ task.percent }}%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          </Transition>
+
+          <!-- Footer Cancel -->
+          <footer v-if="panelMode === 'choose' || panelMode === 'queue'" class="cloud-upload-footer">
+            <button
+              type="button"
+              class="h-9 px-5 rounded-[11px] border border-[var(--hairline)] bg-[var(--bg-subtle)] text-[13px] font-semibold text-[var(--text-primary)] cursor-pointer"
+              @click="emit('close')"
+            >
+              {{ uploadStore.isUploading ? '后台继续上传' : '取消' }}
+            </button>
+          </footer>
+        </div>
+      </div>
+    </Transition>
+  </Teleport>
+</template>
+
+<style scoped>
+.cloud-upload-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  padding: 20px;
+}
+
+.cloud-upload-backdrop.is-desktop {
+  align-items: center;
+  justify-content: center;
+}
+
+.cloud-upload-backdrop.is-mobile {
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.cloud-upload-dialog {
+  width: 100%;
+  background: var(--lg-sheet-bg, #1c1d24);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.38);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cloud-upload-dialog.is-desktop {
+  max-width: 520px;
+  border-radius: 22px;
+}
+
+.cloud-upload-dialog.is-mobile {
+  max-width: 560px;
+  border-radius: 24px 24px 0 0;
+  padding-bottom: max(12px, var(--safe-bottom, 0px));
+}
+
+.cloud-upload-header {
+  padding: 18px 20px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cloud-upload-body {
+  padding: 0 20px 14px;
+}
+
+.cloud-upload-footer {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cloud-mode-card {
+  width: 100%;
+  padding: 15px 16px;
+  border-radius: 16px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.cloud-mode-card:hover {
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.cloud-mode-card:active {
+  transform: scale(0.985);
+}
+
+.cloud-mode-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cloud-mode-icon.is-emerald {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+}
+
+.cloud-mode-icon.is-accent {
+  background: rgba(250, 45, 72, 0.13);
+  color: var(--accent);
+}
+
+.cloud-modal-fade-enter-active {
+  transition: opacity 280ms ease;
+}
+.cloud-modal-fade-leave-active {
+  transition: opacity 220ms ease;
+}
+.cloud-modal-fade-enter-from,
+.cloud-modal-fade-leave-to {
+  opacity: 0;
+}
+
+.cloud-modal-fade-enter-active .cloud-upload-dialog {
+  transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1), opacity 260ms ease;
+}
+.cloud-modal-fade-leave-active .cloud-upload-dialog {
+  transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease;
+}
+.cloud-modal-fade-enter-from .cloud-upload-dialog.is-mobile,
+.cloud-modal-fade-leave-to .cloud-upload-dialog.is-mobile {
+  transform: translate3d(0, 100%, 0);
+}
+.cloud-modal-fade-enter-from .cloud-upload-dialog.is-desktop,
+.cloud-modal-fade-leave-to .cloud-upload-dialog.is-desktop {
+  transform: translate3d(0, 14px, 0) scale(0.95);
+  opacity: 0;
+}
+
+.cloud-panel-swap-enter-active,
+.cloud-panel-swap-leave-active {
+  transition: opacity 160ms cubic-bezier(0.22, 1, 0.36, 1), transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cloud-panel-swap-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+}
+.cloud-panel-swap-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0);
+}
+</style>

@@ -16,7 +16,12 @@ import {
   type OutputGainDb,
   type TransitionModeId,
 } from '@/native/echoPlayer';
-import { isDesktopRuntime, isDesktopUiMode } from '@/platform/runtime';
+import {
+  isDesktopRuntime,
+  isDesktopUiMode,
+  sanitizeUiFormFactorMode,
+  type UiFormFactorOverride,
+} from '@/platform/runtime';
 import { tauriSystemBridge } from '@/platform/tauriBridges';
 import { applyLocaleToDocument, resolveEffectiveLocale } from '@/i18n';
 import {
@@ -132,6 +137,8 @@ export interface PersistedSettings {
   connectContinuePromptEnabled?: boolean;
   enableSplashAnimation?: boolean;
   mobileHiddenTabs?: string[];
+  uiFormFactorMode?: UiFormFactorOverride;
+  carAutoResumeOnLaunch?: boolean;
 }
 
 const STORAGE_KEY = 'settings.v1';
@@ -200,6 +207,8 @@ const DEFAULTS: PersistedSettings = {
   desktopUnpinnedPluginIds: [],
   enableSplashAnimation: false,
   mobileHiddenTabs: [],
+  uiFormFactorMode: 'auto',
+  carAutoResumeOnLaunch: true,
 };
 
 export function sanitizeDesktopUiScale(raw: unknown): number {
@@ -421,6 +430,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const connectContinuePromptEnabled = ref<boolean>(true);
   const enableSplashAnimation = ref<boolean>(DEFAULTS.enableSplashAnimation ?? false);
   const mobileHiddenTabs = ref<string[]>([]);
+  const uiFormFactorMode = ref<UiFormFactorOverride>(DEFAULTS.uiFormFactorMode ?? 'auto');
+  const carAutoResumeOnLaunch = ref<boolean>(DEFAULTS.carAutoResumeOnLaunch ?? true);
 
   function applyDesktopVisualPrefs() {
     if (typeof document === 'undefined' || !isDesktopUiMode()) return;
@@ -758,6 +769,9 @@ export const useSettingsStore = defineStore('settings', () => {
         ? saved.enableSplashAnimation
         : (DEFAULTS.enableSplashAnimation ?? false);
     mobileHiddenTabs.value = [];
+    uiFormFactorMode.value = sanitizeUiFormFactorMode(saved.uiFormFactorMode);
+    carAutoResumeOnLaunch.value =
+      typeof saved.carAutoResumeOnLaunch === 'boolean' ? saved.carAutoResumeOnLaunch : true;
     if (isDesktopRuntime()) {
       void tauriSystemBridge.setCloseToTray(desktopCloseToTray.value).catch(() => {});
     }
@@ -863,6 +877,8 @@ export const useSettingsStore = defineStore('settings', () => {
       connectContinuePromptEnabled,
       enableSplashAnimation,
       mobileHiddenTabs,
+      uiFormFactorMode,
+      carAutoResumeOnLaunch,
     ],
     () => {
       applyDesktopVisualPrefs();
@@ -976,6 +992,8 @@ export const useSettingsStore = defineStore('settings', () => {
       connectContinuePromptEnabled: connectContinuePromptEnabled.value,
       enableSplashAnimation: enableSplashAnimation.value,
       mobileHiddenTabs: [],
+      uiFormFactorMode: sanitizeUiFormFactorMode(uiFormFactorMode.value),
+      carAutoResumeOnLaunch: carAutoResumeOnLaunch.value,
     };
   }
 
@@ -1130,6 +1148,12 @@ export const useSettingsStore = defineStore('settings', () => {
     }
     if (typeof saved.enableSplashAnimation === 'boolean') {
       enableSplashAnimation.value = saved.enableSplashAnimation;
+    }
+    if (saved.uiFormFactorMode !== undefined) {
+      uiFormFactorMode.value = sanitizeUiFormFactorMode(saved.uiFormFactorMode);
+    }
+    if (typeof saved.carAutoResumeOnLaunch === 'boolean') {
+      carAutoResumeOnLaunch.value = saved.carAutoResumeOnLaunch;
     }
     mobileHiddenTabs.value = [];
     applyThemeClass();
@@ -1356,6 +1380,8 @@ export const useSettingsStore = defineStore('settings', () => {
     connectContinuePromptEnabled,
     enableSplashAnimation,
     mobileHiddenTabs,
+    uiFormFactorMode,
+    carAutoResumeOnLaunch,
     isMobileTabVisible,
     toggleMobileTab,
     resetMobileTabs,

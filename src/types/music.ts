@@ -39,6 +39,11 @@ export interface Song {
   /** Desktop local filesystem path for wireless LAN transfer */
   localFilePath?: string;
   localFileName?: string;
+  /** True when track originates from KuGou Personal Cloud Disk (prioritizes /user/cloud/url) */
+  isCloudTrack?: boolean;
+  cloudKvId?: string;
+  cloudFileId?: string;
+  cloudHash?: string;
 }
 
 export interface PlaylistSummary {

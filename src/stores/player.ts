@@ -1523,6 +1523,21 @@ export const usePlayerStore = defineStore('player', () => {
       else if (ev.command === 'toggleFavorite' && currentSong.value) void toggleFavorite(currentSong.value);
       else if (ev.command === 'cyclePlayMode') cyclePlayMode();
       else if (ev.command === 'startPersonalFm') void playPersonalFm();
+      else if (ev.command === 'playDailyRecommend') {
+        void kugouApi
+          .getEverydayRecommend()
+          .then((list) => {
+            if (list.length) void playQueue(list, 0);
+          })
+          .catch(() => {});
+      } else if (ev.command === 'playCloudDisk') {
+        void kugouApi
+          .getCloudSongs(1, 50)
+          .then((res) => {
+            if (res.songs.length) void playQueue(res.songs, 0);
+          })
+          .catch(() => {});
+      }
       else if (typeof ev.command === 'string' && ev.command.startsWith('playIndex:')) {
         const rawIdx = Number(ev.command.slice('playIndex:'.length));
         const idx = Number.isInteger(rawIdx) ? fromNativeCatalogIndex(rawIdx) : -1;

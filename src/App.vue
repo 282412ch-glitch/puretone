@@ -6,7 +6,11 @@ import iconX from '@iconify/icons-tabler/x';
 import iconDevices from '@iconify/icons-tabler/devices';
 import iconPlayerPlayFilled from '@iconify/icons-tabler/player-play-filled';
 import { echoSystem } from '@/native/echoSystem';
-import { isDesktopUiMode } from '@/platform/runtime';
+import {
+  isDesktopUiMode,
+  resolveActiveShellMode,
+  type DeviceFormFactor,
+} from '@/platform/runtime';
 import { initKugouEngine } from '@/services/kugou/kugouEngine';
 import { hydratePlaylistCoverCache } from '@/services/playback/playlistCoverResolver';
 import { checkForAppUpdate, FALLBACK_APP_VERSION, type ReleaseUpdateInfo } from '@/services/update/updateService';
@@ -47,6 +51,8 @@ const VerificationModal = defineAsyncComponent(() => import('@/components/Verifi
 const UpdateModal = defineAsyncComponent(() => import('@/components/UpdateModal.vue'));
 const DesktopUpdateModal = defineAsyncComponent(() => import('@/desktop/components/DesktopUpdateModal.vue'));
 const MobileConnectSheet = defineAsyncComponent(() => import('@/components/MobileConnectSheet.vue'));
+const TvShellAsync = defineAsyncComponent(() => import('@/tv/TvShell.vue'));
+const CarShellAsync = defineAsyncComponent(() => import('@/car/CarShell.vue'));
 
 const mountedOverlays = reactive({
   portraitWall: false,
@@ -75,7 +81,16 @@ const stats = useStatsStore();
 const ui = useUiStore();
 const network = useNetworkStore();
 const connect = useConnectStore();
-const desktopMode = computed(() => isDesktopUiMode());
+const detectedFormFactor = ref<DeviceFormFactor>('phone');
+const activeShellMode = computed(() =>
+  resolveActiveShellMode({
+    override: settings.uiFormFactorMode,
+    detected: detectedFormFactor.value,
+  }),
+);
+const desktopMode = computed(() => activeShellMode.value === 'desktop');
+const tvMode = computed(() => activeShellMode.value === 'tv');
+const carMode = computed(() => activeShellMode.value === 'car');
 
 // On desktop, redirect legacy mobile account-sheet triggers directly to promoted top-level workbench routes
 watch(
@@ -687,6 +702,14 @@ onMounted(async () => {
   }
   await ui.initSystemInsets();
   const launchFlags = await echoSystem.getLaunchFlags();
+  if (
+    launchFlags.detectedFormFactor === 'tv' ||
+    launchFlags.detectedFormFactor === 'car' ||
+    launchFlags.detectedFormFactor === 'tablet' ||
+    launchFlags.detectedFormFactor === 'phone'
+  ) {
+    detectedFormFactor.value = launchFlags.detectedFormFactor;
+  }
   resolvedAppVersion = launchFlags.versionName || FALLBACK_APP_VERSION;
   pendingOpenNowPlayingOnConsent = Boolean(launchFlags.openNowPlaying);
   pendingDeepLinkOnConsent = String(launchFlags.pendingDeepLink || '').trim();
@@ -797,6 +820,12 @@ onMounted(async () => {
   <template v-if="desktopMode">
     <DesktopShellAsync v-if="complianceReady" />
   </template>
+  <template v-else-if="tvMode">
+    <TvShellAsync v-if="complianceReady" />
+  </template>
+  <template v-else-if="carMode">
+    <CarShellAsync v-if="complianceReady" />
+  </template>
   <template v-else>
     <AppShell v-if="complianceReady" />
     <NowPlayingSheet />
@@ -825,6 +854,8 @@ onMounted(async () => {
     <div
       v-if="
         !desktopMode &&
+        !tvMode &&
+        !carMode &&
         complianceReady &&
         plugins.hasDeviceConnectCapability &&
         connect.continuePlayingPrompt &&

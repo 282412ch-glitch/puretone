@@ -50,6 +50,7 @@ import { useStatsStore } from '@/stores/stats';
 import { usePluginsStore } from '@/stores/plugins';
 import { useUiStore } from '@/stores/ui';
 import { useI18n } from '@/i18n';
+import type { UiFormFactorOverride } from '@/platform/runtime';
 import {
   echoSystem,
   type DeviceRomInfo,
@@ -285,6 +286,22 @@ const desktopLyricsColorOptions = computed<Array<{ id: DesktopLyricsColorPreset;
   { id: 'gold', label: t('settings.desktopLyricsColorGold') },
   { id: 'cyan', label: t('settings.desktopLyricsColorCyan') },
 ]);
+
+const formFactorOptions: Array<{ id: UiFormFactorOverride; label: string }> = [
+  { id: 'auto', label: '自动识别' },
+  { id: 'mobile', label: '手机平板' },
+  { id: 'car', label: '车机' },
+  { id: 'tv', label: '电视' },
+];
+
+function selectFormFactorMode(mode: UiFormFactorOverride) {
+  if (settings.uiFormFactorMode === mode) return;
+  echoSystem.haptic('selection');
+  settings.uiFormFactorMode = mode;
+  if (mode === 'car' || mode === 'tv') {
+    ui.accountSheetOpen = false;
+  }
+}
 
 const desktopLyricsStyleOptions = computed<Array<{ id: DesktopLyricsStyle; label: string }>>(() => [
   { id: 'glass', label: t('settings.desktopLyricsStyleGlass') },
@@ -854,6 +871,29 @@ async function handleCopyDiagnostics() {
           data-splash-animation-toggle
         />
       </label>
+
+      <!-- Single-APK Multi-Platform Form-Factor Selector (Auto / Mobile / Car / TV) -->
+      <div class="px-4 py-3.5 space-y-2.5" data-form-factor-setting>
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="st-badge st-tone-blue">
+            <Icon :icon="iconAppWindow" class="w-4 h-4" />
+          </span>
+          <div class="min-w-0">
+            <div class="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+              设备界面形态
+            </div>
+            <div class="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+              单一通用安装包自动识别手机、平板、车机与电视，亦可手动一键切换
+            </div>
+          </div>
+        </div>
+        <SegmentedControl
+          :model-value="settings.uiFormFactorMode"
+          :options="formFactorOptions"
+          data-form-factor-control
+          @update:model-value="(v) => selectFormFactorMode(v as UiFormFactorOverride)"
+        />
+      </div>
     </div>
   </section>
 

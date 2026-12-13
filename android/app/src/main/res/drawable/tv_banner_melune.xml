@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Deep obsidian living-room backdrop -->
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="320"
+                android:endY="180"
+                android:type="linear">
+                <item android:color="#FF0E1326" android:offset="0.0" />
+                <item android:color="#FF1A1025" android:offset="0.55" />
+                <item android:color="#FF090A10" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle ambient crimson-indigo radial aura -->
+    <path android:pathData="M96,90m-86,0a86,86 0,1 1,172 0a86,86 0,1 1,-172 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="96"
+                android:centerY="90"
+                android:gradientRadius="86"
+                android:type="radial">
+                <item android:color="#55FA2D48" android:offset="0.0" />
+                <item android:color="#00FA2D48" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Squircle emblem badge -->
+    <path android:pathData="M62,54h52a16,16 0,0 1,16 16v52a16,16 0,0 1,-16 16h-52a16,16 0,0 1,-16 -16v-52a16,16 0,0 1,16 -16z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="46"
+                android:startY="54"
+                android:endX="130"
+                android:endY="138"
+                android:type="linear">
+                <item android:color="#FFFF4B6E" android:offset="0.0" />
+                <item android:color="#FFFA2D48" android:offset="0.52" />
+                <item android:color="#FFD61A3C" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Iconic double music note inside emblem -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M107,71.5l-27,5.2c-1.8,0.35 -3,1.9 -3,3.7v27.4c-1.5,-0.6 -3.3,-0.8 -5.1,-0.4c-4.3,0.9 -7.3,4.4 -6.6,7.9c0.7,3.4 4.8,5.5 9.1,4.6c3.8,-0.8 6.6,-3.6 6.7,-6.7l0,-22.2l22,-4.3l0,17.2c-1.5,-0.6 -3.3,-0.8 -5.1,-0.4c-4.3,0.9 -7.3,4.4 -6.6,7.9c0.7,3.4 4.8,5.5 9.1,4.6c3.9,-0.8 6.8,-3.8 6.8,-7l0,-34.4c0,-1.8 -1.6,-3.4 -3.3,-3.1z" />
+
+    <!-- Minimalist vector wordmark bars representing MELUNE TV -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M150,74h8l9,17l9,-17h8v34h-7v-21l-7.5,14h-5l-7.5,-14v21h-7z" />
+    <path
+        android:fillColor="#E6FFFFFF"
+        android:pathData="M192,74h22v6h-15v8h13v6h-13v8h16v6h-23z" />
+    <path
+        android:fillColor="#E6FFFFFF"
+        android:pathData="M222,74h7v28h15v6h-22z" />
+    <path
+        android:fillColor="#CCFFFFFF"
+        android:pathData="M250,74h7v21c0,4.5 2.5,7 6.5,7s6.5,-2.5 6.5,-7v-21h7v21.5c0,8.2 -5.2,13 -13.5,13s-13.5,-4.8 -13.5,-13z" />
+
+    <!-- Subtle acoustic soundwave underline -->
+    <path
+        android:fillColor="#88FFFFFF"
+        android:pathData="M150,118h128a2,2 0,0 1,0 4h-128a2,2 0,0 1,0 -4z" />
+</vector>

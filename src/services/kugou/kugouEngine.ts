@@ -117,6 +117,57 @@ export interface RankChartPreviewSong {
   coverUrl?: string;
 }
 
+export interface CloudTrackMatchResult {
+  albumAudioId: number;
+  audioId: number;
+  hashStd: string;
+  authorName: string;
+  audioName: string;
+  suffixAudioName: string;
+}
+
+export interface CloudUploadProgressEvent {
+  stage: 'auth' | 'matching' | 'initiating' | 'uploading' | 'completing' | 'committing' | 'instant';
+  percent: number;
+  uploadedBytes: number;
+  totalBytes: number;
+  part?: number;
+  totalParts?: number;
+  speedBytesPerSec?: number;
+}
+
+export interface CloudUploadTrackInput {
+  fileMd5: string;
+  fileSizeBytes: number;
+  ext: string;
+  fileName: string;
+  title?: string;
+  artist?: string;
+  durationMs?: number;
+  bitrateCode?: number;
+  listVer?: number;
+  autoMatch?: boolean;
+  manualMatch?: {
+    hashStd?: string;
+    audioId?: number;
+    albumAudioId?: number;
+    authorName?: string;
+    trackName?: string;
+  };
+  readSliceBase64: (offset: number, length: number) => Promise<{ base64: string; bytesRead: number }>;
+}
+
+export interface CloudUploadTrackResult {
+  ok: boolean;
+  instantUpload: boolean;
+  matched: boolean;
+  bssHash: string;
+  hashStd: string;
+  albumAudioId: number;
+  audioId: number;
+  message: string;
+}
+
 export interface RankChartSummary {
   rankId: number;
   name: string;
@@ -3241,7 +3292,14 @@ export const kugouApi = {
   async getCloudSongs(
     page = 1,
     pagesize = 50,
-  ): Promise<{ songs: CloudSongItem[]; total: number; maxSizeBytes?: number; usedSizeBytes?: number }> {
+  ): Promise<{
+    songs: CloudSongItem[];
+    total: number;
+    hasMore: boolean;
+    listVer: number;
+    maxSizeBytes?: number;
+    usedSizeBytes?: number;
+  }> {
     const res = await callKugouRoute('/user/cloud', { page, pagesize });
     let rawBody: any = res?.body;
     if (typeof rawBody === 'string') {
@@ -3285,19 +3343,503 @@ export const kugouApi = {
           item.base?.album_audio_id ||
           0,
       });
+      const kvId = String(item.kv_id ?? item.id ?? item.fileid ?? '');
+      const cloudFileId = String(item.id ?? item.kv_id ?? item.fileid ?? '');
       return {
         ...base,
-        kvId: String(item.kv_id ?? item.id ?? item.fileid ?? ''),
+        isCloudTrack: true,
+        sourceTag: '音乐云盘',
+        cloudKvId: kvId || undefined,
+        cloudFileId: cloudFileId || undefined,
+        cloudHash: base.hash || undefined,
+        kvId,
         fileId: Number(item.id ?? item.kv_id ?? item.fileid ?? 0) || base.fileId,
         fileSizeBytes: Number(item.size ?? item.filesize ?? item.audio_info?.filesize ?? 0) || undefined,
         uploadTime: String(item.addtime ?? item.upload_time ?? item.create_time ?? '').trim() || undefined,
       };
     });
+    const total = Number(data.total ?? data.list_count ?? data.count ?? songs.length) || songs.length;
+    const listVer = Number(data.list_ver ?? rawBody?.list_ver ?? 0) || 0;
+    const explicitMore = data.has_next ?? data.has_more;
+    const hasMore =
+      typeof explicitMore === 'boolean'
+        ? explicitMore && songs.length > 0
+        : total > 0
+          ? page * pagesize < total && songs.length > 0
+          : songs.length >= pagesize;
     return {
       songs,
-      total: Number(data.total ?? data.list_count ?? data.count ?? songs.length) || songs.length,
+      total,
+      hasMore,
+      listVer,
       maxSizeBytes: Number(data.max_size ?? rawBody?.max_size ?? 0) || undefined,
       usedSizeBytes: Number(data.used_size ?? data.size ?? rawBody?.used_size ?? 0) || undefined,
+    };
+  },
+
+  async matchCloudTrackByHash(
+    hash: string,
+    albumAudioId?: number | string,
+  ): Promise<CloudTrackMatchResult | null> {
+    const cleanHash = String(hash || '').trim().toLowerCase();
+    if (!cleanHash) return null;
+    try {
+      const dev = await initKugouEngine();
+      const utilMod = (await import('@kugou/util/index.js')) as Record<string, any>;
+      const util = utilMod.default || utilMod;
+      const reqAppid = Number(util.appid || 3116);
+      const reqClientver = Number(util.clientver || 10518);
+      const clienttime = Math.floor(Date.now() / 1000);
+      const entry: Record<string, string> = { hash: cleanHash };
+      if (Number(albumAudioId) > 0) entry.album_audio_id = String(albumAudioId);
+
+      const dataMap = {
+        appid: reqAppid,
+        clienttime,
+        clientver: reqClientver,
+        data: [entry],
+        dfid: dev.dfid || '-',
+        key: util.signParamsKey(String(clienttime), reqAppid, reqClientver),
+        mid: dev.mid || '',
+        show_privilege: 0,
+        show_author_alias: 0,
+        show_rel_album_audio_info: 0,
+        show_remarks: 0,
+      };
+      const req = await getCreateRequest();
+      const res = await req({
+        baseURL: 'https://kmr.service.kugou.com',
+        url: '/v2/album_audio/audio',
+        method: 'POST',
+        data: dataMap,
+        encryptType: 'android',
+        cookie: {
+          KUGOU_API_MID: dev.mid || '',
+          dfid: dev.dfid || '-',
+          ...(activeAuth?.token ? { token: activeAuth.token, userid: activeAuth.userid } : {}),
+        },
+        clearDefaultParams: true,
+        notSignature: true,
+        headers: { 'x-router': 'kmr.service.kugou.com', 'Content-Type': 'application/json' },
+      });
+      const firstRow = Array.isArray(res?.body?.data) ? res.body.data[0] : null;
+      const cand = Array.isArray(firstRow) ? firstRow[0] : firstRow;
+      if (!cand || typeof cand !== 'object') return null;
+      const audioInfo = cand.audio_info || {};
+      const matchedAlbumAudioId = Number(cand.album_audio_id) || 0;
+      const matchedAudioId = Number(audioInfo.audio_id || cand.audio_id) || 0;
+      const hashStd = String(audioInfo.hash || cand.hash || '').trim();
+      if (!matchedAlbumAudioId && !matchedAudioId && !hashStd) return null;
+      return {
+        albumAudioId: matchedAlbumAudioId,
+        audioId: matchedAudioId,
+        hashStd,
+        authorName: String(cand.author_name || '').trim(),
+        audioName: String(cand.ori_audio_name || cand.audio_name || cand.songname || '').trim(),
+        suffixAudioName: String(cand.suffix_audio_name || '').trim(),
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  async uploadCloudTrackStepByStep(
+    input: CloudUploadTrackInput,
+    onProgress?: (ev: CloudUploadProgressEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<CloudUploadTrackResult> {
+    const auth = activeAuth;
+    if (!auth?.token || !auth?.userid) {
+      throw new Error('请先登录酷狗账号后再上传到音乐云盘');
+    }
+    const assertNotAborted = () => {
+      if (signal?.aborted) {
+        const err = new Error('上传已取消');
+        err.name = 'AbortError';
+        throw err;
+      }
+    };
+
+    const dev = await initKugouEngine();
+    const utilMod = (await import('@kugou/util/index.js')) as Record<string, any>;
+    const util = utilMod.default || utilMod;
+    const reqAppid = Number(util.appid || 3116);
+    const reqClientver = Number(util.clientver || 10518);
+    const userid = String(auth.userid);
+    const token = String(auth.token);
+    const mid = dev.mid || '';
+    const dfid = dev.dfid || '-';
+    const uuid = dev.guid || '-';
+    const bucket = 'musicclound'; // KuGou server literal spelling
+    const filename = String(input.fileMd5 || '').trim().toLowerCase();
+    const extendname = String(input.ext || 'mp3').replace(/^\./, '').toLowerCase() || 'mp3';
+    const totalBytes = Math.max(1, Number(input.fileSizeBytes) || 0);
+
+    if (!filename || filename.length !== 32) {
+      throw new Error('文件 MD5 校验失败');
+    }
+    if (totalBytes > 100 * 1024 * 1024) {
+      throw new Error('单文件不能超过 100MB');
+    }
+
+    assertNotAborted();
+
+    // Optional Step 0: Auto-match catalog metadata by MD5 hash unless manual match provided
+    let matchInfo: CloudTrackMatchResult | null = null;
+    const hasCompleteManual = Boolean(
+      input.manualMatch?.hashStd && (input.manualMatch?.albumAudioId || input.manualMatch?.audioId),
+    );
+    if (input.autoMatch !== false && !hasCompleteManual) {
+      onProgress?.({ stage: 'matching', percent: 4, uploadedBytes: 0, totalBytes });
+      matchInfo = await this.matchCloudTrackByHash(filename, input.manualMatch?.albumAudioId).catch(() => null);
+    }
+
+    assertNotAborted();
+
+    const hashStd = String(input.manualMatch?.hashStd || matchInfo?.hashStd || filename).toLowerCase();
+    const audioId = Number(input.manualMatch?.audioId || matchInfo?.audioId) || 0;
+    const albumAudioId = Number(input.manualMatch?.albumAudioId || matchInfo?.albumAudioId) || 0;
+    const authorName = String(input.manualMatch?.authorName || matchInfo?.authorName || input.artist || '').trim();
+    const trackName = String(
+      input.manualMatch?.trackName || matchInfo?.audioName || input.title || input.fileName.replace(/\.[^.]+$/, '') || filename,
+    ).trim();
+    const displayFileName = `${authorName ? `${authorName} - ` : ''}${trackName}.${extendname}`;
+
+    const signBss = (paramsMap: Record<string, string | number>) => {
+      const signed: Record<string, string | number> = { ...paramsMap };
+      signed.signature = util.signatureAndroidParams(signed, '');
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(signed)) {
+        qs.set(k, String(v));
+      }
+      return qs.toString();
+    };
+
+    const bssHeaders = (extra?: Record<string, string>): Record<string, string> => ({
+      'User-Agent': `Android15-1070-${reqClientver}-201-0-wifi`,
+      'KG-RC': '1',
+      'KG-Rec': '1',
+      'KG-THash': Math.floor(Math.random() * 0xfffffff).toString(16).padStart(7, '0'),
+      ...(extra || {}),
+    });
+
+    const parseJsonSafe = (raw: string): Record<string, any> => {
+      try {
+        return JSON.parse(raw || '{}');
+      } catch {
+        return {};
+      }
+    };
+
+    const resolveSafeBssUrl = (rawHost: string, preferHttps = true): string => {
+      const trimmed = String(rawHost || '').trim().replace(/\/+$/, '');
+      if (!trimmed) return '';
+      if (/^https?:\/\//i.test(trimmed)) return trimmed;
+      return `${preferHttps ? 'https' : 'http'}://${trimmed}`;
+    };
+
+    const isAllowedKugouCleartextHost = (urlStr: string): boolean => {
+      try {
+        const host = new URL(urlStr).hostname.toLowerCase();
+        return host === 'kugou.com' || host.endsWith('.kugou.com') || host.endsWith('.kugou.net');
+      } catch {
+        return false;
+      }
+    };
+
+    const bssRequest = async (
+      url: string,
+      opts: {
+        method: 'GET' | 'POST';
+        headers?: Record<string, string>;
+        body?: string;
+        bodyEncoding?: 'utf8' | 'base64';
+        readTimeoutMs?: number;
+      },
+    ) => {
+      try {
+        return await nativeHttpRequest({
+          method: opts.method,
+          url,
+          headers: bssHeaders(opts.headers),
+          body: opts.body,
+          bodyEncoding: opts.bodyEncoding,
+          readTimeoutMs: opts.readTimeoutMs ?? 30000,
+          callTimeoutMs: Math.max(35000, (opts.readTimeoutMs ?? 30000) + 5000),
+        });
+      } catch (err) {
+        if (url.startsWith('https://') && isAllowedKugouCleartextHost(url)) {
+          const httpFallback = `http://${url.slice('https://'.length)}`;
+          return await nativeHttpRequest({
+            method: opts.method,
+            url: httpFallback,
+            headers: bssHeaders(opts.headers),
+            body: opts.body,
+            bodyEncoding: opts.bodyEncoding,
+            readTimeoutMs: opts.readTimeoutMs ?? 30000,
+            callTimeoutMs: Math.max(35000, (opts.readTimeoutMs ?? 30000) + 5000),
+          });
+        }
+        throw err;
+      }
+    };
+
+    // ========== Step 1: Acquire BSS Upload Auth ==========
+    onProgress?.({ stage: 'auth', percent: 8, uploadedBytes: 0, totalBytes });
+    const buVerifyCode = util.cryptoMd5(`${reqAppid}${bucket}8ae10344e9738dcb`);
+    const authQs = signBss({
+      bucket,
+      filename,
+      method: 'POST',
+      loginType: 1,
+      buVerifyCode,
+      extranet: 1,
+      userid,
+      token,
+      version: reqClientver,
+      dfid,
+      mid,
+      uuid,
+      appid: reqAppid,
+      clientver: reqClientver,
+      clienttime: Math.floor(Date.now() / 1000),
+    });
+    const authRes = await bssRequest(
+      `https://gateway.kugou.com/bsstrackercdngz/v1/upload/auth?${authQs}`,
+      { method: 'GET' },
+    );
+    const authJson = parseJsonSafe(authRes.body);
+    const authorization = String(authJson?.data?.authorization || '').trim();
+    if (!authorization) {
+      throw new Error(String(authJson?.msg || authJson?.error || '获取酷狗云盘上传授权失败'));
+    }
+
+    assertNotAborted();
+
+    // ========== Step 2: Initiate Multipart Upload (with Instant-Upload / 秒传 detection) ==========
+    onProgress?.({ stage: 'initiating', percent: 12, uploadedBytes: 0, totalBytes });
+    const initQs = signBss({
+      bucket,
+      filename,
+      ssl: 1,
+      extendname,
+      version: reqClientver,
+      userid,
+      token,
+      authorization,
+      dfid,
+      mid,
+      uuid,
+      appid: reqAppid,
+      clientver: reqClientver,
+      clienttime: Math.floor(Date.now() / 1000),
+    });
+    const initRes = await bssRequest(
+      `https://bssulbig.kugou.com/v2/multipart/initiate/music?${initQs}`,
+      {
+        method: 'POST',
+        headers: { Authorization: authorization },
+      },
+    );
+    const initJson = parseJsonSafe(initRes.body);
+    const initData = initJson?.data || {};
+    const externalHost = resolveSafeBssUrl(String(initData.external_host || ''), true);
+    const uploadId = String(initData.upload_id || '').trim();
+    let bssFileHash = String(initData['x-bss-filename'] || filename).trim();
+    const instantUpload = !uploadId;
+
+    if (uploadId) {
+      if (!externalHost) {
+        throw new Error(String(initJson?.msg || '云盘分片初始化失败，未返回上传节点'));
+      }
+      // ========== Step 3: Stream 1MB Parts directly from native filesystem (Zero-OOM!) ==========
+      const PART_SIZE = 1024 * 1024;
+      const totalParts = Math.max(1, Math.ceil(totalBytes / PART_SIZE));
+      let uploadedBytes = 0;
+      const uploadStartedAt = Date.now();
+
+      for (let i = 0; i < totalParts; i += 1) {
+        assertNotAborted();
+        const offset = i * PART_SIZE;
+        const want = Math.min(PART_SIZE, totalBytes - offset);
+        const slice = await input.readSliceBase64(offset, want);
+        if (!slice.base64 || slice.bytesRead <= 0) {
+          throw new Error(`读取文件第 ${i + 1} 分片失败`);
+        }
+
+        let partOk = false;
+        let lastErr = '';
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          assertNotAborted();
+          try {
+            const uploadQs = signBss({
+              bucket,
+              authorization,
+              filename,
+              partnumber: i + 1,
+              upload_id: uploadId,
+              body_empty: 1,
+              version: reqClientver,
+              userid,
+              token,
+              dfid,
+              mid,
+              uuid,
+              appid: reqAppid,
+              clientver: reqClientver,
+              clienttime: Math.floor(Date.now() / 1000),
+            });
+            const partRes = await bssRequest(`${externalHost}/v3/multipart/upload?${uploadQs}`, {
+              method: 'POST',
+              headers: {
+                Authorization: authorization,
+                'Content-Type': 'application/octet-stream',
+              },
+              body: slice.base64,
+              bodyEncoding: 'base64',
+              readTimeoutMs: 45000,
+            });
+            const partJson = parseJsonSafe(partRes.body);
+            if (Number(partJson?.status) === 1 || (partRes.status >= 200 && partRes.status < 300 && partJson?.status !== 0)) {
+              partOk = true;
+              break;
+            }
+            lastErr = String(partJson?.msg || partJson?.error || `HTTP ${partRes.status}`);
+          } catch (e: any) {
+            lastErr = e?.message || '分片上传网络异常';
+          }
+        }
+        if (!partOk) {
+          throw new Error(`分片 ${i + 1}/${totalParts} 上传失败：${lastErr}`);
+        }
+
+        uploadedBytes = Math.min(totalBytes, uploadedBytes + slice.bytesRead);
+        const elapsedSec = Math.max(0.2, (Date.now() - uploadStartedAt) / 1000);
+        const speedBytesPerSec = Math.round(uploadedBytes / elapsedSec);
+        const percent = Math.min(88, 12 + Math.round((uploadedBytes / totalBytes) * 76));
+        onProgress?.({
+          stage: 'uploading',
+          percent,
+          uploadedBytes,
+          totalBytes,
+          part: i + 1,
+          totalParts,
+          speedBytesPerSec,
+        });
+      }
+
+      assertNotAborted();
+
+      // ========== Step 4: Complete Multipart Upload ==========
+      onProgress?.({ stage: 'completing', percent: 91, uploadedBytes: totalBytes, totalBytes });
+      const completeQs = signBss({
+        bucket,
+        authorization,
+        filename,
+        partnumber: totalParts,
+        upload_id: uploadId,
+        md5: filename,
+        version: reqClientver,
+        userid,
+        token,
+        if_id3: 1,
+        dfid,
+        mid,
+        uuid,
+        appid: reqAppid,
+        clientver: reqClientver,
+        clienttime: Math.floor(Date.now() / 1000),
+      });
+      const completeRes = await bssRequest(`${externalHost}/v3/multipart/complete?${completeQs}`, {
+        method: 'POST',
+        headers: { Authorization: authorization },
+      });
+      const completeJson = parseJsonSafe(completeRes.body);
+      if (Number(completeJson?.status) !== 1) {
+        throw new Error(String(completeJson?.msg || completeJson?.error || '云盘文件合并校验失败'));
+      }
+      bssFileHash = String(completeJson?.data?.['x-bss-filename'] || bssFileHash).trim();
+    } else {
+      onProgress?.({ stage: 'instant', percent: 90, uploadedBytes: totalBytes, totalBytes });
+    }
+
+    assertNotAborted();
+
+    // ========== Step 5: Register Uploaded Track to Cloud Disk (/v1/add_files, AES + RSA) ==========
+    onProgress?.({ stage: 'committing', percent: 95, uploadedBytes: totalBytes, totalBytes });
+    const clienttime = Math.floor(Date.now() / 1000);
+    const aesEncrypt = util.playlistAesEncrypt({
+      data: [
+        {
+          name: displayFileName,
+          ext: extendname,
+          author_name: authorName,
+          hash: bssFileHash,
+          hash_std: hashStd,
+          audio_id: audioId,
+          bitrate: Number(input.bitrateCode) || 4,
+          album_audio_id: albumAudioId,
+          size: totalBytes,
+          timelen: Math.max(0, Math.round(Number(input.durationMs) || 0)),
+        },
+      ],
+      list_ver: Number(input.listVer) || 0,
+    });
+    const p = String(util.rsaEncrypt2({ aes: aesEncrypt.key, uid: userid, token }) || '').toUpperCase();
+    const addQs = new URLSearchParams({
+      clienttime: String(clienttime),
+      mid,
+      key: String(util.signParamsKey(String(clienttime), reqAppid, reqClientver)),
+      clientver: String(reqClientver),
+      appid: String(reqAppid),
+      p,
+    }).toString();
+
+    const addRes = await nativeHttpRequest({
+      method: 'POST',
+      url: `https://mcloudservice.kugou.com/v1/add_files?${addQs}`,
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'User-Agent': `Android15-1070-${reqClientver}-201-0-wifi`,
+        Cookie: `KUGOU_API_MID=${mid}; dfid=${dfid}; userid=${userid}; token=${token}`,
+      },
+      body: aesEncrypt.str,
+      bodyEncoding: 'base64',
+      responseType: 'base64',
+      readTimeoutMs: 25000,
+    });
+
+    let addBody: Record<string, any> = {};
+    try {
+      const decrypted = util.playlistAesDecrypt({ str: addRes.body, key: aesEncrypt.key });
+      addBody = typeof decrypted === 'string' ? parseJsonSafe(decrypted) : (decrypted as Record<string, any>) || {};
+    } catch {
+      try {
+        const plain = Buffer.from(addRes.body || '', 'base64').toString('utf8');
+        addBody = parseJsonSafe(plain);
+      } catch {
+        addBody = {};
+      }
+    }
+
+    const statusOk =
+      Number(addBody?.status) === 1 ||
+      Number(addBody?.errcode ?? addBody?.error_code ?? -1) === 0 ||
+      (addRes.status >= 200 && addRes.status < 300 && addBody?.status !== 0 && !addBody?.errcode);
+
+    if (!statusOk) {
+      throw new Error(String(addBody?.msg || addBody?.errmsg || addBody?.error || '写入云盘目录失败'));
+    }
+
+    return {
+      ok: true,
+      instantUpload,
+      matched: Boolean(matchInfo || hasCompleteManual),
+      bssHash: bssFileHash,
+      hashStd,
+      albumAudioId,
+      audioId,
+      message: instantUpload ? '云端秒传成功' : '上传并入库成功',
     };
   },
 
@@ -3748,7 +4290,74 @@ export function parseKugouLoginDevicesResponse(
     return bItem.activeTimeMs - a.activeTimeMs;
   });
 
-  return { ok: true, devices };
+  // Strict deduplication for identical physical devices (same mid, or same dfid when mid is empty)
+  // keeping isCurrent first, otherwise the most recently active session.
+  const deduped: KugouLoginDeviceItem[] = [];
+  const seenDeviceKeys = new Set<string>();
+  for (const dev of devices) {
+    const midKey = dev.mid ? `mid:${dev.mid.toLowerCase()}` : '';
+    const dfidKey = !midKey && dev.dfid ? `dfid:${dev.dfid.toLowerCase()}` : '';
+    const dedupeKey = midKey || dfidKey;
+    if (dedupeKey) {
+      if (seenDeviceKeys.has(dedupeKey)) continue;
+      seenDeviceKeys.add(dedupeKey);
+    }
+    deduped.push(dev);
+  }
+
+  return { ok: true, devices: deduped };
+}
+
+export interface KugouLoginDeviceGroup {
+  key: string;
+  primary: KugouLoginDeviceItem;
+  sessions: KugouLoginDeviceItem[];
+  isCurrent: boolean;
+  kickableSessions: KugouLoginDeviceItem[];
+}
+
+/**
+ * Smartly folds non-current historical sessions sharing the same device name & platform
+ * (e.g. repeated PureTone / EchoMusic logins) into collapsible groups while keeping the
+ * current device standalone at the top.
+ */
+export function groupKugouLoginDevices(devices: KugouLoginDeviceItem[]): KugouLoginDeviceGroup[] {
+  const groups: KugouLoginDeviceGroup[] = [];
+  const bucketMap = new Map<string, KugouLoginDeviceGroup>();
+
+  for (const dev of devices) {
+    if (dev.isCurrent) {
+      groups.push({
+        key: `current:${dev.id}`,
+        primary: dev,
+        sessions: [dev],
+        isCurrent: true,
+        kickableSessions: [],
+      });
+      continue;
+    }
+
+    const normName = dev.deviceName.trim().toLowerCase();
+    const normPlat = dev.platform.trim().toLowerCase();
+    const groupKey = `grp:${normName}|${normPlat}`;
+    const existing = bucketMap.get(groupKey);
+    if (existing) {
+      existing.sessions.push(dev);
+      if (dev.canKick) existing.kickableSessions.push(dev);
+    } else {
+      const next: KugouLoginDeviceGroup = {
+        key: groupKey,
+        primary: dev,
+        sessions: [dev],
+        isCurrent: false,
+        kickableSessions: dev.canKick ? [dev] : [],
+      };
+      bucketMap.set(groupKey, next);
+      groups.push(next);
+    }
+  }
+
+  return groups;
 }
 
 export function extractAccountFromLogin(body: Record<string, any>): AccountProfile | null {

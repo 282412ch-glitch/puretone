@@ -19,6 +19,17 @@ object TabletOrientationPolicy {
 
     @JvmStatic
     fun defaultOrientationFor(smallestScreenWidthDp: Int): Int {
+        return defaultOrientationFor(smallestScreenWidthDp, null)
+    }
+
+    @JvmStatic
+    fun defaultOrientationFor(smallestScreenWidthDp: Int, formFactor: String?): Int {
+        if (formFactor == DeviceFormFactorDetector.FORM_TV) {
+            return ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        if (formFactor == DeviceFormFactorDetector.FORM_CAR) {
+            return ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        }
         return if (isTabletOrUnfolded(smallestScreenWidthDp)) {
             ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         } else {

@@ -1393,6 +1393,9 @@ pub fn run() {
             local_media::echo_sys_read_cover_data_url,
             local_media::echo_sys_download_audio,
             local_media::echo_sys_cancel_download,
+            local_media::echo_sys_probe_upload_file,
+            local_media::echo_sys_read_file_slice_base64,
+            local_media::echo_sys_scan_folder_upload_paths,
             // Pure-Rust Native Audio Engine v3 (Persistent Dual-Deck Crossfade/Gapless, Lookahead, LUFS & Partitioned FFT Spatial DSP)
             audio::echo_player_load,
             audio::echo_player_crossfade_load,

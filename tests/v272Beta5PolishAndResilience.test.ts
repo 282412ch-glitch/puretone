@@ -338,11 +338,11 @@ describe('MELUNE v2.7.2-beta.5 Flicker Fix, Audio Layout, Orb 3-Tier Return, Wea
     expect(appVue).toContain('consumePendingReturnToHub');
 
     const pkg = JSON.parse(read('package.json')) as { version: string };
-    expect(pkg.version).toBe('2.8.3-beta.2');
-    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.2');
+    expect(pkg.version).toBe('2.8.3-beta.3');
+    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.3');
     const gradle = read('android/app/build.gradle');
-    expect(gradle).toContain('versionCode 73');
-    expect(gradle).toContain('versionName "2.8.3-beta.2"');
+    expect(gradle).toContain('versionCode 74');
+    expect(gradle).toContain('versionName "2.8.3-beta.3"');
 
     const notes = extractVersionChangelog(read('CHANGELOG.md'), '2.7.2-beta.5');
     expect(notes).toContain('SegmentedControl.vue');

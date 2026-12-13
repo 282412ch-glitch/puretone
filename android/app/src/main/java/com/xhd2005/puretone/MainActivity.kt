@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
@@ -16,6 +17,7 @@ import androidx.core.view.WindowCompat
 import com.getcapacitor.BridgeActivity
 import com.xhd2005.puretone.overlay.DesktopLyricsOverlayManager
 import com.xhd2005.puretone.player.EchoPlaybackService
+import com.xhd2005.puretone.plugins.DeviceFormFactorDetector
 import com.xhd2005.puretone.plugins.EchoHttpPlugin
 import com.xhd2005.puretone.plugins.EchoPlayerPlugin
 import com.xhd2005.puretone.plugins.EchoSystemPlugin
@@ -71,8 +73,9 @@ class MainActivity : BridgeActivity() {
         // never gets stuck adjusting ringtone or voice-call volume instead of media volume.
         volumeControlStream = AudioManager.STREAM_MUSIC
 
-        // Edge-to-edge layout for iOS 26 Liquid Glass full-bleed bars & punch-hole safe fullscreen landscape
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        // Edge-to-edge layout on Phone/Tablet/TV; strictly respect opaque Top Status + Bottom HVAC bars on Android Automotive OS
+        val detectedFormFactor = DeviceFormFactorDetector.detect(this).formFactor
+        WindowCompat.setDecorFitsSystemWindows(window, detectedFormFactor == "car")
         // Match system Day/Night canvas immediately so first paint never flashes navy or mismatched white
         val isNightMode =
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -127,10 +130,35 @@ class MainActivity : BridgeActivity() {
 
     private fun applyAdaptiveOrientationPolicy(smallestScreenWidthDp: Int) {
         if (EchoSystemPlugin.isLandscapeStageActive) return
-        val desired = TabletOrientationPolicy.defaultOrientationFor(smallestScreenWidthDp)
+        val detected = DeviceFormFactorDetector.detect(this)
+        val desired = TabletOrientationPolicy.defaultOrientationFor(smallestScreenWidthDp, detected.formFactor)
         if (requestedOrientation != desired) {
             requestedOrientation = desired
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val mappedKey = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> "ArrowUp"
+                KeyEvent.KEYCODE_DPAD_DOWN -> "ArrowDown"
+                KeyEvent.KEYCODE_DPAD_LEFT -> "ArrowLeft"
+                KeyEvent.KEYCODE_DPAD_RIGHT -> "ArrowRight"
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                -> "Enter"
+                KeyEvent.KEYCODE_MENU -> "ContextMenu"
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "MediaPlayPause"
+                KeyEvent.KEYCODE_MEDIA_NEXT -> "MediaTrackNext"
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "MediaTrackPrevious"
+                else -> null
+            }
+            if (mappedKey != null && EchoSystemPlugin.dispatchTvKeyEvent(mappedKey)) {
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     /**

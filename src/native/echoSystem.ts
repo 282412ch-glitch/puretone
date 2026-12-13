@@ -1,5 +1,10 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import { isDesktopRuntime, isDesktopUiMode, tauriConvertFileSrc } from '@/platform/runtime';
+import {
+  isDesktopRuntime,
+  isDesktopUiMode,
+  tauriConvertFileSrc,
+  type DeviceFormFactor,
+} from '@/platform/runtime';
 import { tauriSystemBridge } from '@/platform/tauriBridges';
 
 export interface SafeAreaInsets {
@@ -17,6 +22,9 @@ export interface AppLaunchFlags {
   playbackServiceActive?: boolean;
   versionName: string;
   versionCode: number;
+  detectedFormFactor?: DeviceFormFactor;
+  detectedFormFactorReason?: string;
+  isUltraWide?: boolean;
 }
 
 export type HapticStyle = 'light' | 'medium' | 'heavy' | 'selection' | 'success';
@@ -114,6 +122,33 @@ export interface PickedLocalFolderResult {
 export interface PickedLocalFilesResult {
   cancelled: boolean;
   paths: string[];
+}
+
+export interface UploadAudioProbeResult {
+  path: string;
+  fileName: string;
+  ext: string;
+  sizeBytes: number;
+  md5: string;
+  title: string;
+  artist: string;
+  album: string;
+  durationMs: number;
+  bitrateKbps: number;
+  tooLarge: boolean;
+  supported: boolean;
+}
+
+export interface FileSliceBase64Result {
+  base64: string;
+  bytesRead: number;
+  eof: boolean;
+}
+
+export interface ScanUploadFolderResult {
+  paths: string[];
+  skippedTooLarge: number;
+  skippedUnsupported: number;
 }
 
 export interface DownloadAudioFileOptions {
@@ -241,6 +276,10 @@ export interface EchoSystemPluginInterface {
   checkLocalAudioPermission(): Promise<{ granted: boolean; apiLevel?: number }>;
   requestLocalAudioPermission(): Promise<{ granted: boolean }>;
   pickLocalAudioFolder(): Promise<PickedLocalFolderResult>;
+  pickLocalAudioFiles(): Promise<PickedLocalFilesResult>;
+  probeUploadAudioFile(options: { uri: string }): Promise<UploadAudioProbeResult>;
+  readAudioFileSliceBase64(options: { uri: string; offset: number; length: number }): Promise<FileSliceBase64Result>;
+  scanUploadFolderPaths(options: { treeUri: string }): Promise<ScanUploadFolderResult>;
   scanLocalAudio(options?: LocalAudioScanOptions): Promise<LocalAudioScanResult>;
   downloadAudioFile(options: DownloadAudioFileOptions): Promise<DownloadAudioFileResult>;
   cancelAudioDownload(options: { taskId: string }): Promise<{ cancelled: boolean }>;
@@ -332,6 +371,7 @@ export interface EchoSystemPluginInterface {
   ): Promise<PluginListenerHandle>;
   addListener(eventName: 'insetsChange', listener: (insets: SafeAreaInsets) => void): Promise<PluginListenerHandle>;
   addListener(eventName: 'hardwareBack', listener: () => void): Promise<PluginListenerHandle>;
+  addListener(eventName: 'tvKey', listener: (ev: { key: string }) => void): Promise<PluginListenerHandle>;
   addListener(eventName: 'openNowPlayingIntent', listener: () => void): Promise<PluginListenerHandle>;
   addListener(eventName: 'openPluginIntent', listener: (ev: { pluginId: string }) => void): Promise<PluginListenerHandle>;
   addListener(eventName: 'deepLink', listener: (ev: { url: string }) => void): Promise<PluginListenerHandle>;
@@ -632,17 +672,17 @@ export const echoSystem = {
       return tauriSystemBridge.getLaunchFlags().catch(() => ({
         openNowPlaying: false,
         pendingDeepLink: '',
-        versionName: '2.8.3-beta.2',
-        versionCode: 73,
+        versionName: '2.8.3-beta.3',
+        versionCode: 74,
       }));
     }
     if (Capacitor.isNativePlatform()) {
       return EchoSystemNative.getLaunchFlags();
     }
     if (isDesktopUiMode()) {
-      return { openNowPlaying: false, pendingDeepLink: '', versionName: '2.8.3-beta.2', versionCode: 73 };
+      return { openNowPlaying: false, pendingDeepLink: '', versionName: '2.8.3-beta.3', versionCode: 74 };
     }
-    return { openNowPlaying: false, pendingDeepLink: '', versionName: '2.8.3-beta.2', versionCode: 73 };
+    return { openNowPlaying: false, pendingDeepLink: '', versionName: '2.8.3-beta.3', versionCode: 74 };
   },
 
   async checkNotificationPermission(): Promise<{ granted: boolean; systemEnabled: boolean; runtimeGranted: boolean }> {
@@ -706,7 +746,52 @@ export const echoSystem = {
         .pickLocalAudioFiles()
         .catch((): PickedLocalFilesResult => ({ cancelled: true, paths: [] }));
     }
+    if (Capacitor.isNativePlatform()) {
+      const res = await EchoSystemNative.pickLocalAudioFiles().catch(
+        (): PickedLocalFilesResult => ({ cancelled: true, paths: [] }),
+      );
+      return {
+        cancelled: Boolean(res?.cancelled),
+        paths: Array.isArray(res?.paths) ? res.paths : [],
+      };
+    }
     return { cancelled: true, paths: [] };
+  },
+
+  async probeUploadAudioFile(pathOrUri: string): Promise<UploadAudioProbeResult> {
+    const clean = String(pathOrUri || '').trim();
+    if (!clean) throw new Error('文件路径为空');
+    if (isDesktopRuntime()) {
+      return tauriSystemBridge.probeUploadAudioFile(clean);
+    }
+    if (Capacitor.isNativePlatform()) {
+      return EchoSystemNative.probeUploadAudioFile({ uri: clean });
+    }
+    throw new Error('当前环境不支持原生文件流探测');
+  },
+
+  async readAudioFileSliceBase64(pathOrUri: string, offset: number, length: number): Promise<FileSliceBase64Result> {
+    const clean = String(pathOrUri || '').trim();
+    if (!clean) throw new Error('文件路径为空');
+    if (isDesktopRuntime()) {
+      return tauriSystemBridge.readFileSliceBase64(clean, offset, length);
+    }
+    if (Capacitor.isNativePlatform()) {
+      return EchoSystemNative.readAudioFileSliceBase64({ uri: clean, offset, length });
+    }
+    throw new Error('当前环境不支持原生切片读取');
+  },
+
+  async scanUploadFolderPaths(folderPathOrTreeUri: string): Promise<ScanUploadFolderResult> {
+    const clean = String(folderPathOrTreeUri || '').trim();
+    if (!clean) return { paths: [], skippedTooLarge: 0, skippedUnsupported: 0 };
+    if (isDesktopRuntime()) {
+      return tauriSystemBridge.scanUploadFolderPaths(clean);
+    }
+    if (Capacitor.isNativePlatform()) {
+      return EchoSystemNative.scanUploadFolderPaths({ treeUri: clean });
+    }
+    return { paths: [], skippedTooLarge: 0, skippedUnsupported: 0 };
   },
 
   async probeLocalAudioPaths(paths: string[]): Promise<LocalAudioTrackInfo[]> {
@@ -1320,6 +1405,18 @@ export const echoSystem = {
   ): Promise<() => void> {
     if (Capacitor.isNativePlatform()) {
       const handle = await EchoSystemNative.addListener('connectHostEvent', cb);
+      return () => {
+        void handle.remove();
+      };
+    }
+    return () => {};
+  },
+
+  async onTvKey(cb: (key: string) => void): Promise<() => void> {
+    if (Capacitor.isNativePlatform()) {
+      const handle = await EchoSystemNative.addListener('tvKey', (ev) => {
+        if (ev?.key) cb(String(ev.key));
+      });
       return () => {
         void handle.remove();
       };

@@ -1,6 +1,49 @@
 import { Capacitor } from '@capacitor/core';
 
 export type MeluneRuntime = 'android' | 'tauri' | 'web';
+export type DeviceFormFactor = 'phone' | 'tablet' | 'car' | 'tv';
+export type UiFormFactorOverride = 'auto' | 'mobile' | 'car' | 'tv';
+export type ActiveShellMode = 'desktop' | 'mobile' | 'car' | 'tv';
+
+export function sanitizeUiFormFactorMode(raw: unknown): UiFormFactorOverride {
+  if (raw === 'mobile' || raw === 'car' || raw === 'tv') return raw;
+  return 'auto';
+}
+
+export function resolveActiveShellMode(options: {
+  override?: UiFormFactorOverride;
+  detected?: DeviceFormFactor;
+  search?: string;
+  isDesktop?: boolean;
+}): ActiveShellMode {
+  const isDt = typeof options.isDesktop === 'boolean' ? options.isDesktop : isDesktopRuntime();
+  if (isDt) return 'desktop';
+
+  const rawSearch =
+    typeof options.search === 'string'
+      ? options.search
+      : typeof window !== 'undefined'
+        ? window.location.search
+        : '';
+  if (rawSearch) {
+    try {
+      const qs = new URLSearchParams(rawSearch);
+      if (qs.get('desktop') === '1') return 'desktop';
+      const modeParam = (qs.get('mode') || '').trim().toLowerCase();
+      if (modeParam === 'tv') return 'tv';
+      if (modeParam === 'car') return 'car';
+      if (modeParam === 'mobile') return 'mobile';
+    } catch {
+      // ignore invalid search
+    }
+  }
+
+  const override = sanitizeUiFormFactorMode(options.override);
+  if (override !== 'auto') return override;
+  if (options.detected === 'tv') return 'tv';
+  if (options.detected === 'car') return 'car';
+  return 'mobile';
+}
 
 export interface TauriRuntimeHooks {
   invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;

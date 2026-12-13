@@ -4,15 +4,20 @@ import { useRouter } from 'vue-router';
 import { Icon } from '@iconify/vue';
 import iconChevronLeft from '@iconify/icons-tabler/chevron-left';
 import iconCloud from '@iconify/icons-tabler/cloud';
+import iconCloudUpload from '@iconify/icons-tabler/cloud-upload';
 import iconPlayerPlayFilled from '@iconify/icons-tabler/player-play-filled';
 import iconRefresh from '@iconify/icons-tabler/refresh';
 import iconSearch from '@iconify/icons-tabler/search';
 import iconTrash from '@iconify/icons-tabler/trash';
 import iconX from '@iconify/icons-tabler/x';
+import iconChecklist from '@iconify/icons-tabler/checklist';
+import iconCheck from '@iconify/icons-tabler/check';
+import iconPlaylistAdd from '@iconify/icons-tabler/playlist-add';
 import type { CloudSongItem } from '@/types/music';
 import { kugouApi } from '@/services/kugou/kugouEngine';
 import { formatBytes } from '@/services/update/updateService';
 import { hydrateCloudSongCovers } from '@/desktop/desktopCoverHydrator';
+import { useCloudUploadStore } from '@/services/cloud/cloudUploadStore';
 import { useAccountsStore } from '@/stores/accounts';
 import { usePlayerStore } from '@/stores/player';
 import { useUiStore } from '@/stores/ui';
@@ -20,11 +25,13 @@ import { useI18n } from '@/i18n';
 import { useCollapsingTitle } from '@/composables/useCollapsingTitle';
 import { echoSystem } from '@/native/echoSystem';
 import SongRow from '@/components/SongRow.vue';
+import CloudUploadModal from '@/components/CloudUploadModal.vue';
 
 const router = useRouter();
 const accounts = useAccountsStore();
 const player = usePlayerStore();
 const ui = useUiStore();
+const cloudUpload = useCloudUploadStore();
 const { t } = useI18n();
 const { largeTitleOpacity, compactTitleOpacity, headerGlassActive, onScroll } = useCollapsingTitle();
 
@@ -33,10 +40,26 @@ const totalCount = ref(0);
 const usedBytes = ref(0);
 const maxBytes = ref(0);
 const loading = ref(false);
+const loadingMore = ref(false);
+const currentPage = ref(1);
+const hasMore = ref(false);
 const searchQuery = ref('');
 const deletingId = ref('');
 
+// Upload modal & batch selection state
+const uploadModalOpen = ref(false);
+const uploadModalTab = ref<'choose' | 'queue'>('choose');
+const batchMode = ref(false);
+const selectedKeys = ref<Set<string>>(new Set());
+const batchDeleting = ref(false);
+
 let coverAbort = { aborted: false };
+let stopUploadSub: (() => void) | null = null;
+const PAGE_SIZE = 50;
+
+function trackKey(item: CloudSongItem): string {
+  return String(item.kvId || item.cloudKvId || item.fileId || item.hash || item.id);
+}
 
 const filteredSongs = computed(() => {
   const kw = searchQuery.value.trim().toLowerCase();
@@ -49,10 +72,24 @@ const filteredSongs = computed(() => {
   );
 });
 
+const selectedSongs = computed(() => filteredSongs.value.filter((s) => selectedKeys.value.has(trackKey(s))));
+
 const storagePercent = computed(() => {
   if (!maxBytes.value || maxBytes.value <= 0) return 0;
   return Math.max(0, Math.min(100, Math.round((usedBytes.value / maxBytes.value) * 100)));
 });
+
+const latestActiveTask = computed(
+  () =>
+    cloudUpload.tasks.find(
+      (t) =>
+        t.status === 'uploading' ||
+        t.status === 'probing' ||
+        t.status === 'matching' ||
+        t.status === 'committing' ||
+        t.status === 'queued',
+    ) || cloudUpload.tasks[0] || null,
+);
 
 function patchCloudCover(songKey: string, coverUrl: string) {
   const idx = songs.value.findIndex((s) => (s.hash || s.kvId || s.id).toLowerCase() === songKey);
@@ -61,52 +98,106 @@ function patchCloudCover(songKey: string, coverUrl: string) {
   }
 }
 
-async function loadCloudSongs() {
-  coverAbort.aborted = true;
+async function loadCloudSongs(reset = true) {
+  if (reset) {
+    coverAbort.aborted = true;
+    currentPage.value = 1;
+  }
   if (!accounts.isLoggedIn) {
     songs.value = [];
     totalCount.value = 0;
+    hasMore.value = false;
     return;
   }
-  loading.value = true;
+  if (reset) loading.value = true;
+  else loadingMore.value = true;
   try {
-    const res = await kugouApi.getCloudSongs(1, 100);
-    songs.value = res.songs;
-    totalCount.value = res.total;
+    const targetPage = reset ? 1 : currentPage.value + 1;
+    const res = await kugouApi.getCloudSongs(targetPage, PAGE_SIZE);
+    if (reset) {
+      songs.value = res.songs;
+    } else {
+      const seen = new Set(songs.value.map(trackKey));
+      const merged = [...songs.value];
+      for (const s of res.songs) {
+        const k = trackKey(s);
+        if (!seen.has(k)) {
+          seen.add(k);
+          merged.push(s);
+        }
+      }
+      songs.value = merged;
+    }
+    currentPage.value = targetPage;
+    hasMore.value = res.hasMore;
+    totalCount.value = Math.max(res.total, songs.value.length);
+    if (res.listVer > 0) cloudUpload.setCloudListVer(res.listVer);
     if (res.usedSizeBytes) usedBytes.value = res.usedSizeBytes;
     if (res.maxSizeBytes) maxBytes.value = res.maxSizeBytes;
 
     const sig = { aborted: false };
     coverAbort = sig;
-    void hydrateCloudSongCovers(songs.value, patchCloudCover, sig);
+    void hydrateCloudSongCovers(res.songs, patchCloudCover, sig);
   } catch (err: any) {
     ui.showToast(err?.message || '拉取音乐云盘失败，请稍后重试');
   } finally {
     loading.value = false;
+    loadingMore.value = false;
+  }
+}
+
+function handleScroll(ev: Event) {
+  onScroll(ev);
+  if (loading.value || loadingMore.value || !hasMore.value) return;
+  const el = ev.target as HTMLElement | null;
+  if (!el) return;
+  if (el.scrollHeight - el.scrollTop - el.clientHeight < 320) {
+    void loadCloudSongs(false);
+  }
+}
+
+function openUpload(tab: 'choose' | 'queue' = 'choose') {
+  echoSystem.haptic('light');
+  uploadModalTab.value = tab;
+  uploadModalOpen.value = true;
+}
+
+function toggleBatchMode(next?: boolean) {
+  const val = typeof next === 'boolean' ? next : !batchMode.value;
+  batchMode.value = val;
+  selectedKeys.value = new Set();
+  ui.setBatchDock(val, () => {
+    batchMode.value = false;
+    selectedKeys.value = new Set();
+  });
+}
+
+function toggleSelectSong(item: CloudSongItem) {
+  const k = trackKey(item);
+  const next = new Set(selectedKeys.value);
+  if (next.has(k)) next.delete(k);
+  else next.add(k);
+  selectedKeys.value = next;
+}
+
+function toggleSelectAll() {
+  if (selectedKeys.value.size === filteredSongs.value.length) {
+    selectedKeys.value = new Set();
+  } else {
+    selectedKeys.value = new Set(filteredSongs.value.map(trackKey));
   }
 }
 
 async function playCloudAt(idx: number) {
   const item = filteredSongs.value[idx];
   if (!item) return;
-  echoSystem.haptic('light');
-  if (item.hash) {
-    try {
-      const url = await kugouApi.getCloudSongUrl(item.hash, {
-        albumAudioId: item.mixSongId,
-        name: item.title,
-      });
-      if (url) {
-        const list = filteredSongs.value.map((s, i) =>
-          i === idx ? { ...s, resolvedUrl: url, sourceTag: '音乐云盘' } : s,
-        );
-        void player.playQueue(list, idx);
-        return;
-      }
-    } catch {
-      // fallback to standard resolver
-    }
+  if (batchMode.value) {
+    toggleSelectSong(item);
+    return;
   }
+  echoSystem.haptic('light');
+  // All items in filteredSongs carry `isCloudTrack: true` so urlResolver automatically uses `/user/cloud/url`
+  // for track #1, #2, #3... throughout auto-next playback!
   void player.playQueue(filteredSongs.value, idx);
 }
 
@@ -131,10 +222,46 @@ async function removeCloudSong(item: CloudSongItem) {
   }
 }
 
-onMounted(() => void loadCloudSongs());
-watch(() => accounts.activeAccount?.userid, () => void loadCloudSongs());
+async function batchDeleteSelected() {
+  if (!selectedSongs.value.length || batchDeleting.value) return;
+  batchDeleting.value = true;
+  try {
+    const fileIds = selectedSongs.value.map((s) => s.kvId || s.fileId).filter((v): v is string | number => Boolean(v));
+    const mixIds = selectedSongs.value.map((s) => s.mixSongId).filter((v): v is number => Boolean(v));
+    if (!fileIds.length) return;
+    const ok = await kugouApi.deleteCloudSongs(fileIds, mixIds);
+    if (ok) {
+      const removed = new Set(fileIds.map(String));
+      songs.value = songs.value.filter((s) => !removed.has(String(s.kvId || s.fileId)));
+      totalCount.value = Math.max(0, totalCount.value - fileIds.length);
+      ui.showToast(`已从云盘删除 ${fileIds.length} 首歌曲`);
+      toggleBatchMode(false);
+    } else {
+      ui.showToast('批量删除云盘曲目失败');
+    }
+  } catch {
+    ui.showToast('批量删除云盘曲目失败');
+  } finally {
+    batchDeleting.value = false;
+  }
+}
+
+function batchAddToPlaylist() {
+  if (!selectedSongs.value.length) return;
+  ui.openAddToPlaylist(selectedSongs.value);
+}
+
+onMounted(() => {
+  void loadCloudSongs(true);
+  stopUploadSub = cloudUpload.onCloudUploaded(() => {
+    void loadCloudSongs(true);
+  });
+});
+watch(() => accounts.activeAccount?.userid, () => void loadCloudSongs(true));
 onUnmounted(() => {
   coverAbort.aborted = true;
+  stopUploadSub?.();
+  if (batchMode.value) ui.setBatchDock(false);
 });
 </script>
 
@@ -145,30 +272,57 @@ onUnmounted(() => {
         <button
           type="button"
           class="flex items-center gap-0.5 text-[16px] font-medium am-accent-text bg-transparent border-0 p-1 am-tap shrink-0"
-          @click="router.back()"
+          @click="batchMode ? toggleBatchMode(false) : router.back()"
         >
-          <Icon :icon="iconChevronLeft" class="w-6 h-6" />
-          <span>{{ t('common.back') }}</span>
+          <Icon v-if="!batchMode" :icon="iconChevronLeft" class="w-6 h-6" />
+          <span>{{ batchMode ? '取消' : t('common.back') }}</span>
         </button>
         <span
           class="text-[16px] font-semibold truncate flex-1 text-center text-[var(--text-primary)] pointer-events-none"
-          :style="{ opacity: compactTitleOpacity }"
+          :style="{ opacity: batchMode ? 1 : compactTitleOpacity }"
         >
-          音乐云盘
+          {{ batchMode ? `已选 ${selectedSongs.length} 首` : '音乐云盘' }}
         </span>
-        <button
-          type="button"
-          class="w-9 h-9 rounded-full flex items-center justify-center am-accent-text bg-transparent border-0 am-tap shrink-0"
-          aria-label="刷新云盘"
-          :disabled="loading"
-          @click="loadCloudSongs"
-        >
-          <Icon :icon="iconRefresh" class="w-5 h-5" :class="{ 'animate-spin': loading }" />
-        </button>
+        <div class="flex items-center gap-1 shrink-0">
+          <button
+            v-if="accounts.isLoggedIn && !batchMode"
+            type="button"
+            class="relative w-9 h-9 rounded-full flex items-center justify-center am-accent-text bg-transparent border-0 am-tap"
+            aria-label="上传到云盘"
+            data-mobile-cloud-upload-trigger
+            @click="openUpload('choose')"
+          >
+            <Icon :icon="iconCloudUpload" class="w-5 h-5" />
+            <span
+              v-if="cloudUpload.activeCount > 0"
+              class="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center"
+            >
+              {{ cloudUpload.activeCount }}
+            </span>
+          </button>
+          <button
+            v-if="batchMode"
+            type="button"
+            class="px-2.5 h-8 rounded-full text-[13.5px] font-semibold am-accent-text bg-transparent border-0 am-tap"
+            @click="toggleSelectAll"
+          >
+            {{ selectedKeys.size === filteredSongs.length ? '全不选' : '全选' }}
+          </button>
+          <button
+            v-else
+            type="button"
+            class="w-9 h-9 rounded-full flex items-center justify-center am-accent-text bg-transparent border-0 am-tap"
+            aria-label="刷新云盘"
+            :disabled="loading"
+            @click="loadCloudSongs(true)"
+          >
+            <Icon :icon="iconRefresh" class="w-5 h-5" :class="{ 'animate-spin': loading }" />
+          </button>
+        </div>
       </div>
     </header>
 
-    <div class="flex-1 am-scroll pb-48" @scroll.passive="onScroll">
+    <div class="flex-1 am-scroll pb-48" @scroll.passive="handleScroll">
       <div class="px-5 pt-[calc(var(--safe-top)+48px)] pb-2">
         <h1
           class="text-[32px] font-bold tracking-[-0.025em] leading-none text-[var(--text-primary)]"
@@ -203,7 +357,7 @@ onUnmounted(() => {
           </div>
           <div class="text-[16px] font-semibold text-[var(--text-primary)]">登录查看你的音乐云盘</div>
           <p class="text-[13px] text-[var(--text-secondary)] leading-relaxed m-0">
-            同步酷狗账号内的私有上传音频，无视版权限制随时在手机与电脑端流式播放。
+            同步酷狗账号内的私有上传音频，支持本机上传与云端秒传，随时在手机、电脑、车机与电视跨端播放。
           </p>
           <button
             type="button"
@@ -218,7 +372,7 @@ onUnmounted(() => {
       <template v-else>
         <!-- Quick Actions & Search -->
         <div class="px-5 mt-3 space-y-3">
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-center gap-2">
             <button
               type="button"
               class="flex-1 h-11 rounded-[14px] am-accent-bg text-[14.5px] font-semibold border-0 flex items-center justify-center gap-2 shadow-sm am-tap disabled:opacity-45"
@@ -228,7 +382,47 @@ onUnmounted(() => {
               <Icon :icon="iconPlayerPlayFilled" class="w-4.5 h-4.5" />
               <span>播放全部</span>
             </button>
+            <button
+              type="button"
+              class="h-11 px-4 rounded-[14px] bg-[var(--bg-card)] border border-[var(--hairline)] text-[var(--text-primary)] text-[14px] font-semibold flex items-center justify-center gap-1.5 am-tap shrink-0"
+              @click="openUpload('choose')"
+            >
+              <Icon :icon="iconCloudUpload" class="w-4.5 h-4.5 text-emerald-500" />
+              <span>上传</span>
+            </button>
+            <button
+              v-if="songs.length > 0"
+              type="button"
+              class="w-11 h-11 rounded-[14px] bg-[var(--bg-card)] border border-[var(--hairline)] text-[var(--text-primary)] flex items-center justify-center am-tap shrink-0"
+              :class="{ 'am-accent-text': batchMode }"
+              aria-label="多选管理"
+              @click="toggleBatchMode()"
+            >
+              <Icon :icon="iconChecklist" class="w-5 h-5" />
+            </button>
           </div>
+
+          <!-- Inline Active Upload Progress Strip -->
+          <button
+            v-if="latestActiveTask"
+            type="button"
+            class="w-full rounded-[14px] bg-[var(--bg-card)] border border-[var(--hairline)] p-3 text-left space-y-1.5 am-tap"
+            @click="openUpload('queue')"
+          >
+            <div class="flex items-center justify-between gap-2 text-[12.5px]">
+              <span class="font-semibold text-[var(--text-primary)] truncate">
+                {{ cloudUpload.activeCount > 0 ? `正在上传 (${cloudUpload.activeCount}) · ${latestActiveTask.title}` : `上传队列 · ${latestActiveTask.title}` }}
+              </span>
+              <span class="text-[11.5px] text-emerald-500 font-semibold shrink-0">查看队列</span>
+            </div>
+            <div class="h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+              <div
+                class="h-full rounded-full bg-emerald-500 transition-all duration-200"
+                :style="{ width: `${Math.max(5, latestActiveTask.percent)}%` }"
+              />
+            </div>
+            <div class="text-[11px] text-[var(--text-secondary)] truncate">{{ latestActiveTask.message }}</div>
+          </button>
 
           <div
             v-if="songs.length > 0"
@@ -265,14 +459,23 @@ onUnmounted(() => {
 
         <!-- Empty State -->
         <div v-else-if="!filteredSongs.length" class="px-5 mt-8 text-center">
-          <div class="rounded-[22px] bg-[var(--bg-card)] border border-[var(--hairline)] p-6 space-y-2">
+          <div class="rounded-[22px] bg-[var(--bg-card)] border border-[var(--hairline)] p-6 space-y-2.5">
             <Icon :icon="iconCloud" class="w-9 h-9 text-[var(--text-tertiary)] mx-auto" />
             <div class="text-[15px] font-semibold text-[var(--text-primary)]">
               {{ searchQuery ? '未找到匹配的云盘歌曲' : '音乐云盘暂时为空' }}
             </div>
             <p class="text-[12.5px] text-[var(--text-secondary)] m-0">
-              {{ searchQuery ? '试试换个关键词检索' : '你在酷狗官方或桌面端上传的云盘曲目会自动同步到这里' }}
+              {{ searchQuery ? '试试换个关键词检索' : '点击下方按钮直接上传本机音频或整个音乐文件夹到私人云盘' }}
             </p>
+            <button
+              v-if="!searchQuery"
+              type="button"
+              class="mt-1 h-9.5 px-5 rounded-full bg-emerald-500 text-white text-[13.5px] font-semibold border-0 am-tap inline-flex items-center gap-1.5"
+              @click="openUpload('choose')"
+            >
+              <Icon :icon="iconCloudUpload" class="w-4 h-4" />
+              <span>上传音乐到云盘</span>
+            </button>
           </div>
         </div>
 
@@ -280,9 +483,22 @@ onUnmounted(() => {
         <div v-else class="mt-3">
           <div
             v-for="(item, idx) in filteredSongs"
-            :key="item.kvId || item.hash || item.id || idx"
+            :key="trackKey(item)"
             class="relative flex items-center"
           >
+            <button
+              v-if="batchMode"
+              type="button"
+              class="ml-4 mr-1 w-6 h-6 rounded-full border flex items-center justify-center shrink-0 p-0"
+              :class="
+                selectedKeys.has(trackKey(item))
+                  ? 'am-accent-bg border-transparent'
+                  : 'bg-transparent border-[var(--text-tertiary)]/50'
+              "
+              @click.stop="toggleSelectSong(item)"
+            >
+              <Icon v-if="selectedKeys.has(trackKey(item))" :icon="iconCheck" class="w-3.5 h-3.5 text-white" />
+            </button>
             <div class="flex-1 min-w-0">
               <SongRow
                 :song="item"
@@ -291,7 +507,7 @@ onUnmounted(() => {
               />
             </div>
             <button
-              v-if="item.kvId || item.fileId"
+              v-if="!batchMode && (item.kvId || item.fileId)"
               type="button"
               class="w-9 h-9 mr-2 rounded-full bg-transparent border-0 text-[var(--text-tertiary)] hover:text-[#ff3b30] flex items-center justify-center shrink-0 am-tap"
               :disabled="deletingId === String(item.kvId || item.fileId)"
@@ -301,8 +517,57 @@ onUnmounted(() => {
               <Icon :icon="iconTrash" class="w-4 h-4" />
             </button>
           </div>
+
+          <!-- Load More Footer -->
+          <div v-if="hasMore" class="px-5 py-4 text-center">
+            <button
+              type="button"
+              class="h-9.5 px-6 rounded-full bg-[var(--bg-card)] border border-[var(--hairline)] text-[13px] font-semibold text-[var(--text-primary)] am-tap"
+              :disabled="loadingMore"
+              @click="loadCloudSongs(false)"
+            >
+              {{ loadingMore ? '正在加载更多…' : `加载更多（已载入 ${songs.length} / ${totalCount}）` }}
+            </button>
+          </div>
         </div>
       </template>
     </div>
+
+    <!-- Mobile Batch Selection Floating Dock -->
+    <div
+      v-if="batchMode"
+      class="fixed left-4 right-4 bottom-[calc(var(--safe-bottom)+14px)] z-50 rounded-[20px] bg-[var(--bg-card)] border border-[var(--hairline)] shadow-xl px-4 py-3 flex items-center justify-between gap-3"
+    >
+      <span class="text-[13.5px] font-semibold text-[var(--text-primary)] tabular-nums">
+        已选 {{ selectedSongs.length }} 首
+      </span>
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          class="h-9 px-3.5 rounded-[12px] bg-[var(--bg-subtle)] text-[var(--text-primary)] border-0 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-40"
+          :disabled="!selectedSongs.length"
+          @click="batchAddToPlaylist"
+        >
+          <Icon :icon="iconPlaylistAdd" class="w-4 h-4" />
+          <span>入歌单</span>
+        </button>
+        <button
+          type="button"
+          class="h-9 px-3.5 rounded-[12px] bg-rose-500 text-white border-0 text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-40"
+          :disabled="!selectedSongs.length || batchDeleting"
+          @click="batchDeleteSelected"
+        >
+          <Icon :icon="iconTrash" class="w-4 h-4" />
+          <span>{{ batchDeleting ? '删除中…' : '删除' }}</span>
+        </button>
+      </div>
+    </div>
+
+    <CloudUploadModal
+      :open="uploadModalOpen"
+      variant="mobile"
+      :initial-tab="uploadModalTab"
+      @close="uploadModalOpen = false"
+    />
   </div>
 </template>
