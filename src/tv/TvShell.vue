@@ -20,20 +20,23 @@ import iconArrowLeft from '@iconify/icons-tabler/arrow-left';
 import iconUser from '@iconify/icons-tabler/user';
 import iconX from '@iconify/icons-tabler/x';
 import type { EqPresetId } from '@/constants/audioEq';
-import type { CloudSongItem, PlaylistSummary, Song } from '@/types/music';
+import type { CloudSongItem, PlaylistSummary, SleepTimerMode, Song } from '@/types/music';
 import { kugouApi, type PersonalFmMode, type RankChartSummary } from '@/services/kugou/kugouEngine';
 import { useAccountsStore } from '@/stores/accounts';
 import { usePlayerStore } from '@/stores/player';
-import { useSettingsStore } from '@/stores/settings';
+import { useSettingsStore, type LyricFontSize, type TransitionModeId } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 import { useConnectStore } from '@/services/sync/meluneConnectService';
 import { echoSystem } from '@/native/echoSystem';
 import type { UiFormFactorOverride } from '@/platform/runtime';
+import PureToneMark from '@/components/PureToneMark.vue';
+import MeluneBrandAboutCard from '@/components/MeluneBrandAboutCard.vue';
 import { useSpatialNav } from './useSpatialNav';
 import TvNowPlayingStage from './TvNowPlayingStage.vue';
 import './tv-stage.css';
 
 type TvSectionId = 'home' | 'fm' | 'library' | 'cloud' | 'search' | 'settings';
+type TvSettingsTabId = 'audio' | 'lyrics' | 'timer' | 'about';
 type TvModalId = '' | 'login' | 'remote';
 
 const accounts = useAccountsStore();
@@ -44,11 +47,13 @@ const connect = useConnectStore();
 
 const rootRef = ref<HTMLElement | null>(null);
 const activeSection = ref<TvSectionId>('home');
+const activeSettingsTab = ref<TvSettingsTabId>('audio');
 const activeModal = ref<TvModalId>('');
 const ktvOpen = ref(false);
 
 // Home / Browse Data
 const dailySongs = ref<Song[]>([]);
+const newSongs = ref<Song[]>([]);
 const rankCharts = ref<RankChartSummary[]>([]);
 const activeChart = ref<RankChartSummary | null>(null);
 const activeChartSongs = ref<Song[]>([]);
@@ -103,6 +108,42 @@ const tvEqChoices: Array<{ id: Exclude<EqPresetId, 'custom'>; label: string }> =
   { id: 'vocal', label: '清晰人声' },
   { id: 'night', label: '深夜轻柔' },
 ];
+
+const tvSettingsTabs: Array<{ id: TvSettingsTabId; label: string }> = [
+  { id: 'audio', label: '音频与音效' },
+  { id: 'lyrics', label: '歌词与大屏' },
+  { id: 'timer', label: '睡眠与形态' },
+  { id: 'about', label: '更新与关于' },
+];
+
+const tvTransitionChoices: Array<{ id: TransitionModeId; label: string }> = [
+  { id: 'gapless', label: '无缝衔接' },
+  { id: 'fade', label: '柔和淡入淡出' },
+  { id: 'rhythm', label: '智能节奏衔接' },
+  { id: 'off', label: '关闭过渡' },
+];
+
+const tvLyricSizeChoices: Array<{ id: LyricFontSize; label: string }> = [
+  { id: 'standard', label: '标准字号' },
+  { id: 'large', label: '客厅大字' },
+  { id: 'xlarge', label: '超大 KTV' },
+];
+
+const tvSleepChoices: Array<{ id: SleepTimerMode; label: string }> = [
+  { id: 'off', label: '关闭定时' },
+  { id: 'track', label: '播完本曲停止' },
+  { id: '15', label: '15 分钟' },
+  { id: '30', label: '30 分钟' },
+  { id: '60', label: '60 分钟' },
+];
+
+function selectTvFormFactor(mode: UiFormFactorOverride) {
+  ui.clearFormFactorRevertTimer();
+  settings.uiFormFactorMode = mode;
+  if (mode === 'mobile' || mode === 'auto') {
+    ui.showToast('已切换界面形态');
+  }
+}
 
 const featuredHeroCover = computed(
   () =>
@@ -287,13 +328,15 @@ async function openRemoteModal() {
 }
 
 async function loadHomeData() {
-  const [ranks, daily, hots] = await Promise.all([
+  const [ranks, daily, hots, fresh] = await Promise.all([
     kugouApi.getRankList().catch(() => []),
     accounts.isLoggedIn ? kugouApi.getEverydayRecommend().catch(() => []) : Promise.resolve([]),
     kugouApi.getHotSearch().catch(() => []),
+    kugouApi.getNewSongs(0).catch(() => []),
   ]);
   rankCharts.value = ranks.slice(0, 12);
   dailySongs.value = daily.slice(0, 24);
+  newSongs.value = fresh.slice(0, 12);
   const extractedHot = hots.filter(Boolean).slice(0, 10);
   if (extractedHot.length) hotKeywords.value = extractedHot;
 
@@ -438,9 +481,12 @@ onUnmounted(() => {
 
     <!-- Apple Music tvOS 26 Floating Top Navigation Bar -->
     <header class="tv-topbar" data-tv-zone="topbar">
-      <div class="tv-brand">
-        <span class="tv-brand-mark">M</span>
-        <span class="tv-brand-name">弥音</span>
+      <div class="tv-brand" data-tv-brand>
+        <PureToneMark :size="32" class="tv-brand-logo shrink-0" />
+        <div class="flex flex-col leading-none">
+          <span class="tv-brand-name">弥音</span>
+          <span class="tv-brand-en">MELUNE TV</span>
+        </div>
       </div>
 
       <nav class="tv-pill-nav" aria-label="电视顶栏导航">
@@ -487,6 +533,7 @@ onUnmounted(() => {
           :class="{ '!bg-white/22': activeSection === 'settings' }"
           aria-label="设置"
           data-tv-focusable
+          data-tv-settings-btn
           @click="switchSection('settings')"
         >
           <Icon :icon="iconSettings" class="w-4.5 h-4.5" />
@@ -673,6 +720,55 @@ onUnmounted(() => {
                 </div>
                 <div class="tv-poster-title">{{ chart.name }}</div>
                 <div class="tv-poster-sub">{{ chart.updateFrequency || '精选更新' }}</div>
+              </button>
+            </div>
+          </section>
+
+          <!-- New Song Express Shelf (Living-Room Fresh Releases!) -->
+          <section v-if="newSongs.length" data-tv-new-songs>
+            <h2 class="tv-shelf-header">新歌速递</h2>
+            <div class="tv-poster-shelf">
+              <button
+                v-for="(s, idx) in newSongs.slice(0, 6)"
+                :key="`${s.hash || s.id}_${idx}`"
+                type="button"
+                class="tv-poster-btn tv-focusable"
+                data-tv-focusable
+                @click="player.playQueue(newSongs, idx)"
+              >
+                <div class="tv-poster-art-wrap">
+                  <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="tv-poster-img" />
+                  <div v-else class="w-full h-full flex items-center justify-center">
+                    <Icon :icon="iconMusic" class="w-10 h-10 text-white/35" />
+                  </div>
+                </div>
+                <div class="tv-poster-title">{{ s.title }}</div>
+                <div class="tv-poster-sub">{{ s.artist }}</div>
+              </button>
+            </div>
+          </section>
+
+          <!-- Recently Played Quick Shelf -->
+          <section v-if="player.recentPlays.length" data-tv-recent-plays>
+            <h2 class="tv-shelf-header">最近播放</h2>
+            <div class="tv-track-grid mb-6">
+              <button
+                v-for="(s, idx) in player.recentPlays.slice(0, 6)"
+                :key="`recent_${s.hash || s.id}_${idx}`"
+                type="button"
+                class="tv-track-item tv-focusable"
+                :class="{ 'is-playing': player.currentSong?.id === s.id }"
+                data-tv-focusable
+                @click="player.playQueue(player.recentPlays, idx)"
+              >
+                <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0" />
+                <span v-else class="w-11 h-11 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+                  <Icon :icon="iconMusic" class="w-5 h-5 text-white/45" />
+                </span>
+                <span class="flex-1 min-w-0">
+                  <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
+                  <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }}</span>
+                </span>
               </button>
             </div>
           </section>
@@ -871,72 +967,193 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- SETTINGS -->
-      <div v-else-if="activeSection === 'settings'" key="settings">
+      <!-- SETTINGS: Complete Dual-Pane Apple TV Settings + Official Brand & Author Card -->
+      <div v-else-if="activeSection === 'settings'" key="settings" data-tv-settings-page>
         <h2 class="tv-shelf-header">电视偏好设置</h2>
-        <div class="space-y-6">
-          <div class="space-y-2.5">
-            <div class="text-[16px] font-bold">界面形态切换</div>
-            <div class="flex flex-wrap gap-2.5">
-              <button
-                v-for="opt in formFactorChoices"
-                :key="opt.id"
-                type="button"
-                class="tv-btn-glass tv-focusable"
-                :class="{ '!bg-white !text-[#090a0f]': settings.uiFormFactorMode === opt.id }"
-                data-tv-focusable
-                @click="settings.uiFormFactorMode = opt.id"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-          </div>
+        <div class="tv-settings-layout">
+          <aside class="tv-settings-rail">
+            <button
+              v-for="tab in tvSettingsTabs"
+              :key="tab.id"
+              type="button"
+              class="tv-settings-nav-btn tv-focusable"
+              :class="{ 'is-active': activeSettingsTab === tab.id }"
+              data-tv-focusable
+              :data-tv-settings-tab="tab.id"
+              @click="activeSettingsTab = tab.id"
+            >
+              {{ tab.label }}
+            </button>
+          </aside>
 
-          <div class="space-y-2.5">
-            <div class="text-[16px] font-bold">默认串流音质</div>
-            <div class="flex flex-wrap gap-2.5">
-              <button
-                v-for="q in (['high', 'flac', '320', '128'] as const)"
-                :key="q"
-                type="button"
-                class="tv-btn-glass tv-focusable"
-                :class="{ '!bg-white !text-[#090a0f]': settings.quality === q }"
-                data-tv-focusable
-                @click="settings.quality = q"
-              >
-                {{ q === 'high' ? 'Hi-Res 母带' : q === 'flac' ? '无损 FLAC' : q === '320' ? '高品 320K' : '标准 128K' }}
-              </button>
-            </div>
-          </div>
-          <div class="space-y-2.5">
-            <div class="text-[16px] font-bold">客厅音效预设</div>
-            <div class="flex flex-wrap gap-2.5">
-              <button
-                v-for="eq in tvEqChoices"
-                :key="eq.id"
-                type="button"
-                class="tv-btn-glass tv-focusable"
-                :class="{ '!bg-white !text-[#090a0f]': settings.eqPreset === eq.id }"
-                data-tv-focusable
-                @click="settings.applyEqPreset(eq.id); ui.showToast(`已切换 ${eq.label}`)"
-              >
-                {{ eq.label }}
-              </button>
-            </div>
-          </div>
+          <div class="tv-settings-content">
+            <!-- Tab 1: Audio & EQ -->
+            <div v-if="activeSettingsTab === 'audio'" class="tv-settings-stack">
+              <div class="tv-settings-card">
+                <div class="tv-settings-label">默认串流音质</div>
+                <div class="flex flex-wrap gap-2.5">
+                  <button
+                    v-for="q in (['high', 'flac', '320', '128'] as const)"
+                    :key="q"
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.quality === q }"
+                    data-tv-focusable
+                    @click="settings.quality = q; ui.showToast('已切换默认串流音质')"
+                  >
+                    {{ q === 'high' ? 'Hi-Res 母带' : q === 'flac' ? '无损 FLAC' : q === '320' ? '高品 320K' : '标准 128K' }}
+                  </button>
+                </div>
+              </div>
 
-          <div class="space-y-2.5">
-            <div class="text-[16px] font-bold">大屏歌词显示</div>
-            <div class="flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                class="tv-btn-glass tv-focusable"
-                :class="{ '!bg-white !text-[#090a0f]': settings.showTranslation }"
-                data-tv-focusable
-                @click="settings.showTranslation = !settings.showTranslation"
-              >
-                {{ settings.showTranslation ? '双语译文：已开启' : '双语译文：已关闭' }}
-              </button>
+              <div class="tv-settings-card">
+                <div class="tv-settings-label">客厅 10 段音效预设</div>
+                <div class="flex flex-wrap gap-2.5">
+                  <button
+                    v-for="eq in tvEqChoices"
+                    :key="eq.id"
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.eqPreset === eq.id }"
+                    data-tv-focusable
+                    @click="settings.applyEqPreset(eq.id); ui.showToast(`已切换 ${eq.label}`)"
+                  >
+                    {{ eq.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="tv-settings-card">
+                <div class="tv-settings-label">歌曲衔接过渡</div>
+                <div class="flex flex-wrap gap-2.5">
+                  <button
+                    v-for="tr in tvTransitionChoices"
+                    :key="tr.id"
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.transitionMode === tr.id }"
+                    data-tv-focusable
+                    @click="settings.transitionMode = tr.id"
+                  >
+                    {{ tr.label }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Lyrics & Big Screen -->
+            <div v-else-if="activeSettingsTab === 'lyrics'" class="tv-settings-stack">
+              <div class="tv-settings-card">
+                <div class="tv-settings-label">大屏 KTV 歌词字号</div>
+                <div class="flex flex-wrap gap-2.5">
+                  <button
+                    v-for="sz in tvLyricSizeChoices"
+                    :key="sz.id"
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.lyricFontSize === sz.id }"
+                    data-tv-focusable
+                    @click="settings.lyricFontSize = sz.id"
+                  >
+                    {{ sz.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="tv-settings-card">
+                <div class="tv-settings-label">多语种辅助显示</div>
+                <div class="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.showTranslation }"
+                    data-tv-focusable
+                    @click="settings.showTranslation = !settings.showTranslation"
+                  >
+                    {{ settings.showTranslation ? '双语译文：已开启' : '双语译文：已关闭' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.showRomanization }"
+                    data-tv-focusable
+                    @click="settings.showRomanization = !settings.showRomanization"
+                  >
+                    {{ settings.showRomanization ? '日韩罗马音：已开启' : '日韩罗马音：已关闭' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 3: Sleep Timer & Form Factor -->
+            <div v-else-if="activeSettingsTab === 'timer'" class="tv-settings-stack">
+              <div class="tv-settings-card">
+                <div class="tv-settings-label">
+                  客厅睡眠定时
+                  <span v-if="player.sleepTimerBadge" class="ml-2 text-[12.5px] font-semibold text-indigo-300">
+                    （{{ player.sleepTimerBadge }}）
+                  </span>
+                </div>
+                <div class="flex flex-wrap gap-2.5">
+                  <button
+                    v-for="st in tvSleepChoices"
+                    :key="st.id"
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': player.sleepTimerMode === st.id }"
+                    data-tv-focusable
+                    @click="player.setSleepTimer(st.id); ui.showToast(`睡眠定时：${st.label}`)"
+                  >
+                    {{ st.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="tv-settings-card">
+                <div class="tv-settings-label">界面形态切换</div>
+                <div class="flex flex-wrap gap-2.5">
+                  <button
+                    v-for="opt in formFactorChoices"
+                    :key="opt.id"
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.uiFormFactorMode === opt.id }"
+                    data-tv-focusable
+                    @click="selectTvFormFactor(opt.id)"
+                  >
+                    {{ opt.label }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 4: Updates & Official Brand / Author -->
+            <div v-else class="tv-settings-stack">
+              <div class="tv-settings-card">
+                <div class="tv-settings-label">应用更新通道</div>
+                <div class="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.updateChannel === 'stable' }"
+                    data-tv-focusable
+                    @click="settings.updateChannel = 'stable'"
+                  >
+                    稳定版通道
+                  </button>
+                  <button
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.updateChannel === 'beta' }"
+                    data-tv-focusable
+                    @click="settings.updateChannel = 'beta'"
+                  >
+                    抢先测试版通道
+                  </button>
+                </div>
+              </div>
+
+              <MeluneBrandAboutCard variant="tv" />
             </div>
           </div>
         </div>

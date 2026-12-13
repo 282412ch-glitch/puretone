@@ -50,7 +50,7 @@ import { useStatsStore } from '@/stores/stats';
 import { usePluginsStore } from '@/stores/plugins';
 import { useUiStore } from '@/stores/ui';
 import { useI18n } from '@/i18n';
-import type { UiFormFactorOverride } from '@/platform/runtime';
+import { needsFormFactorSwitchConfirmation, type UiFormFactorOverride } from '@/platform/runtime';
 import {
   echoSystem,
   type DeviceRomInfo,
@@ -68,6 +68,7 @@ import { extractVersionChangelog } from '@/utils/changelogParser';
 import changelogMd from '../../CHANGELOG.md?raw';
 import PureToneMark from './PureToneMark.vue';
 import SegmentedControl from './SegmentedControl.vue';
+import AudioSourcePriorityCard from './AudioSourcePriorityCard.vue';
 import ChangelogCardView from './ChangelogCardView.vue';
 import { getSongEffectLabel } from '@/constants/songEffects';
 
@@ -297,6 +298,11 @@ const formFactorOptions: Array<{ id: UiFormFactorOverride; label: string }> = [
 function selectFormFactorMode(mode: UiFormFactorOverride) {
   if (settings.uiFormFactorMode === mode) return;
   echoSystem.haptic('selection');
+  if (needsFormFactorSwitchConfirmation(mode, ui.detectedFormFactor)) {
+    ui.pendingFormFactorConfirm = mode as 'car' | 'tv';
+    return;
+  }
+  ui.clearFormFactorRevertTimer();
   settings.uiFormFactorMode = mode;
   if (mode === 'car' || mode === 'tv') {
     ui.accountSheetOpen = false;
@@ -934,6 +940,9 @@ async function handleCopyDiagnostics() {
           <Icon :icon="iconChevronRight" class="w-4 h-4 text-[var(--text-tertiary)]" />
         </div>
       </button>
+
+      <!-- Multi-Source Audio Priority Routing (Apple Grouped Inset) -->
+      <AudioSourcePriorityCard variant="mobile" @open-plugins="emit('switch-to-plugins')" />
 
       <!-- Default Landscape Stage Mode -->
       <div

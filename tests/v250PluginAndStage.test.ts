@@ -252,6 +252,8 @@ describe('v2.5.0 melune-ext/v1 Plugin Protocol, Sandbox Isolation & Compliance D
       'melune-lyric-cleaner',
       'melune-netease-cloud',
       'melune-playlist-import',
+      'melune-qishui-music',
+      'melune-qq-music',
       'melune-smart-unblock',
       'melune-song-download',
       'melune-team-vip',

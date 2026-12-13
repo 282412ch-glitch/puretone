@@ -311,7 +311,7 @@ onMounted(() => {
   <Transition name="dt-popover">
     <div
       v-if="open"
-      class="dt-popover w-[536px] max-w-[calc(100vw-32px)] h-[368px] rounded-[22px] overflow-hidden flex select-none"
+      class="dt-popover dt-popover-origin-bc w-[536px] max-w-[calc(100vw-32px)] h-[min(368px,calc(100vh-148px))] rounded-[22px] overflow-hidden flex select-none"
       :class="placement === 'stage' ? 'text-white' : ''"
       data-desktop-audiofx-popover
       @mousedown.stop

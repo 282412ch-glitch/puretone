@@ -139,6 +139,7 @@ export interface PersistedSettings {
   mobileHiddenTabs?: string[];
   uiFormFactorMode?: UiFormFactorOverride;
   carAutoResumeOnLaunch?: boolean;
+  audioSourcePriority?: string[];
 }
 
 const STORAGE_KEY = 'settings.v1';
@@ -209,7 +210,20 @@ const DEFAULTS: PersistedSettings = {
   mobileHiddenTabs: [],
   uiFormFactorMode: 'auto',
   carAutoResumeOnLaunch: true,
+  audioSourcePriority: ['kugou'],
 };
+
+export function sanitizeAudioSourcePriority(raw: unknown): string[] {
+  const out: string[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const id = String(item || '').trim();
+      if (id && !out.includes(id)) out.push(id);
+    }
+  }
+  if (!out.includes('kugou')) out.unshift('kugou');
+  return out;
+}
 
 export function sanitizeDesktopUiScale(raw: unknown): number {
   const n = Math.round(Number(raw) / 5) * 5;
@@ -432,6 +446,44 @@ export const useSettingsStore = defineStore('settings', () => {
   const mobileHiddenTabs = ref<string[]>([]);
   const uiFormFactorMode = ref<UiFormFactorOverride>(DEFAULTS.uiFormFactorMode ?? 'auto');
   const carAutoResumeOnLaunch = ref<boolean>(DEFAULTS.carAutoResumeOnLaunch ?? true);
+  const audioSourcePriority = ref<string[]>(['kugou']);
+
+  function getEffectiveAudioSourceOrder(activePluginIds: string[]): string[] {
+    const activeSet = new Set(activePluginIds.map((x) => String(x || '').trim()).filter(Boolean));
+    const ordered: string[] = [];
+    for (const id of sanitizeAudioSourcePriority(audioSourcePriority.value)) {
+      if (id === 'kugou' || activeSet.has(id)) {
+        if (!ordered.includes(id)) ordered.push(id);
+      }
+    }
+    if (!ordered.includes('kugou')) ordered.unshift('kugou');
+    for (const pid of activeSet) {
+      if (!ordered.includes(pid)) ordered.push(pid);
+    }
+    return ordered;
+  }
+
+  function moveAudioSourcePriority(id: string, delta: -1 | 1, activePluginIds: string[]) {
+    const list = getEffectiveAudioSourceOrder(activePluginIds);
+    const idx = list.indexOf(id);
+    if (idx < 0) return;
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= list.length) return;
+    const copy = list.slice();
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(nextIdx, 0, moved);
+    audioSourcePriority.value = sanitizeAudioSourcePriority(copy);
+  }
+
+  function promoteAudioSourceToTop(id: string, activePluginIds: string[]) {
+    const list = getEffectiveAudioSourceOrder(activePluginIds);
+    if (!list.includes(id)) return;
+    audioSourcePriority.value = sanitizeAudioSourcePriority([id, ...list.filter((x) => x !== id)]);
+  }
+
+  function resetAudioSourcePriority() {
+    audioSourcePriority.value = ['kugou'];
+  }
 
   function applyDesktopVisualPrefs() {
     if (typeof document === 'undefined' || !isDesktopUiMode()) return;
@@ -772,6 +824,7 @@ export const useSettingsStore = defineStore('settings', () => {
     uiFormFactorMode.value = sanitizeUiFormFactorMode(saved.uiFormFactorMode);
     carAutoResumeOnLaunch.value =
       typeof saved.carAutoResumeOnLaunch === 'boolean' ? saved.carAutoResumeOnLaunch : true;
+    audioSourcePriority.value = sanitizeAudioSourcePriority(saved.audioSourcePriority);
     if (isDesktopRuntime()) {
       void tauriSystemBridge.setCloseToTray(desktopCloseToTray.value).catch(() => {});
     }
@@ -879,6 +932,7 @@ export const useSettingsStore = defineStore('settings', () => {
       mobileHiddenTabs,
       uiFormFactorMode,
       carAutoResumeOnLaunch,
+      audioSourcePriority,
     ],
     () => {
       applyDesktopVisualPrefs();
@@ -994,6 +1048,7 @@ export const useSettingsStore = defineStore('settings', () => {
       mobileHiddenTabs: [],
       uiFormFactorMode: sanitizeUiFormFactorMode(uiFormFactorMode.value),
       carAutoResumeOnLaunch: carAutoResumeOnLaunch.value,
+      audioSourcePriority: sanitizeAudioSourcePriority(audioSourcePriority.value),
     };
   }
 
@@ -1154,6 +1209,9 @@ export const useSettingsStore = defineStore('settings', () => {
     }
     if (typeof saved.carAutoResumeOnLaunch === 'boolean') {
       carAutoResumeOnLaunch.value = saved.carAutoResumeOnLaunch;
+    }
+    if (Array.isArray(saved.audioSourcePriority)) {
+      audioSourcePriority.value = sanitizeAudioSourcePriority(saved.audioSourcePriority);
     }
     mobileHiddenTabs.value = [];
     applyThemeClass();
@@ -1382,6 +1440,11 @@ export const useSettingsStore = defineStore('settings', () => {
     mobileHiddenTabs,
     uiFormFactorMode,
     carAutoResumeOnLaunch,
+    audioSourcePriority,
+    getEffectiveAudioSourceOrder,
+    moveAudioSourcePriority,
+    promoteAudioSourceToTop,
+    resetAudioSourcePriority,
     isMobileTabVisible,
     toggleMobileTab,
     resetMobileTabs,

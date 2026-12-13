@@ -1,5 +1,22 @@
 # 弥音 · MELUNE PC 桌面端更新日志
 
+## desktop-v2.8.3-beta.4
+
+### Windows PC 桌面端 v2.8.3 Beta 4 · 紧急修复底部播放栏四大弹窗错位裁切与底栏变空 · 云盘上传原生 Apple 重设计 · 网易云源 v1.2.0 联动
+
+> 本版本紧急根治 `desktop-v2.8.3-beta.3` 底部播放栏弹窗错位导致播放栏变空的严重布局缺陷，同步升级 PC 云盘上传弹窗为原生 Apple 风格并移除冗余手机曲库项，独立走桌面端测试通道（`desktop-beta.json`）。
+
+#### 一、P0 紧急修复 PC 底部播放栏四大弹窗（音质 / 音效 / 弥音接力 / 输出设备）
+- **彻底解决弹窗下坠裁切与底栏控件消失**：将 `DesktopAudioFxPopover`、`DesktopPlaybackOptionsPopover`、`DesktopConnectPopover` 以及音频输出设备弹窗全部物理移出 `.dt-player-dock` 光学折射网格，改为 `<footer data-desktop-player-dock>` 同级绝对定位悬浮层（`bottom-[80px] z-[96]`），彻底消除 `.dt-player-dock > * { position: relative; z-index: 1; }` 撑爆三列 Grid 并压穿 `::after` 玻璃边的高危缺陷。
+- **矮窗口防裁切保护**：为四个弹窗补齐 `max-h-[calc(100vh-148px)]` 自适应滚动限高，720p 或半屏状态下同样完整显示不截断。
+
+#### 二、PC 端「上传到云盘」原生 Apple Grouped Inset List 重设计
+- 彻底移除 EchoMusic 风格暗灰粗框绿方块与底部描边「取消」按钮，统一为弥音原生苹果分组列表样式与柔和月光蓝系图标徽章；移除 PC 端不适用的手机本地曲库选项，并在顶部新增直观的虚线音频拖拽投放区。
+
+#### 三、全链路多音源切换引擎 & 三大音源插件同步升级
+- **搜索页动态音源胶囊 + 设置页全局优先级**：仅当安装了网易云源 / QQ音乐 / 汽水音乐等音源插件时，搜索结果页顶部动态出现音源切换胶囊（主页始终保持纯净）；「设置 → 播放与音质 → 多音源优先级」支持自由排序与来源优先直连播流。
+- **配套插件市场同步升级**：已发布 Apple Music 海报墙重构版 `melune-netease-cloud v1.4.0`、`melune-qq-music v1.1.0`（微信/QQ 双通道扫码 + 绿钻无损直连）与 `melune-qishui-music v1.1.0`（纯端侧扫码同步个人歌单 + 主搜索集成），同时扩展插件卡片原生图片二维码渲染支持。
+
 ## desktop-v2.8.3-beta.3
 
 ### Windows PC 桌面端 v2.8.3 Beta 3 · 旗舰音乐云盘（无模糊实底弹窗 / 拖拽直传 / 文件夹与匹配上传 / 秒传分页） · 登录设备智能去重折叠与弹簧动效

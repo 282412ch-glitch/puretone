@@ -183,8 +183,8 @@ describe('MELUNE v2.8.3-beta.3 — Flagship Cloud Disk + Android TV 10-Foot Shel
 
     // Verify all sheets/modals/shells wire real Vue GPU Transitions (no broken sheet-fade)
     const loginDevicesSrc = fs.readFileSync(path.join(ROOT, 'src/components/LoginDevicesSheet.vue'), 'utf8');
-    expect(loginDevicesSrc).toContain('<Transition name="lg-modal" appear>');
-    expect(loginDevicesSrc).toContain('lg-sheet-panel');
+    expect(loginDevicesSrc).toContain('<Transition name="dev-sheet-modal" appear>');
+    expect(loginDevicesSrc).toContain('dev-sheet-panel');
     expect(loginDevicesSrc).not.toContain('sheet-fade');
     expect(tvShellSrc).toContain('<Transition name="tv-page-swap"');
     expect(tvShellSrc).toContain('<Transition name="tv-modal-pop"');
@@ -199,12 +199,12 @@ describe('MELUNE v2.8.3-beta.3 — Flagship Cloud Disk + Android TV 10-Foot Shel
     const gradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8');
     const cargo = fs.readFileSync(path.join(ROOT, 'src-tauri/Cargo.toml'), 'utf8');
 
-    expect(pkg.version).toBe('2.8.3-beta.3');
-    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.3');
-    expect(gradle).toContain('versionCode 74');
-    expect(gradle).toContain('versionName "2.8.3-beta.3"');
-    expect(tauri.version).toBe('2.8.3-beta.3');
-    expect(cargo).toContain('version = "2.8.3-beta.3"');
+    expect(pkg.version).toBe('2.8.3-beta.4');
+    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.4');
+    expect(gradle).toContain('versionCode 75');
+    expect(gradle).toContain('versionName "2.8.3-beta.4"');
+    expect(tauri.version).toBe('2.8.3-beta.4');
+    expect(cargo).toContain('version = "2.8.3-beta.4"');
     expect(compareSemver('2.8.3-beta.3', '2.8.3-beta.2')).toBeGreaterThan(0);
     expect(compareSemver('2.8.3-beta.3', '2.8.2')).toBeGreaterThan(0);
   });

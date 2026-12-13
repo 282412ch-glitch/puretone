@@ -58,6 +58,9 @@ export function classifyAudioSourceBucket(sourceTag?: string, isUnblocked?: bool
   if (tag === '试听片段' || /试听/i.test(tag)) return 'trial';
   if (tag === '音乐云盘') return 'cloud';
   if (/本地缓存|本地音频|本地无损|本地音乐|PC 无损 NAS|PC NAS/i.test(tag)) return 'local';
+  if (/网易云|netease|ncm/i.test(tag)) return 'netease';
+  if (/qq\s*音乐|qqmusic|qqm/i.test(tag)) return 'qqmusic';
+  if (/汽水|qishui|soda/i.test(tag)) return 'qishui';
   if (/酷狗异版|kugou-alt/i.test(tag)) return 'kugou-alt';
   if (/酷我|kuwo/i.test(tag)) return 'kuwo';
   if (/joox/i.test(tag)) return 'joox';
@@ -499,7 +502,12 @@ async function tryResolveLocalCachedStream(
 export async function resolvePlayableStream(
   song: Song,
   preferredQuality: AudioQuality = '320',
-  options: { enableUnblock?: boolean; bypassCache?: boolean; forceUnblock?: boolean } = {},
+  options: {
+    enableUnblock?: boolean;
+    bypassCache?: boolean;
+    forceUnblock?: boolean;
+    sourcePriority?: string[];
+  } = {},
 ): Promise<ResolvedStream> {
   // 0. Local device audio or PC LAN Lossless NAS stream fast-path (0ms direct stream, zero disk duplication!)
   if (isLocalAudioUri(song.resolvedUrl) || isLanNasAudioUri(song.resolvedUrl)) {
@@ -573,6 +581,53 @@ export async function resolvePlayableStream(
           ...resolvedExt,
           isUnblocked: true,
           cacheKey: buildAudioCacheKey(song, resolvedExt.quality, resolvedExt.sourceTag, true),
+        };
+        setCachedResolvedStream(song, preferredQuality, res);
+        return res;
+      }
+    }
+  }
+
+  // Parse user-configured global source priority (`['kugou', ...plugins]` by default)
+  const rawPriority = Array.isArray(options.sourcePriority) ? options.sourcePriority : ['kugou'];
+  const kugouPriorityIdx = rawPriority.indexOf('kugou');
+  const preKugouPlugins =
+    kugouPriorityIdx > 0
+      ? rawPriority.slice(0, kugouPriorityIdx).filter((pid) => pid && pid !== 'kugou')
+      : [];
+  const postKugouPlugins = rawPriority.filter((pid) => pid && pid !== 'kugou');
+
+  // 0c. Origin-First: tracks played directly from a music-source search tab or plugin page
+  // try their originating plugin's direct stream resolver FIRST before falling back globally.
+  const originPluginId = String(song.sourcePluginId || '').trim();
+  if (!forcePluginFallback && originPluginId && pluginRuntime.hasAudioResolver(originPluginId)) {
+    const originResolved = await pluginRuntime.resolveFallbackAudio(song, preferredQuality, {
+      onlyPluginId: originPluginId,
+    });
+    if (originResolved) {
+      const res: ResolvedStream = {
+        ...originResolved,
+        isUnblocked: true,
+        cacheKey: buildAudioCacheKey(song, originResolved.quality, originResolved.sourceTag, true),
+      };
+      setCachedResolvedStream(song, preferredQuality, res);
+      return res;
+    }
+  }
+
+  // 0d. Free-Order Priority: if user explicitly moved external music source(s) ABOVE KuGou,
+  // try those promoted source plugins in exact user order BEFORE KuGou catalog.
+  if (!forcePluginFallback && enablePluginFallback && preKugouPlugins.length > 0) {
+    for (const pid of preKugouPlugins) {
+      if (pid === originPluginId || !pluginRuntime.hasAudioResolver(pid)) continue;
+      const preResolved = await pluginRuntime.resolveFallbackAudio(song, preferredQuality, {
+        onlyPluginId: pid,
+      });
+      if (preResolved) {
+        const res: ResolvedStream = {
+          ...preResolved,
+          isUnblocked: true,
+          cacheKey: buildAudioCacheKey(song, preResolved.quality, preResolved.sourceTag, true),
         };
         setCachedResolvedStream(song, preferredQuality, res);
         return res;
@@ -778,10 +833,13 @@ export async function resolvePlayableStream(
     }
   }
 
-  // 2. Pluggable external audio.resolver extension hook (strictly inactive unless user installed a plugin)
-  const isExternalPluginTrack = !song.hash && /^ncm_\d+$/i.test(String(song.id || ''));
+  // 2. Pluggable external audio.resolver extension hook (follows user's priority order!)
+  const isExternalPluginTrack =
+    !song.hash && (Boolean(originPluginId) || /^(?:ncm|qqm|qishui)_/i.test(String(song.id || '')));
   if (enablePluginFallback || forcePluginFallback || (isExternalPluginTrack && hasPluginResolver)) {
-    const resolvedExt = await pluginRuntime.resolveFallbackAudio(song, preferredQuality);
+    const resolvedExt = await pluginRuntime.resolveFallbackAudio(song, preferredQuality, {
+      priorityOrder: postKugouPlugins.length ? postKugouPlugins : undefined,
+    });
     if (resolvedExt) {
       const res: ResolvedStream = {
         ...resolvedExt,

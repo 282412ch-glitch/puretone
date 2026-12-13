@@ -9,15 +9,23 @@ import iconSparkles from '@iconify/icons-tabler/sparkles';
 import iconRadio from '@iconify/icons-tabler/radio';
 import iconTrophy from '@iconify/icons-tabler/trophy';
 import iconClock from '@iconify/icons-tabler/clock';
+import iconCloud from '@iconify/icons-tabler/cloud';
+import iconFolder from '@iconify/icons-tabler/folder';
 import iconPuzzle from '@iconify/icons-tabler/puzzle';
 import iconSettings from '@iconify/icons-tabler/settings';
 import { useUiStore } from '@/stores/ui';
 import { useSettingsStore } from '@/stores/settings';
+import { useAccountsStore } from '@/stores/accounts';
+import { usePlaylistsStore } from '@/stores/playlists';
+import { usePluginsStore } from '@/stores/plugins';
+import { getPlaylistCacheKey } from '@/services/playback/playlistCoverResolver';
+import type { PlaylistSummary } from '@/types/music';
 import { useI18n } from '@/i18n';
 import { echoSystem } from '@/native/echoSystem';
 import MiniPlayerPill from '@/components/MiniPlayerPill.vue';
 import AvatarButton from '@/components/AvatarButton.vue';
 import PureToneMark from '@/components/PureToneMark.vue';
+import PlaylistCover from '@/components/PlaylistCover.vue';
 import { useEdgeSwipeBack } from '@/composables/useEdgeSwipeBack';
 import { useOpticalGlassLens } from '@/composables/useOpticalGlassLens';
 
@@ -25,6 +33,9 @@ const route = useRoute();
 const router = useRouter();
 const ui = useUiStore();
 const settings = useSettingsStore();
+const accounts = useAccountsStore();
+const playlistsStore = usePlaylistsStore();
+const pluginsStore = usePluginsStore();
 const { t } = useI18n();
 
 const mainViewportRef = ref<HTMLElement | null>(null);
@@ -80,7 +91,37 @@ const tabletShortcuts = computed(() => [
   { id: 'fm', path: '/fm', label: t('home.fmTitle'), icon: iconRadio },
   { id: 'rankings', path: '/rankings', label: t('home.rankingsTitle'), icon: iconTrophy },
   { id: 'recent', path: '/recent', label: t('recent.title'), icon: iconClock },
+  { id: 'cloud', path: '/cloud', label: '音乐云盘', icon: iconCloud },
 ]);
+
+const tabletSidebarPlaylists = computed(() => playlistsStore.playlists.slice(0, 8));
+
+function openTabletLocalMusic() {
+  echoSystem.haptic('selection');
+  if (pluginsStore.isPluginActive('melune-local-music')) {
+    pluginsStore.openPlugin('melune-local-music');
+    return;
+  }
+  ui.openAccountSheet('plugins');
+}
+
+function openTabletPlaylist(pl: PlaylistSummary) {
+  echoSystem.haptic('selection');
+  void router.push({
+    path: `/playlist/${encodeURIComponent(pl.globalCollectionId || pl.id)}`,
+    query: {
+      name: pl.name,
+      cover: pl.coverUrl,
+      count: String(pl.trackCount),
+      listId: pl.listId || '',
+      favorite: pl.isFavorite ? '1' : '0',
+      owner: pl.isOwner === false ? '0' : '1',
+      intro: pl.description || '',
+      createUserId: pl.createUserId || '',
+      createListId: pl.createListId || '',
+    },
+  });
+}
 
 const activeTabIndex = computed(() => {
   const idx = tabs.value.findIndex((tItem) => tItem.id === activeTab.value);
@@ -142,11 +183,56 @@ function openAccountSection(section: 'plugins' | 'settings') {
                 ? 'bg-[var(--bg-subtle)] am-accent-text font-semibold'
                 : 'bg-transparent text-[var(--text-secondary)]'
             "
+            :data-tablet-nav="item.id"
             @click="goTab(item.path)"
           >
             <Icon :icon="item.icon" class="w-4.5 h-4.5 shrink-0" />
             <span class="truncate">{{ item.label }}</span>
           </button>
+
+          <button
+            type="button"
+            class="w-full h-10 px-3 rounded-2xl flex items-center gap-3 border-0 text-[14px] font-medium transition-all am-tap"
+            :class="
+              route.path === '/plugin/melune-local-music'
+                ? 'bg-[var(--bg-subtle)] am-accent-text font-semibold'
+                : 'bg-transparent text-[var(--text-secondary)]'
+            "
+            data-tablet-nav="local"
+            @click="openTabletLocalMusic"
+          >
+            <Icon :icon="iconFolder" class="w-4.5 h-4.5 shrink-0" />
+            <span class="truncate">本地音乐</span>
+          </button>
+
+          <!-- Tablet iPadOS Direct Playlists Rail -->
+          <template v-if="accounts.isLoggedIn && tabletSidebarPlaylists.length">
+            <div class="pt-4 pb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
+              我的歌单
+            </div>
+            <button
+              v-for="pl in tabletSidebarPlaylists"
+              :key="pl.id"
+              type="button"
+              class="w-full h-9.5 px-2.5 rounded-xl flex items-center gap-2.5 border-0 text-[13.5px] font-medium transition-all am-tap text-left"
+              :class="
+                route.path.includes(encodeURIComponent(pl.globalCollectionId || pl.id))
+                  ? 'bg-[var(--bg-subtle)] am-accent-text font-semibold'
+                  : 'bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              "
+              data-tablet-sidebar-playlist
+              @click="openTabletPlaylist(pl)"
+            >
+              <span class="w-6.5 h-6.5 rounded-md overflow-hidden bg-[var(--bg-subtle)] shrink-0">
+                <PlaylistCover
+                  :playlist-key="getPlaylistCacheKey(pl)"
+                  :cover-url="pl.coverUrl"
+                  :alt="pl.name"
+                />
+              </span>
+              <span class="truncate flex-1">{{ pl.name }}</span>
+            </button>
+          </template>
         </nav>
 
         <div class="px-3 pt-2 pb-[calc(var(--safe-bottom)+14px)] am-hairline-t space-y-1">
@@ -310,10 +396,10 @@ function openAccountSection(section: 'plugins' | 'settings') {
 
 @media (min-width: 768px) {
   .mini-holder {
-    left: 20px;
-    right: 20px;
+    left: 24px;
+    right: 24px;
     bottom: calc(var(--safe-bottom) + 16px);
-    max-width: 680px;
+    max-width: 780px;
     margin: 0 auto;
   }
 

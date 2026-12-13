@@ -57,7 +57,7 @@ function syncBlocksState(blocks: MelunePanelBlock[]) {
         lastServerInputValues[blk.id] = incoming;
       }
     } else if (blk.type === 'qr-card') {
-      ensureQrRendered(blk.value);
+      if (!blk.imageUrl && blk.value) ensureQrRendered(blk.value);
     } else if (blk.type === 'collapsible') {
       if (!(blk.id in collapsibleOpen)) {
         collapsibleOpen[blk.id] = Boolean(blk.defaultOpen);
@@ -999,9 +999,10 @@ onUnmounted(() => {
               </div>
               <div class="w-[176px] h-[176px] rounded-2xl bg-white p-2.5 shadow-sm flex items-center justify-center overflow-hidden">
                 <img
-                  v-if="qrDataUrls[blk.value]"
-                  :src="qrDataUrls[blk.value]"
+                  v-if="blk.imageUrl || qrDataUrls[blk.value]"
+                  :src="blk.imageUrl || qrDataUrls[blk.value]"
                   alt="QR Code"
+                  referrerpolicy="no-referrer"
                   class="w-full h-full object-contain"
                 />
                 <span v-else class="text-[11px] text-[#666]">生成二维码中…</span>

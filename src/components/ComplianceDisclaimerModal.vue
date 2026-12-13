@@ -57,15 +57,35 @@ import { echoSystem } from '@/native/echoSystem';
 import { APP_REPO_URL, FALLBACK_APP_VERSION, getCurrentAppVersion } from '@/services/update/updateService';
 import PureToneMark from './PureToneMark.vue';
 
+const props = withDefaults(
+  defineProps<{
+    isTvMode?: boolean;
+  }>(),
+  {
+    isTvMode: false,
+  },
+);
+
 const ui = useUiStore();
 const { t } = useI18n();
 const currentVersion = ref(FALLBACK_APP_VERSION);
 const acceptBtnRef = ref<HTMLButtonElement | null>(null);
 
+function isTvFocusMode(): boolean {
+  if (props.isTvMode) return true;
+  if (typeof document !== 'undefined' && document.documentElement.classList.contains('is-tv-mode')) {
+    return true;
+  }
+  return false;
+}
+
 function focusPrimaryAccept() {
+  if (!isTvFocusMode()) return;
   void nextTick(() => {
     setTimeout(() => {
-      acceptBtnRef.value?.focus();
+      if (isTvFocusMode()) {
+        acceptBtnRef.value?.focus();
+      }
     }, 60);
   });
 }
@@ -200,7 +220,6 @@ async function openRepo() {
           <button
             ref="acceptBtnRef"
             type="button"
-            autofocus
             class="compliance-focus-btn w-full h-11 rounded-[14px] am-accent-bg text-[var(--accent-fg)] text-[14.5px] font-semibold border-0 am-tap shadow-sm"
             data-compliance-accept
             @click="acceptAndClose"
@@ -230,9 +249,17 @@ async function openRepo() {
 </template>
 
 <style scoped>
-.compliance-focus-btn:focus,
+.compliance-focus-btn:focus {
+  outline: none;
+}
+
 .compliance-focus-btn:focus-visible {
-  outline: 3px solid rgba(255, 255, 255, 0.92);
+  outline: 2.5px solid rgba(255, 255, 255, 0.9);
   outline-offset: 2px;
+}
+
+:global(html.is-tv-mode) .compliance-focus-btn:focus {
+  outline: 3px solid rgba(255, 255, 255, 0.94);
+  outline-offset: 3px;
 }
 </style>

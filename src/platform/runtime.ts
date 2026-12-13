@@ -45,6 +45,31 @@ export function resolveActiveShellMode(options: {
   return 'mobile';
 }
 
+/**
+ * Returns true when switching to a large-screen shell (car / tv) on hardware that is NOT natively that form factor
+ * (e.g., switching to Car or TV on a portrait phone), requiring explicit confirmation + 12s auto-revert guard.
+ */
+export function needsFormFactorSwitchConfirmation(
+  targetMode: UiFormFactorOverride,
+  detected: DeviceFormFactor,
+): boolean {
+  if (targetMode !== 'car' && targetMode !== 'tv') return false;
+  return detected !== targetMode;
+}
+
+/**
+ * Returns true when the user is manually previewing Car or TV on non-matching hardware so an always-visible
+ * un-clippable escape control must remain accessible inside the safe area.
+ */
+export function isManualFormFactorPreview(options: {
+  override: UiFormFactorOverride;
+  detected: DeviceFormFactor;
+  activeShell: ActiveShellMode;
+}): boolean {
+  if (options.activeShell !== 'car' && options.activeShell !== 'tv') return false;
+  return options.override === options.activeShell && options.detected !== options.activeShell;
+}
+
 export interface TauriRuntimeHooks {
   invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
   listen: <T>(event: string, handler: (payload: T) => void) => Promise<() => void>;

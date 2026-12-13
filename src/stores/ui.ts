@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import type { SafeAreaInsets } from '@/native/echoSystem';
 import type { PlaylistActionContext, Song, SongArtistRef } from '@/types/music';
 import type { ReleaseUpdateInfo } from '@/services/update/updateService';
+import type { DeviceFormFactor, UiFormFactorOverride } from '@/platform/runtime';
 import { echoSystem } from '@/native/echoSystem';
 
 export const useUiStore = defineStore('ui', () => {
@@ -32,6 +33,15 @@ export const useUiStore = defineStore('ui', () => {
   const availableUpdateVersion = ref('');
   const complianceModalOpen = ref(false);
   const complianceAccepted = ref(false);
+  /** Detected native device form factor reported by Android LaunchFlags (defaults to 'phone'). */
+  const detectedFormFactor = ref<DeviceFormFactor>('phone');
+  /** Pending confirmation target when switching to Car / TV on non-matching hardware (prevents phone lockout). */
+  const pendingFormFactorConfirm = ref<'car' | 'tv' | null>(null);
+  /** Active 12-second auto-revert countdown after confirming a manual Car / TV switch on phone/tablet. */
+  const formFactorRevertSeconds = ref(0);
+  const formFactorRevertFrom = ref<UiFormFactorOverride>('auto');
+  let formFactorRevertTimer: ReturnType<typeof setInterval> | null = null;
+  let formFactorRevertCallback: ((restoreMode: UiFormFactorOverride) => void) | null = null;
   /** When true (e.g. playlist batch selection), AppShell smoothly hides MiniPlayer & TabBar for a bottom takeover dock. */
   const batchDockActive = ref(false);
   let batchExitHandler: (() => void) | null = null;
@@ -58,7 +68,8 @@ export const useUiStore = defineStore('ui', () => {
         artistPickerCandidates.value ||
         updateReleaseInfo.value ||
         portraitCoverWallOpen.value ||
-        complianceModalOpen.value,
+        complianceModalOpen.value ||
+        Boolean(pendingFormFactorConfirm.value),
     ),
   );
 
@@ -185,7 +196,54 @@ export const useUiStore = defineStore('ui', () => {
     splashReplaySeq.value += 1;
   }
 
+  function clearFormFactorRevertTimer() {
+    if (formFactorRevertTimer) {
+      clearInterval(formFactorRevertTimer);
+      formFactorRevertTimer = null;
+    }
+    formFactorRevertSeconds.value = 0;
+    formFactorRevertCallback = null;
+  }
+
+  function startFormFactorRevertCountdown(
+    previousMode: UiFormFactorOverride,
+    onRevert: (restoreMode: UiFormFactorOverride) => void,
+    seconds = 12,
+  ) {
+    clearFormFactorRevertTimer();
+    formFactorRevertFrom.value = previousMode === 'car' || previousMode === 'tv' ? 'auto' : previousMode;
+    formFactorRevertSeconds.value = Math.max(3, Math.round(seconds));
+    formFactorRevertCallback = onRevert;
+    formFactorRevertTimer = setInterval(() => {
+      if (formFactorRevertSeconds.value <= 1) {
+        const cb = formFactorRevertCallback;
+        const restore = formFactorRevertFrom.value;
+        clearFormFactorRevertTimer();
+        cb?.(restore);
+      } else {
+        formFactorRevertSeconds.value -= 1;
+      }
+    }, 1000);
+  }
+
+  function confirmKeepFormFactor() {
+    echoSystem.haptic('success');
+    clearFormFactorRevertTimer();
+  }
+
+  function revertFormFactorNow() {
+    echoSystem.haptic('selection');
+    const cb = formFactorRevertCallback;
+    const restore = formFactorRevertFrom.value;
+    clearFormFactorRevertTimer();
+    cb?.(restore);
+  }
+
   function closeTopOverlay(): boolean {
+    if (pendingFormFactorConfirm.value) {
+      pendingFormFactorConfirm.value = null;
+      return true;
+    }
     if (complianceModalOpen.value) {
       return true;
     }
@@ -278,6 +336,14 @@ export const useUiStore = defineStore('ui', () => {
     availableUpdateVersion,
     complianceModalOpen,
     complianceAccepted,
+    detectedFormFactor,
+    pendingFormFactorConfirm,
+    formFactorRevertSeconds,
+    formFactorRevertFrom,
+    clearFormFactorRevertTimer,
+    startFormFactorRevertCountdown,
+    confirmKeepFormFactor,
+    revertFormFactorNow,
     batchDockActive,
     splashReplaySeq,
     hasModalOverlay,

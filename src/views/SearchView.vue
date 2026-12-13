@@ -40,6 +40,14 @@ function openAudioMatchPlugin() {
 }
 const query = ref('');
 const submittedQuery = ref('');
+const selectedSource = ref<string>('kugou');
+const searchSourceOptions = computed(() => {
+  if (!plugins.searchProviders.length) return [];
+  return [
+    { id: 'kugou', label: '酷狗' },
+    ...plugins.searchProviders.map((p) => ({ id: p.id, label: p.label })),
+  ];
+});
 const activeTab = ref<SearchTab>('song');
 const searchTabDir = ref<'am-slide-left' | 'am-slide-right'>('am-slide-left');
 const searchTabOrder: SearchTab[] = ['song', 'artist', 'album', 'playlist'];
@@ -100,6 +108,22 @@ watch(query, (val) => {
   }, 280);
 });
 
+watch(searchSourceOptions, (opts) => {
+  if (!opts.length || !opts.some((o) => o.id === selectedSource.value)) {
+    selectedSource.value = 'kugou';
+  }
+});
+
+function selectSearchSource(sourceId: string) {
+  if (selectedSource.value === sourceId) return;
+  echoSystem.haptic('selection');
+  selectedSource.value = sourceId;
+  activeTab.value = 'song';
+  if (submittedQuery.value) {
+    void runSearch(submittedQuery.value);
+  }
+}
+
 async function runSearch(keyword?: string) {
   const kw = (keyword ?? query.value).trim();
   if (!kw) return;
@@ -114,6 +138,14 @@ async function runSearch(keyword?: string) {
   void echoSystem.kvSetJson(HISTORY_KEY, nextHist);
 
   try {
+    if (selectedSource.value !== 'kugou') {
+      const extRes = await plugins.searchViaProvider(selectedSource.value, kw, 1, 35);
+      songs.value = extRes.songs;
+      artists.value = [];
+      albums.value = [];
+      playlists.value = [];
+      return;
+    }
     const [songRes, artistRes, albumRes, plRes] = await Promise.all([
       kugouApi.searchSongs(kw, 1, 35).catch(() => ({ songs: [], total: 0 })),
       kugouApi.searchArtists(kw, 1, 18).catch(() => []),
@@ -217,6 +249,29 @@ function openAlbum(al: AlbumSummary) {
             <Icon :icon="iconWaveSine" class="w-4.5 h-4.5" />
           </button>
         </form>
+
+        <!-- Dynamic Multi-Source Search Switcher (only visible when 1+ music-source plugins are active) -->
+        <div
+          v-if="searchSourceOptions.length > 1"
+          class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-2.5"
+          data-search-source-pills
+        >
+          <button
+            v-for="src in searchSourceOptions"
+            :key="src.id"
+            type="button"
+            class="h-7.5 px-3 rounded-full text-[12.5px] font-semibold border transition-colors shrink-0 am-tap"
+            :class="
+              selectedSource === src.id
+                ? 'am-accent-bg text-[var(--accent-fg)] border-transparent shadow-xs'
+                : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] border-[var(--hairline)]'
+            "
+            :data-search-source-pill="src.id"
+            @click="selectSearchSource(src.id)"
+          >
+            {{ src.label }}
+          </button>
+        </div>
       </div>
 
       <!-- Live Suggestions -->
@@ -235,7 +290,7 @@ function openAlbum(al: AlbumSummary) {
 
       <!-- ==================== SEARCH RESULTS (4-TAB: SONGS / ARTISTS / ALBUMS / PLAYLISTS) ==================== -->
       <div v-else-if="submittedQuery" class="overflow-x-hidden">
-        <div class="px-5 mb-3 am-hairline-b">
+        <div v-if="selectedSource === 'kugou'" class="px-5 mb-3 am-hairline-b">
           <div class="srch-tab-bar" role="tablist" data-search-result-tabs>
             <div
               class="srch-tab-indicator"

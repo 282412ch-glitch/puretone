@@ -689,9 +689,12 @@ onUnmounted(() => {
     </header>
 
     <div ref="scrollContainerRef" class="flex-1 am-scroll pb-52" @scroll.passive="onScroll">
-      <!-- Apple Music Centered Album/Playlist Hero -->
-      <div class="px-6 pt-[calc(var(--safe-top)+56px)] pb-5 text-center">
-        <div class="w-[212px] h-[212px] mx-auto rounded-[18px] overflow-hidden shadow-2xl">
+      <!-- Apple Music Hero: Centered Column on Phone, Horizontal iPadOS Split on Tablet (>= 768px) -->
+      <div
+        class="px-6 md:px-7 pt-[calc(var(--safe-top)+56px)] pb-5 text-center md:text-left md:flex md:items-end md:gap-7 max-w-[1380px] mx-auto w-full"
+        data-playlist-hero
+      >
+        <div class="w-[212px] h-[212px] md:w-[196px] md:h-[196px] mx-auto md:mx-0 rounded-[18px] overflow-hidden shadow-2xl shrink-0">
           <PlaylistCover
             :playlist-key="cacheKey"
             :cover-url="cover"
@@ -700,75 +703,76 @@ onUnmounted(() => {
           />
         </div>
 
-        <div
-          class="mt-4 flex items-center justify-center gap-1.5 px-2"
-          :style="{ opacity: heroTitleOpacity }"
-        >
-          <h1 class="text-[22px] font-bold tracking-tight text-[var(--text-primary)] leading-snug m-0 min-w-0">
-            {{ name }}
-          </h1>
-          <button
-            v-if="isOwner && !isFavorite && listId"
-            type="button"
-            class="pl-inline-edit-btn am-tap shrink-0"
-            data-playlist-edit-btn
-            :aria-label="t('playlist.editTitle')"
-            @click="openEditModal"
+        <div class="min-w-0 flex-1">
+          <div
+            class="mt-4 md:mt-0 flex items-center justify-center md:justify-start gap-1.5 px-2 md:px-0"
+            :style="{ opacity: heroTitleOpacity }"
           >
-            <Icon :icon="iconEdit" class="w-3.5 h-3.5" />
-          </button>
-        </div>
+            <h1 class="text-[22px] md:text-[28px] font-bold tracking-tight text-[var(--text-primary)] leading-snug m-0 min-w-0">
+              {{ name }}
+            </h1>
+            <button
+              v-if="isOwner && !isFavorite && listId"
+              type="button"
+              class="pl-inline-edit-btn am-tap shrink-0"
+              data-playlist-edit-btn
+              :aria-label="t('playlist.editTitle')"
+              @click="openEditModal"
+            >
+              <Icon :icon="iconEdit" class="w-3.5 h-3.5" />
+            </button>
+          </div>
 
-        <p
-          v-if="intro"
-          class="text-[12.5px] text-[var(--text-secondary)] mt-1.5 line-clamp-2 max-w-xs mx-auto leading-relaxed"
-        >
-          {{ intro }}
-        </p>
+          <p
+            v-if="intro"
+            class="text-[12.5px] md:text-[13.5px] text-[var(--text-secondary)] mt-1.5 line-clamp-2 max-w-xs md:max-w-xl mx-auto md:mx-0 leading-relaxed"
+          >
+            {{ intro }}
+          </p>
 
-        <div
-          v-if="!songs.length || isPrivate || syncing"
-          class="flex items-center justify-center flex-wrap gap-2 mt-1.5 text-[13px] text-[var(--text-secondary)]"
-        >
-          <span v-if="!songs.length" class="tabular-nums">{{ t('common.totalSongs', { count: displayTotal }) }}</span>
-          <span
-            v-if="isPrivate"
-            class="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-0.5"
+          <div
+            v-if="!songs.length || isPrivate || syncing"
+            class="flex items-center justify-center md:justify-start flex-wrap gap-2 mt-1.5 text-[13px] text-[var(--text-secondary)]"
           >
-            <Icon :icon="iconLock" class="w-3 h-3" />
-            <span>{{ t('playlist.privateBadge') }}</span>
-          </span>
-          <span
-            v-if="syncing"
-            class="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[11px] font-medium am-accent-text tabular-nums"
-          >
-            {{ syncProgressCount > 0 ? t('playlist.syncing', { done: syncProgressCount, total: displayTotal }) : t('playlist.syncLatest') }}
-          </span>
-        </div>
+            <span v-if="!songs.length" class="tabular-nums">{{ t('common.totalSongs', { count: displayTotal }) }}</span>
+            <span
+              v-if="isPrivate"
+              class="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-0.5"
+            >
+              <Icon :icon="iconLock" class="w-3 h-3" />
+              <span>{{ t('playlist.privateBadge') }}</span>
+            </span>
+            <span
+              v-if="syncing"
+              class="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[11px] font-medium am-accent-text tabular-nums"
+            >
+              {{ syncProgressCount > 0 ? t('playlist.syncing', { done: syncProgressCount, total: displayTotal }) : t('playlist.syncLatest') }}
+            </span>
+          </div>
 
-        <div class="grid grid-cols-2 gap-3 mt-4.5 max-w-sm mx-auto">
-          <button
-            type="button"
-            class="h-11 rounded-[14px] am-accent-bg text-[var(--accent-fg)] text-[15px] font-semibold border-0 flex items-center justify-center gap-1.5 am-tap shadow-sm"
-            :disabled="!filteredSongs.length"
-            @click="player.playQueue(filteredSongs, 0)"
-          >
-            <Icon :icon="iconPlayerPlayFilled" class="w-4 h-4" />
-            <span>{{ t('common.play') }}</span>
-          </button>
-          <button
-            type="button"
-            class="h-11 rounded-[14px] bg-[var(--bg-subtle)] am-accent-text text-[15px] font-semibold border-0 flex items-center justify-center gap-1.5 am-tap"
-            :disabled="!filteredSongs.length"
-            @click="shufflePlay"
-          >
-            <Icon :icon="iconArrowsShuffle" class="w-4 h-4" />
-            <span>{{ t('common.shuffle') }}</span>
-          </button>
-        </div>
+          <div class="grid grid-cols-2 gap-3 mt-4.5 max-w-sm md:max-w-[320px] mx-auto md:mx-0">
+            <button
+              type="button"
+              class="h-11 rounded-[14px] am-accent-bg text-[var(--accent-fg)] text-[15px] font-semibold border-0 flex items-center justify-center gap-1.5 am-tap shadow-sm"
+              :disabled="!filteredSongs.length"
+              @click="player.playQueue(filteredSongs, 0)"
+            >
+              <Icon :icon="iconPlayerPlayFilled" class="w-4 h-4" />
+              <span>{{ t('common.play') }}</span>
+            </button>
+            <button
+              type="button"
+              class="h-11 rounded-[14px] bg-[var(--bg-subtle)] am-accent-text text-[15px] font-semibold border-0 flex items-center justify-center gap-1.5 am-tap"
+              :disabled="!filteredSongs.length"
+              @click="shufflePlay"
+            >
+              <Icon :icon="iconArrowsShuffle" class="w-4 h-4" />
+              <span>{{ t('common.shuffle') }}</span>
+            </button>
+          </div>
 
-        <!-- Collect Action (Only for non-owner playlists; owner playlists stay razor-clean!) -->
-        <div v-if="canCollect" class="flex items-center justify-center mt-3">
+          <!-- Collect Action (Only for non-owner playlists; owner playlists stay razor-clean!) -->
+          <div v-if="canCollect" class="flex items-center justify-center md:justify-start mt-3">
           <button
             type="button"
             class="h-8.5 px-4 rounded-full text-[12.5px] font-semibold border-0 inline-flex items-center gap-1.5 am-tap transition-colors"
@@ -783,6 +787,7 @@ onUnmounted(() => {
             <Icon :icon="collectedEntry ? iconBookmarkFilled : iconBookmark" class="w-4 h-4" />
             <span>{{ collectedEntry ? t('playlist.collectedBtn') : t('playlist.collectBtn') }}</span>
           </button>
+          </div>
         </div>
       </div>
 

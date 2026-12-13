@@ -241,7 +241,7 @@ watch(
 
     <div ref="scrollContainerRef" class="flex-1 am-scroll pb-48 md:pb-24" @scroll.passive="onScroll">
       <!-- iOS Large Title + Time-of-Day Editorial Greeting -->
-      <div class="px-5 pt-[calc(var(--safe-top)+44px)] pb-3" :style="{ opacity: largeTitleOpacity }">
+      <div class="px-5 md:px-7 pt-[calc(var(--safe-top)+44px)] pb-3 max-w-[1380px] mx-auto w-full" :style="{ opacity: largeTitleOpacity }">
         <div class="text-[13px] font-semibold text-[var(--text-secondary)] truncate mb-1" data-home-greeting>
           {{ greetingText }}
         </div>
@@ -251,7 +251,7 @@ watch(
       </div>
 
       <!-- Compact Guest Login Banner (Discovery Rankings & New Songs still load right below!) -->
-      <div v-if="!accounts.isLoggedIn" class="px-5 mt-2 mb-3">
+      <div v-if="!accounts.isLoggedIn" class="px-5 md:px-7 mt-2 mb-3 max-w-[1380px] mx-auto w-full">
         <div class="rounded-[20px] p-4 bg-[var(--bg-grouped)] flex items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
             <PureToneMark :size="36" />
@@ -274,9 +274,9 @@ watch(
         </div>
       </div>
 
-      <!-- 1. Apple Music 2-Column Editorial Poster Duo (Daily Mix + Personal FM with Mode Switcher) -->
-      <section class="px-5 mt-2">
-        <div class="grid grid-cols-2 gap-3.5 max-w-3xl">
+      <!-- 1. Apple Music 2-Column Editorial Poster Duo (Full-Width Tablet Spread) -->
+      <section class="px-5 md:px-7 mt-2 max-w-[1380px] mx-auto w-full">
+        <div class="grid grid-cols-2 gap-3.5 md:gap-5">
           <!-- Poster A: Daily Mix (Single Unified Entry — no redundant expanded list below) -->
           <div
             class="editorial-poster poster-daily am-tap"
@@ -393,8 +393,8 @@ watch(
       </section>
 
       <!-- 2. Official Music Rankings (55 Charts, Available Logged-Out Too!) -->
-      <section v-if="rankCharts.length || loadingDiscovery" class="mt-7" data-home-rankings>
-        <div class="px-5 flex items-center justify-between mb-3">
+      <section v-if="rankCharts.length || loadingDiscovery" class="mt-7 max-w-[1380px] mx-auto w-full" data-home-rankings>
+        <div class="px-5 md:px-7 flex items-center justify-between mb-3">
           <button
             type="button"
             class="flex items-center gap-1 bg-transparent border-0 p-0 text-[21px] font-bold tracking-tight text-[var(--text-primary)] am-tap"
@@ -412,16 +412,16 @@ watch(
           </button>
         </div>
 
-        <div v-if="loadingDiscovery && !rankCharts.length" class="px-5 flex gap-3.5 overflow-hidden">
+        <div v-if="loadingDiscovery && !rankCharts.length" class="px-5 md:px-7 flex gap-3.5 overflow-hidden">
           <div v-for="i in 3" :key="i" class="w-[248px] h-[112px] rounded-[18px] bg-[var(--bg-subtle)] shrink-0 animate-pulse" />
         </div>
 
-        <div v-else class="am-hscroll flex gap-3 px-5 pb-2">
+        <div v-else class="am-hscroll flex md:grid md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-3.5 px-5 md:px-7 pb-2 md:overflow-visible">
           <button
-            v-for="chart in rankCharts.slice(0, 10)"
+            v-for="chart in rankCharts.slice(0, 9)"
             :key="chart.rankId"
             type="button"
-            class="w-[264px] shrink-0 rounded-[18px] bg-[var(--rank-card-bg)] border border-[var(--rank-card-border)] p-3 flex items-center gap-3 text-left am-tap"
+            class="w-[264px] md:w-full shrink-0 rounded-[18px] bg-[var(--rank-card-bg)] border border-[var(--rank-card-border)] p-3 flex items-center gap-3 text-left am-tap"
             style="box-shadow: var(--rank-card-shadow);"
             data-home-rank-card
             @click="openRank(chart)"
@@ -457,8 +457,8 @@ watch(
       </section>
 
       <!-- 3. New Song Express -->
-      <section v-if="newSongs.length || loadingDiscovery" class="mt-7" data-home-new-songs>
-        <div class="px-5 flex items-center justify-between mb-3">
+      <section v-if="newSongs.length || loadingDiscovery" class="mt-7 max-w-[1380px] mx-auto w-full" data-home-new-songs>
+        <div class="px-5 md:px-7 flex items-center justify-between mb-3">
           <button
             type="button"
             class="flex items-center gap-1 bg-transparent border-0 p-0 text-[21px] font-bold tracking-tight text-[var(--text-primary)] am-tap"
@@ -477,21 +477,21 @@ watch(
           </button>
         </div>
 
-        <div v-if="loadingDiscovery && !newSongs.length" class="px-5 flex gap-3.5 overflow-hidden">
+        <div v-if="loadingDiscovery && !newSongs.length" class="px-5 md:px-7 flex gap-3.5 overflow-hidden">
           <div v-for="i in 3" :key="i" class="w-[140px] shrink-0">
             <div class="w-[140px] h-[140px] rounded-[14px] bg-[var(--bg-subtle)] animate-pulse" />
             <div class="h-3.5 w-24 rounded bg-[var(--bg-subtle)] mt-2 animate-pulse" />
           </div>
         </div>
 
-        <div v-else class="am-hscroll flex gap-3.5 px-5">
+        <div v-else class="am-hscroll flex md:grid md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3.5 md:gap-4 px-5 md:px-7 md:overflow-visible">
           <div
-            v-for="(song, idx) in newSongs.slice(0, 14)"
+            v-for="(song, idx) in newSongs.slice(0, 12)"
             :key="song.id"
-            class="w-[140px] shrink-0 cursor-pointer am-tap"
+            class="w-[140px] md:w-full shrink-0 cursor-pointer am-tap min-w-0"
             @click="player.playQueue(newSongs, idx)"
           >
-            <div class="w-[140px] h-[140px] rounded-[14px] overflow-hidden bg-[var(--bg-subtle)] shadow-sm">
+            <div class="w-[140px] h-[140px] md:w-full md:h-auto md:aspect-square rounded-[14px] overflow-hidden bg-[var(--bg-subtle)] shadow-sm">
               <img
                 v-if="song.coverUrl"
                 :src="song.coverUrl"

@@ -361,8 +361,12 @@ async function pickOutputDevice(deviceId: string, name: string) {
 
 function onGlobalClick(e: MouseEvent) {
   const target = e.target as Node | null;
-  if (deviceMenuOpen.value && devicePopoverRef.value && target && !devicePopoverRef.value.contains(target)) {
-    deviceMenuOpen.value = false;
+  if (deviceMenuOpen.value && target) {
+    const insideAnchor = devicePopoverRef.value?.contains(target);
+    const insidePopover = (target as HTMLElement)?.closest?.('[data-desktop-output-popover]');
+    if (!insideAnchor && !insidePopover) {
+      deviceMenuOpen.value = false;
+    }
   }
   if (desktop.activeDockPopover === 'audioFx' && target) {
     const insideAnchor = audioFxAnchorRef.value?.contains(target);
@@ -397,29 +401,83 @@ onUnmounted(() => {
 
 <template>
   <footer class="w-full shrink-0 relative z-30" data-desktop-player-dock>
+    <!-- Floating Dock Popovers MUST live outside .dt-player-dock (.dt-player-dock > * uses position:relative; z-index:1 for optical refraction!) -->
+    <!-- Anchored EchoMusic-style Audio FX & EQ Floating Popover -->
+    <div
+      class="absolute left-1/2 -translate-x-1/2 bottom-[80px] z-[96] pointer-events-auto"
+      data-dock-popover-layer="audioFx"
+    >
+      <DesktopAudioFxPopover
+        :open="desktop.activeDockPopover === 'audioFx'"
+        placement="dock"
+        @close="desktop.closeDockPopover()"
+      />
+    </div>
+
+    <!-- Anchored Quality / Transition / Speed / Sleep Timer Floating Popover -->
+    <div
+      class="absolute left-2 bottom-[80px] z-[96] pointer-events-auto"
+      data-dock-popover-layer="playbackOptions"
+    >
+      <DesktopPlaybackOptionsPopover :open="desktop.activeDockPopover === 'playbackOptions'" />
+    </div>
+
+    <!-- Anchored MELUNE Connect Zero-Friction Device Handoff Popover -->
+    <div
+      class="absolute right-2 bottom-[80px] z-[96] pointer-events-auto"
+      data-dock-popover-layer="connect"
+    >
+      <DesktopConnectPopover :open="desktop.activeDockPopover === 'connect'" />
+    </div>
+
+    <!-- Anchored Audio Output Device Switcher Popover (isolated above optical lens rim!) -->
+    <div
+      class="absolute right-2 bottom-[80px] z-[96] pointer-events-auto"
+      data-dock-popover-layer="outputDevice"
+    >
+      <Transition name="dt-popover">
+        <div
+          v-if="deviceMenuOpen"
+          class="dt-popover dt-popover-origin-br w-[268px] max-h-[calc(100vh-148px)] rounded-[16px] p-2 select-none"
+          data-desktop-output-popover
+          @mousedown.stop
+          @click.stop
+        >
+          <div class="px-2 py-1 text-[11px] font-semibold text-[var(--text-tertiary)]">
+            {{ t('desktop.dock.outputDeviceHeader') }}
+          </div>
+          <div v-if="desktop.loadingDevices" class="px-2 py-3 text-[12px] text-[var(--text-tertiary)] text-center">
+            {{ t('desktop.dock.outputLoading') }}
+          </div>
+          <div v-else-if="desktop.outputDevices.length === 0" class="px-2 py-3 text-[12px] text-[var(--text-tertiary)] text-center">
+            {{ t('desktop.dock.outputDefault') }}
+          </div>
+          <div v-else class="space-y-0.5 max-h-[220px] dt-scroll">
+            <button
+              v-for="dev in desktop.outputDevices"
+              :key="dev.id"
+              type="button"
+              class="w-full px-2.5 py-2 rounded-xl border-0 flex items-center gap-2 text-left text-[12px] cursor-pointer transition-colors"
+              :class="
+                dev.isSelected
+                  ? 'bg-[var(--dt-selected-row)] am-accent-text font-semibold'
+                  : 'bg-transparent text-[var(--text-primary)] hover:bg-[var(--dt-hover-row)]'
+              "
+              @click="pickOutputDevice(dev.id, dev.name)"
+            >
+              <span class="truncate flex-1">{{ dev.name }}</span>
+              <Icon v-if="dev.isSelected" :icon="iconCheck" class="w-4 h-4 shrink-0" />
+            </button>
+          </div>
+        </div>
+      </Transition>
+    </div>
+
     <div
       ref="dockCapsuleRef"
       class="dt-player-dock dt-dock-shell relative w-full h-[70px] rounded-[18px] select-none"
       data-desktop-floating-dock-capsule
     >
-      <!-- Anchored EchoMusic-style Audio FX & EQ Floating Popover (Zero fullscreen dark scrim!) -->
-      <div class="absolute left-1/2 -translate-x-1/2 bottom-[78px] z-[96] pointer-events-auto">
-        <DesktopAudioFxPopover
-          :open="desktop.activeDockPopover === 'audioFx'"
-          placement="dock"
-          @close="desktop.closeDockPopover()"
-        />
-      </div>
-
-      <!-- Anchored Quality / Transition / Speed / Sleep Timer Floating Popover -->
-      <div class="absolute left-2 bottom-[78px] z-[96] pointer-events-auto">
-        <DesktopPlaybackOptionsPopover :open="desktop.activeDockPopover === 'playbackOptions'" />
-      </div>
-
-      <!-- Anchored MELUNE Connect Zero-Friction Device Handoff Popover -->
-      <div class="absolute right-2 bottom-[78px] z-[96] pointer-events-auto">
-        <DesktopConnectPopover :open="desktop.activeDockPopover === 'connect'" />
-      </div>
       <!-- Left: Artwork (click -> Immersive Stage) with Cover Breathing Aura + Track Info + Heart + Honest Quality Badge -->
       <div class="min-w-0 flex items-center gap-3">
         <div class="relative shrink-0">
@@ -755,44 +813,11 @@ onUnmounted(() => {
                 : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--dt-hover-row)] hover:text-[var(--text-primary)]'
             "
             :title="t('desktop.dock.outputDevice')"
-            @click="toggleDeviceMenu"
+            data-dock-output-btn
+            @click.stop="toggleDeviceMenu"
           >
             <Icon :icon="iconHeadphones" class="w-[17px] h-[17px]" />
           </button>
-
-          <Transition name="dt-popover">
-            <div
-              v-if="deviceMenuOpen"
-              class="dt-popover dt-popover-origin-br absolute right-0 bottom-[44px] w-[268px] rounded-[16px] p-2 z-[95]"
-            >
-              <div class="px-2 py-1 text-[11px] font-semibold text-[var(--text-tertiary)]">
-                {{ t('desktop.dock.outputDeviceHeader') }}
-              </div>
-              <div v-if="desktop.loadingDevices" class="px-2 py-3 text-[12px] text-[var(--text-tertiary)] text-center">
-                {{ t('desktop.dock.outputLoading') }}
-              </div>
-              <div v-else-if="desktop.outputDevices.length === 0" class="px-2 py-3 text-[12px] text-[var(--text-tertiary)] text-center">
-                {{ t('desktop.dock.outputDefault') }}
-              </div>
-              <div v-else class="space-y-0.5 max-h-[220px] dt-scroll">
-                <button
-                  v-for="dev in desktop.outputDevices"
-                  :key="dev.id"
-                  type="button"
-                  class="w-full px-2.5 py-2 rounded-xl border-0 flex items-center gap-2 text-left text-[12px] cursor-pointer transition-colors"
-                  :class="
-                    dev.isSelected
-                      ? 'bg-[var(--dt-selected-row)] am-accent-text font-semibold'
-                      : 'bg-transparent text-[var(--text-primary)] hover:bg-[var(--dt-hover-row)]'
-                  "
-                  @click="pickOutputDevice(dev.id, dev.name)"
-                >
-                  <span class="truncate flex-1">{{ dev.name }}</span>
-                  <Icon v-if="dev.isSelected" :icon="iconCheck" class="w-4 h-4 shrink-0" />
-                </button>
-              </div>
-            </div>
-          </Transition>
         </div>
 
         <!-- Custom Liquid Glass Volume Capsule Slider + Mouse Wheel -->

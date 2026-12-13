@@ -158,25 +158,24 @@
   flex-shrink: 0;
 }
 
-.tv-brand-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #ff4b6e 0%, #fa2d48 100%);
-  color: #ffffff;
-  font-weight: 800;
-  font-size: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 6px 18px rgba(250, 45, 72, 0.38);
+.tv-brand-logo {
+  border-radius: 9px;
+  box-shadow: 0 6px 18px rgba(52, 86, 190, 0.42);
 }
 
 .tv-brand-name {
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: #ffffff;
+}
+
+.tv-brand-en {
+  margin-top: 2px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(246, 247, 251, 0.56);
 }
 
 .tv-pill-nav {
@@ -659,47 +658,225 @@
   flex-shrink: 0;
 }
 
-/* Fullscreen 10-Foot KTV Lyrics Stage */
+/* Dual-Pane Apple TV Settings */
+.tv-settings-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.tv-settings-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tv-settings-nav-btn {
+  height: 50px;
+  padding: 0 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(246, 247, 251, 0.78);
+  font-size: 15.5px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tv-settings-nav-btn.is-active {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.tv-settings-nav-btn:focus,
+.tv-settings-nav-btn:focus-visible {
+  background: #ffffff;
+  color: #090a0f;
+}
+
+.tv-settings-content {
+  min-width: 0;
+}
+
+.tv-settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tv-settings-card {
+  padding: 18px 20px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.065);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tv-settings-label {
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+/* Fullscreen 10-Foot Golden-Ratio KTV Lyrics Stage (Guaranteed Zero Overflow at 1080p & 960x540dp!) */
 .tv-ktv-overlay {
   position: fixed;
   inset: 0;
   z-index: 50;
   background: #06070b;
-  padding: 36px 56px;
-  display: grid;
-  grid-template-columns: 38% 62%;
-  gap: 44px;
+  padding: 24px 44px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
   box-sizing: border-box;
   overflow: hidden;
 }
 
-.tv-ktv-left {
+.tv-ktv-topbar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.tv-ktv-body {
   position: relative;
   z-index: 2;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 40%) minmax(0, 60%);
+  gap: 40px;
+  align-items: stretch;
+}
+
+.tv-ktv-left {
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
   text-align: center;
-  gap: 16px;
+  gap: 14px;
+  min-height: 0;
 }
 
 .tv-ktv-cover {
-  width: min(320px, 40vh);
-  height: min(320px, 40vh);
-  border-radius: 24px;
+  width: clamp(148px, 34vh, 300px);
+  height: clamp(148px, 34vh, 300px);
+  border-radius: 22px;
   object-fit: cover;
   box-shadow: 0 28px 68px rgba(0, 0, 0, 0.65);
+  flex-shrink: 0;
+}
+
+.tv-ktv-title {
+  margin: 0;
+  font-size: clamp(20px, 2.8vh, 30px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-ktv-artist {
+  margin: 0;
+  font-size: clamp(14px, 1.9vh, 18px);
+  color: rgba(255, 255, 255, 0.72);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-ktv-scrubber {
+  padding: 6px 4px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.tv-ktv-control-dock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+  flex-shrink: 0;
+}
+
+.tv-ktv-icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.tv-ktv-icon-btn.is-active-emerald {
+  background: rgba(16, 185, 129, 0.72);
+}
+
+.tv-ktv-icon-btn.is-active-soft {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.tv-ktv-icon-btn:focus,
+.tv-ktv-icon-btn:focus-visible {
+  background: #ffffff;
+  color: #090a0f;
+}
+
+.tv-ktv-play-btn {
+  width: 58px;
+  height: 58px;
+  border-radius: 999px;
+  border: 0;
+  background: #ffffff;
+  color: #090a0f;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+}
+
+.tv-ktv-right-shell {
+  position: relative;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 .tv-ktv-lyrics-pane {
   position: relative;
   z-index: 2;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
-  padding: 18vh 16px;
+  padding: 14vh 16px 22vh;
   box-sizing: border-box;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 15%, #000 83%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 15%, #000 83%, transparent 100%);
 }
 
 .tv-ktv-lyrics-pane::-webkit-scrollbar {
@@ -707,19 +884,39 @@
 }
 
 .tv-ktv-line {
-  padding: 14px 0;
-  font-size: 34px;
+  padding: 12px 0;
+  font-size: 32px;
   line-height: 1.35;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.32);
+  color: rgba(255, 255, 255, 0.34);
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), color 0.28s ease;
   transform-origin: left center;
 }
 
+.tv-ktv-lyrics-pane.is-size-standard .tv-ktv-line {
+  font-size: 26px;
+}
+
+.tv-ktv-lyrics-pane.is-size-standard .tv-ktv-line.is-active {
+  font-size: 33px;
+}
+
+.tv-ktv-lyrics-pane.is-size-xlarge .tv-ktv-line {
+  font-size: 38px;
+}
+
+.tv-ktv-lyrics-pane.is-size-xlarge .tv-ktv-line.is-active {
+  font-size: 48px;
+}
+
+.tv-ktv-line.is-past {
+  color: rgba(255, 255, 255, 0.26);
+}
+
 .tv-ktv-line.is-active {
   color: #ffffff;
-  font-size: 42px;
-  transform: scale(1.03);
+  font-size: 41px;
+  transform: scale(1.025);
   text-shadow: 0 4px 28px rgba(255, 255, 255, 0.28);
 }
 
@@ -731,11 +928,36 @@
   -webkit-text-fill-color: transparent;
 }
 
-.tv-ktv-trans {
-  margin-top: 6px;
-  font-size: 21px;
+.tv-ktv-roma {
+  margin-top: 4px;
+  font-size: 16px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.tv-ktv-trans {
+  margin-top: 5px;
+  font-size: 20px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.64);
+}
+
+.tv-ktv-next-pill {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  z-index: 4;
+  max-width: 82%;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(22, 26, 40, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  pointer-events: none;
 }
 
 .tv-ktv-queue-pane {
@@ -786,33 +1008,59 @@
     gap: 12px;
   }
 
-  .tv-brand-mark {
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-    font-size: 13px;
+  .tv-brand-name {
+    font-size: 15.5px;
   }
 
-  .tv-brand-name {
-    font-size: 16px;
+  .tv-brand-en {
+    font-size: 8.5px;
   }
 
   .tv-pill-nav {
     padding: 3px;
     gap: 2px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tv-pill-nav::-webkit-scrollbar {
+    display: none;
   }
 
   .tv-pill-tab {
     height: 32px;
-    padding: 0 14px;
-    font-size: 13px;
+    padding: 0 12px;
+    font-size: 12.5px;
   }
 
   .tv-util-pill {
     height: 32px;
-    padding: 0 11px;
-    font-size: 12px;
+    padding: 0 10px;
+    font-size: 11.5px;
     gap: 5px;
+  }
+
+  .tv-settings-layout {
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .tv-settings-nav-btn {
+    height: 40px;
+    padding: 0 14px;
+    font-size: 13px;
+    border-radius: 11px;
+  }
+
+  .tv-settings-card {
+    padding: 13px 15px;
+    border-radius: 14px;
+    gap: 9px;
+  }
+
+  .tv-settings-label {
+    font-size: 13.5px;
   }
 
   .tv-editorial-hero {
@@ -905,23 +1153,62 @@
   }
 
   .tv-ktv-overlay {
-    padding: 20px 32px;
-    gap: 28px;
+    padding: 14px 24px 16px;
+    gap: 12px;
+  }
+
+  .tv-ktv-body {
+    gap: 22px;
+  }
+
+  .tv-ktv-left {
+    gap: 9px;
   }
 
   .tv-ktv-cover {
-    width: min(200px, 38vh);
-    height: min(200px, 38vh);
-    border-radius: 18px;
+    width: clamp(132px, 32vh, 196px);
+    height: clamp(132px, 32vh, 196px);
+    border-radius: 16px;
+  }
+
+  .tv-ktv-control-dock {
+    padding: 5px 10px;
+    gap: 7px;
+  }
+
+  .tv-ktv-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .tv-ktv-play-btn {
+    width: 44px;
+    height: 44px;
   }
 
   .tv-ktv-line {
-    padding: 8px 0;
-    font-size: 22px;
+    padding: 7px 0;
+    font-size: 20px;
   }
 
   .tv-ktv-line.is-active {
-    font-size: 28px;
+    font-size: 26px;
+  }
+
+  .tv-ktv-lyrics-pane.is-size-standard .tv-ktv-line {
+    font-size: 17px;
+  }
+
+  .tv-ktv-lyrics-pane.is-size-standard .tv-ktv-line.is-active {
+    font-size: 22px;
+  }
+
+  .tv-ktv-lyrics-pane.is-size-xlarge .tv-ktv-line {
+    font-size: 23px;
+  }
+
+  .tv-ktv-lyrics-pane.is-size-xlarge .tv-ktv-line.is-active {
+    font-size: 31px;
   }
 
   .tv-chart-drill-header {
@@ -937,7 +1224,32 @@
     border-radius: 12px;
   }
 
+  .tv-ktv-roma {
+    font-size: 12px;
+  }
+
   .tv-ktv-trans {
-    font-size: 14px;
+    font-size: 13.5px;
+  }
+}
+
+/* Narrow / Portrait Safety Guard (prevents topbar clipping if previewed on narrow screen) */
+@media (max-width: 820px) {
+  .tv-topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .tv-brand-en {
+    display: none;
+  }
+
+  .tv-settings-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .tv-settings-rail {
+    flex-direction: row;
+    overflow-x: auto;
   }
 }

@@ -119,35 +119,41 @@ onMounted(async () => {
         @shuffle-all="shufflePlay"
       />
 
-      <div v-else class="px-5 pt-[calc(var(--safe-top)+56px)] pb-5 text-center">
-        <div class="w-44 h-44 mx-auto rounded-[18px] overflow-hidden bg-[var(--bg-subtle)] shadow-xl flex items-center justify-center">
+      <div
+        v-else
+        class="px-5 md:px-7 pt-[calc(var(--safe-top)+56px)] pb-5 text-center md:text-left md:flex md:items-end md:gap-7 max-w-[1380px] mx-auto w-full"
+        data-rank-hero
+      >
+        <div class="w-44 h-44 md:w-[188px] md:h-[188px] mx-auto md:mx-0 rounded-[18px] overflow-hidden bg-[var(--bg-subtle)] shadow-xl flex items-center justify-center shrink-0">
           <img v-if="rankCover || songs[0]?.coverUrl" :src="rankCover || songs[0]?.coverUrl" :alt="rankName" class="w-full h-full object-cover" />
           <Icon v-else :icon="iconTrophy" class="w-14 h-14 am-accent-text" />
         </div>
-        <h1 class="text-[23px] font-bold tracking-tight mt-4 text-[var(--text-primary)]">{{ rankName }}</h1>
-        <p class="text-[12.5px] text-[var(--text-secondary)] mt-1 px-4 leading-relaxed">
-          {{ [rankFreq, total ? `共 ${total} 首` : ''].filter(Boolean).join(' · ') || rankIntro }}
-        </p>
+        <div class="min-w-0 flex-1">
+          <h1 class="text-[23px] md:text-[28px] font-bold tracking-tight mt-4 md:mt-0 text-[var(--text-primary)]">{{ rankName }}</h1>
+          <p class="text-[12.5px] md:text-[13.5px] text-[var(--text-secondary)] mt-1 px-4 md:px-0 leading-relaxed">
+            {{ [rankFreq, total ? `共 ${total} 首` : ''].filter(Boolean).join(' · ') || rankIntro }}
+          </p>
 
-        <div class="grid grid-cols-2 gap-3 mt-5 max-w-sm mx-auto">
-          <button
-            type="button"
-            class="h-11 rounded-[14px] am-accent-bg text-[var(--accent-fg)] text-[15px] font-semibold border-0 flex items-center justify-center gap-1.5 shadow-xs am-tap"
-            :disabled="!songs.length"
-            @click="player.playQueue(songs, 0)"
-          >
-            <Icon :icon="iconPlayerPlayFilled" class="w-4.5 h-4.5" />
-            <span>{{ t('common.playAll') }}</span>
-          </button>
-          <button
-            type="button"
-            class="h-11 rounded-[14px] bg-[var(--bg-subtle)] text-[var(--text-primary)] text-[15px] font-semibold border-0 flex items-center justify-center gap-1.5 am-tap"
-            :disabled="!songs.length"
-            @click="shufflePlay"
-          >
-            <Icon :icon="iconArrowsShuffle" class="w-4.5 h-4.5 am-accent-text" />
-            <span>{{ t('common.shuffle') }}</span>
-          </button>
+          <div class="grid grid-cols-2 gap-3 mt-5 md:mt-4 max-w-sm md:max-w-[320px] mx-auto md:mx-0">
+            <button
+              type="button"
+              class="h-11 rounded-[14px] am-accent-bg text-[var(--accent-fg)] text-[15px] font-semibold border-0 flex items-center justify-center gap-1.5 shadow-xs am-tap"
+              :disabled="!songs.length"
+              @click="player.playQueue(songs, 0)"
+            >
+              <Icon :icon="iconPlayerPlayFilled" class="w-4.5 h-4.5" />
+              <span>{{ t('common.playAll') }}</span>
+            </button>
+            <button
+              type="button"
+              class="h-11 rounded-[14px] bg-[var(--bg-subtle)] text-[var(--text-primary)] text-[15px] font-semibold border-0 flex items-center justify-center gap-1.5 am-tap"
+              :disabled="!songs.length"
+              @click="shufflePlay"
+            >
+              <Icon :icon="iconArrowsShuffle" class="w-4.5 h-4.5 am-accent-text" />
+              <span>{{ t('common.shuffle') }}</span>
+            </button>
+          </div>
         </div>
       </div>
 

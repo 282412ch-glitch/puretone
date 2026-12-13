@@ -66,6 +66,7 @@ import {
   type ReleaseUpdateInfo,
 } from '@/services/update/updateService';
 import DesktopSegmentedGlider from '../components/DesktopSegmentedGlider.vue';
+import AudioSourcePriorityCard from '@/components/AudioSourcePriorityCard.vue';
 import DesktopAboutBrandCard from '../components/DesktopAboutBrandCard.vue';
 import { getDesktopVisibleInstalledPlugins } from '../desktopPlugins';
 import {
@@ -1267,6 +1268,8 @@ function bandHeightPct(db: number): number {
                     @update:model-value="(val) => (settings.quality = val as AudioQuality)"
                   />
                 </div>
+
+                <AudioSourcePriorityCard variant="desktop" @open-plugins="router.push('/desktop/plugins')" />
 
                 <div class="dt-settings-row">
                   <div>

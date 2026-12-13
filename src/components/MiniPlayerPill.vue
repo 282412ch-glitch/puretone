@@ -3,7 +3,12 @@ import { computed, ref } from 'vue';
 import { Icon } from '@iconify/vue';
 import iconPlayerPlayFilled from '@iconify/icons-tabler/player-play-filled';
 import iconPlayerPauseFilled from '@iconify/icons-tabler/player-pause-filled';
+import iconPlayerTrackPrevFilled from '@iconify/icons-tabler/player-track-prev-filled';
 import iconPlayerTrackNextFilled from '@iconify/icons-tabler/player-track-next-filled';
+import iconHeart from '@iconify/icons-tabler/heart';
+import iconHeartFilled from '@iconify/icons-tabler/heart-filled';
+import iconMessageCircle from '@iconify/icons-tabler/blockquote';
+import iconPlaylist from '@iconify/icons-tabler/playlist';
 import iconMusic from '@iconify/icons-tabler/music';
 import iconRefresh from '@iconify/icons-tabler/refresh';
 import iconDevices from '@iconify/icons-tabler/devices';
@@ -198,7 +203,18 @@ function onTouchCancel() {
       </div>
     </Transition>
 
-    <div class="flex items-center gap-0.5 shrink-0 relative z-[1]" @click.stop>
+    <div class="flex items-center gap-0.5 md:gap-1.5 shrink-0 relative z-[1]" @click.stop>
+      <!-- Tablet-only Favorite toggle -->
+      <button
+        type="button"
+        class="mini-btn mini-btn-tablet-only am-tap"
+        :class="player.isCurrentFavorite ? 'text-[#fa2d48]' : 'text-[var(--text-secondary)]'"
+        aria-label="喜欢"
+        data-mini-tablet-like
+        @click="player.currentSong && player.toggleFavorite(player.currentSong)"
+      >
+        <Icon :icon="player.isCurrentFavorite ? iconHeartFilled : iconHeart" class="w-[19px] h-[19px]" />
+      </button>
       <button
         v-if="plugins.hasDeviceConnectCapability && connect.hasLivePeers"
         type="button"
@@ -209,6 +225,16 @@ function onTouchCancel() {
       >
         <Icon :icon="iconDevices" class="w-[19px] h-[19px] text-[#34c759]" />
         <span class="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-[#34c759]" />
+      </button>
+      <!-- Tablet-only Previous button -->
+      <button
+        type="button"
+        class="mini-btn mini-btn-tablet-only am-tap"
+        aria-label="上一首"
+        data-mini-tablet-prev
+        @click="player.previous()"
+      >
+        <Icon :icon="iconPlayerTrackPrevFilled" class="w-[20px] h-[20px]" />
       </button>
       <button
         type="button"
@@ -238,6 +264,26 @@ function onTouchCancel() {
         @click="player.next()"
       >
         <Icon :icon="iconPlayerTrackNextFilled" class="w-[21px] h-[21px]" />
+      </button>
+      <!-- Tablet-only Lyrics & Queue shortcuts -->
+      <span class="mini-tablet-divider w-[1px] h-4 bg-[var(--hairline)] mx-0.5" aria-hidden="true" />
+      <button
+        type="button"
+        class="mini-btn mini-btn-tablet-only text-[var(--text-secondary)] am-tap"
+        aria-label="歌词"
+        data-mini-tablet-lyrics
+        @click="ui.openNowPlaying('lyrics')"
+      >
+        <Icon :icon="iconMessageCircle" class="w-[19px] h-[19px]" />
+      </button>
+      <button
+        type="button"
+        class="mini-btn mini-btn-tablet-only text-[var(--text-secondary)] am-tap"
+        aria-label="待播队列"
+        data-mini-tablet-queue
+        @click="ui.openNowPlaying('queue')"
+      >
+        <Icon :icon="iconPlaylist" class="w-[19px] h-[19px]" />
       </button>
     </div>
 
@@ -326,6 +372,21 @@ function onTouchCancel() {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.mini-btn-tablet-only,
+.mini-tablet-divider {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .mini-btn-tablet-only {
+    display: inline-flex;
+  }
+
+  .mini-tablet-divider {
+    display: inline-block;
+  }
 }
 
 .mini-progress-rail {

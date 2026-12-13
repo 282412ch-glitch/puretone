@@ -32,6 +32,8 @@ export interface Song {
   privilege?: number;
   /** Runtime tag when resolved via unblock */
   sourceTag?: string;
+  /** Originating music-source plugin ID (enables origin-first direct stream resolution) */
+  sourcePluginId?: string;
   /** Explicit URL override when unblocked */
   resolvedUrl?: string;
   resolvedQuality?: AudioQuality;

@@ -14,6 +14,7 @@ import { getPlaylistCacheKey } from '@/services/playback/playlistCoverResolver';
 import { echoSystem } from '@/native/echoSystem';
 import { useNetworkStore } from '@/stores/network';
 import { usePlayerStore } from '@/stores/player';
+import { usePluginsStore } from '@/stores/plugins';
 import { useI18n } from '@/i18n';
 import { useDesktopStore } from '../desktopState';
 import DesktopSongTable from '../DesktopSongTable.vue';
@@ -31,11 +32,20 @@ const route = useRoute();
 const router = useRouter();
 const network = useNetworkStore();
 const player = usePlayerStore();
+const plugins = usePluginsStore();
 const desktop = useDesktopStore();
 const { t, effectiveLocale } = useI18n();
 
 const scrollRef = ref<HTMLElement | null>(null);
 const submittedQuery = ref('');
+const selectedSource = ref<string>('kugou');
+const searchSourceOptions = computed(() => {
+  if (!plugins.searchProviders.length) return [];
+  return [
+    { id: 'kugou', label: '酷狗' },
+    ...plugins.searchProviders.map((p) => ({ id: p.id, label: p.label })),
+  ];
+});
 const activeTab = ref<SearchTab>('song');
 const hotTabs = ref<HotSearchTab[]>([]);
 const activeHotTabIdx = ref(0);
@@ -59,6 +69,21 @@ async function loadHistory() {
   history.value = await echoSystem.kvGetJson<string[]>(HISTORY_KEY, []);
 }
 
+watch(searchSourceOptions, (opts) => {
+  if (!opts.length || !opts.some((o) => o.id === selectedSource.value)) {
+    selectedSource.value = 'kugou';
+  }
+});
+
+function selectSearchSource(sourceId: string) {
+  if (selectedSource.value === sourceId) return;
+  selectedSource.value = sourceId;
+  activeTab.value = 'song';
+  if (submittedQuery.value) {
+    void runSearch(submittedQuery.value);
+  }
+}
+
 async function runSearch(keyword: string) {
   const kw = keyword.trim();
   if (!kw) {
@@ -80,6 +105,16 @@ async function runSearch(keyword: string) {
   void echoSystem.kvSetJson(HISTORY_KEY, nextHist);
 
   try {
+    if (selectedSource.value !== 'kugou') {
+      const extRes = await plugins.searchViaProvider(selectedSource.value, kw, 1, 40);
+      if (seq !== searchSeq) return;
+      songs.value = extRes.songs;
+      lyricSongs.value = [];
+      artists.value = [];
+      albums.value = [];
+      playlists.value = [];
+      return;
+    }
     const [songRes, lyricRes, artistRes, albumRes, plRes] = await Promise.all([
       kugouApi.searchSongs(kw, 1, 40).catch(() => ({ songs: [], total: 0 })),
       kugouApi.searchByLyrics(kw, 1, 30).catch(() => ({ songs: [], total: 0 })),
@@ -218,8 +253,32 @@ watch(
         </div>
       </header>
 
+      <!-- Dynamic Multi-Source Search Switcher (only visible when 1+ music-source plugins are active) -->
+      <div
+        v-if="searchSourceOptions.length > 1"
+        class="px-7 pt-3.5 pb-1 flex items-center gap-2 flex-wrap dt-stage-pad"
+        data-desktop-search-source-pills
+      >
+        <span class="text-[11.5px] font-semibold text-[var(--text-tertiary)] mr-1">搜索音源</span>
+        <button
+          v-for="src in searchSourceOptions"
+          :key="src.id"
+          type="button"
+          class="h-7.5 px-3.5 rounded-full text-[12px] font-semibold border cursor-pointer transition-colors"
+          :class="
+            selectedSource === src.id
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] border-transparent shadow-xs'
+              : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border-[var(--hairline)]'
+          "
+          :data-desktop-search-source-pill="src.id"
+          @click="selectSearchSource(src.id)"
+        >
+          {{ src.label }}
+        </button>
+      </div>
+
       <!-- Segmented Result Tabs (with Lyrics Search!) -->
-      <div class="px-7 pt-4 pb-3 overflow-x-auto dt-stage-pad">
+      <div v-if="selectedSource === 'kugou'" class="px-7 pt-4 pb-3 overflow-x-auto dt-stage-pad">
         <DesktopSegmentedGlider
           :model-value="activeTab"
           :options="[

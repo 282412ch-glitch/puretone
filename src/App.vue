@@ -8,8 +8,10 @@ import iconPlayerPlayFilled from '@iconify/icons-tabler/player-play-filled';
 import { echoSystem } from '@/native/echoSystem';
 import {
   isDesktopUiMode,
+  isManualFormFactorPreview,
   resolveActiveShellMode,
   type DeviceFormFactor,
+  type UiFormFactorOverride,
 } from '@/platform/runtime';
 import { initKugouEngine } from '@/services/kugou/kugouEngine';
 import { hydratePlaylistCoverCache } from '@/services/playback/playlistCoverResolver';
@@ -81,7 +83,12 @@ const stats = useStatsStore();
 const ui = useUiStore();
 const network = useNetworkStore();
 const connect = useConnectStore();
-const detectedFormFactor = ref<DeviceFormFactor>('phone');
+const detectedFormFactor = computed({
+  get: () => ui.detectedFormFactor,
+  set: (v: DeviceFormFactor) => {
+    ui.detectedFormFactor = v;
+  },
+});
 const activeShellMode = computed(() =>
   resolveActiveShellMode({
     override: settings.uiFormFactorMode,
@@ -91,6 +98,44 @@ const activeShellMode = computed(() =>
 const desktopMode = computed(() => activeShellMode.value === 'desktop');
 const tvMode = computed(() => activeShellMode.value === 'tv');
 const carMode = computed(() => activeShellMode.value === 'car');
+const manualPreviewMode = computed(() =>
+  isManualFormFactorPreview({
+    override: settings.uiFormFactorMode,
+    detected: detectedFormFactor.value,
+    activeShell: activeShellMode.value,
+  }),
+);
+
+watch(
+  activeShellMode,
+  (mode) => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.classList.toggle('is-tv-mode', mode === 'tv');
+    document.documentElement.classList.toggle('is-car-mode', mode === 'car');
+  },
+  { immediate: true },
+);
+
+function confirmPendingFormFactorSwitch() {
+  const target = ui.pendingFormFactorConfirm;
+  if (!target) return;
+  const previousMode: UiFormFactorOverride = settings.uiFormFactorMode;
+  ui.pendingFormFactorConfirm = null;
+  ui.accountSheetOpen = false;
+  echoSystem.haptic('selection');
+  settings.uiFormFactorMode = target;
+  ui.startFormFactorRevertCountdown(previousMode, (restoreMode) => {
+    settings.uiFormFactorMode = restoreMode;
+    ui.showToast('已自动恢复为手机/平板模式', 2800);
+  }, 12);
+}
+
+function exitManualFormFactorPreview() {
+  echoSystem.haptic('selection');
+  ui.clearFormFactorRevertTimer();
+  settings.uiFormFactorMode = 'auto';
+  ui.showToast('已退出预览，恢复手机/平板模式');
+}
 
 // On desktop, redirect legacy mobile account-sheet triggers directly to promoted top-level workbench routes
 watch(
@@ -683,6 +728,7 @@ onUnmounted(() => {
     removeAfterEachHook();
     removeAfterEachHook = null;
   }
+  ui.clearFormFactorRevertTimer();
   network.dispose();
 });
 
@@ -846,8 +892,103 @@ onMounted(async () => {
   <DesktopUpdateModal v-if="mountedOverlays.update && desktopMode" />
   <UpdateModal v-else-if="mountedOverlays.update" />
   <MobileConnectSheet v-if="mountedOverlays.connect && !desktopMode" />
-  <ComplianceDisclaimerModal />
+  <ComplianceDisclaimerModal :is-tv-mode="tvMode" />
   <SplashOverlay :skip-initial="skipInitialSplash" @done="onSplashDone" />
+
+  <!-- Anti-Trap Confirmation Modal when manually switching Phone/Tablet -> Car/TV -->
+  <Transition name="lg-dialog" appear>
+    <div
+      v-if="ui.pendingFormFactorConfirm"
+      class="fixed inset-0 z-[116] flex items-center justify-center p-4"
+      style="background: rgba(0, 0, 0, 0.48);"
+      data-form-factor-confirm-modal
+      @click="ui.pendingFormFactorConfirm = null"
+    >
+      <div
+        class="lg-dialog-card w-full max-w-[340px] rounded-[24px] p-5 space-y-4 border border-[var(--hairline)] shadow-2xl"
+        style="background: var(--lg-sheet-bg);"
+        @click.stop
+      >
+        <div class="space-y-1.5 text-center">
+          <div class="text-[17px] font-bold text-[var(--text-primary)] tracking-tight">
+            切换为{{ ui.pendingFormFactorConfirm === 'car' ? '车机驾驶舱' : 'Android TV 大屏' }}模式？
+          </div>
+          <p class="m-0 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+            当前设备识别为{{ detectedFormFactor === 'tablet' ? '平板' : '手机' }}，大屏布局专用于横向车载/电视屏幕。切入后若
+            <strong class="text-[var(--text-primary)]">12 秒内未点击保留</strong>，将自动恢复手机模式；您也可随时点击右下角悬浮胶囊一键退回。
+          </p>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            class="h-10.5 rounded-[13px] border border-[var(--hairline)] bg-[var(--bg-subtle)] text-[14px] font-semibold text-[var(--text-primary)] am-tap"
+            data-form-factor-confirm-cancel
+            @click="ui.pendingFormFactorConfirm = null"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="h-10.5 rounded-[13px] border-0 am-accent-bg text-[var(--accent-fg)] text-[14px] font-semibold am-tap shadow-sm"
+            data-form-factor-confirm-ok
+            @click="confirmPendingFormFactorSwitch"
+          >
+            切换并预览
+          </button>
+        </div>
+      </div>
+    </div>
+  </Transition>
+
+  <!-- 12-Second Auto-Revert Safety Bar (Un-clippable inside safe area whenever manually previewing Car/TV) -->
+  <Transition name="am-toast">
+    <div
+      v-if="ui.formFactorRevertSeconds > 0 && (carMode || tvMode)"
+      data-form-factor-revert-bar
+      class="fixed left-1/2 -translate-x-1/2 z-[113] w-[min(94vw,430px)] rounded-[18px] px-3.5 py-2.5 border border-white/18 shadow-2xl flex items-center justify-between gap-2.5"
+      style="top: calc(var(--safe-top) + 10px); background: rgba(18, 22, 34, 0.94); color: #ffffff;"
+    >
+      <div class="min-w-0 flex-1">
+        <div class="text-[12.5px] font-bold leading-snug truncate">
+          {{ carMode ? '车机模式预览' : 'TV 大屏模式预览' }} · {{ ui.formFactorRevertSeconds }}s 后自动退回
+        </div>
+        <div class="text-[11px] text-white/70 truncate">
+          若当前屏幕排版不便操作，等待倒计时结束即可自动恢复
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          class="h-8 px-2.5 rounded-full border border-white/22 bg-white/12 text-white text-[11.5px] font-semibold am-tap"
+          data-form-factor-keep-btn
+          @click="ui.confirmKeepFormFactor()"
+        >
+          保留
+        </button>
+        <button
+          type="button"
+          class="h-8 px-3 rounded-full border-0 am-accent-bg text-[var(--accent-fg)] text-[11.5px] font-semibold am-tap"
+          data-form-factor-revert-btn
+          @click="ui.revertFormFactorNow()"
+        >
+          立即返回
+        </button>
+      </div>
+    </div>
+  </Transition>
+
+  <!-- Always-Reachable Safe-Area Escape Pill whenever Phone/Tablet manually stays in Car or TV preview -->
+  <button
+    v-if="manualPreviewMode && ui.formFactorRevertSeconds <= 0 && complianceReady"
+    type="button"
+    data-form-factor-escape-pill
+    class="fixed z-[111] h-9 px-3.5 rounded-full border border-white/22 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 shadow-xl am-tap"
+    style="bottom: calc(var(--safe-bottom) + 14px); right: 12px; background: rgba(18, 22, 34, 0.9);"
+    @click="exitManualFormFactorPreview"
+  >
+    <Icon :icon="iconX" class="w-3.5 h-3.5 shrink-0" />
+    <span>返回手机模式</span>
+  </button>
 
   <!-- Smart Continue-Playing Dynamic-Island Floating Pill (Mobile / Tablet Top Anchor, Swipe-Up to Dismiss) -->
   <Transition name="am-toast">

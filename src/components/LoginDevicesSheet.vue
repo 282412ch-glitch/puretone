@@ -174,15 +174,15 @@ watch(
 
 <template>
   <Teleport to="body">
-    <Transition name="lg-modal" appear>
+    <Transition name="dev-sheet-modal" appear>
       <div
         v-if="open"
-        class="fixed inset-0 z-[130] bg-black/48 flex items-end md:items-center justify-center md:p-4"
+        class="dev-sheet-backdrop fixed inset-0 z-[130] flex items-end md:items-center justify-center md:p-4"
         data-login-devices-sheet
         @click.self="emit('close')"
       >
         <div
-          class="lg-sheet-panel login-devices-panel w-full md:max-w-[476px] max-h-[82vh] rounded-t-[28px] md:rounded-[24px] bg-[var(--lg-sheet-bg)] border border-[var(--hairline)] shadow-2xl flex flex-col overflow-hidden pb-[var(--safe-bottom)] md:pb-0"
+          class="dev-sheet-panel login-devices-panel w-full md:max-w-[476px] min-h-[46vh] max-h-[82vh] rounded-t-[28px] md:rounded-[24px] bg-[var(--lg-sheet-bg)] border border-[var(--hairline)] shadow-2xl flex flex-col overflow-hidden pb-[var(--safe-bottom)] md:pb-0"
           data-login-devices-card
         >
           <!-- Mobile Grabber -->
@@ -236,8 +236,15 @@ watch(
 
           <!-- Body -->
           <div class="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-[var(--bg-grouped)]">
-            <div v-if="loading && !devices.length" class="py-12 text-center text-[13.5px] text-[var(--text-secondary)]">
-              正在查询酷狗在线设备…
+            <div v-if="loading && !devices.length" class="rounded-2xl bg-[var(--bg-card)] border border-[var(--hairline)] divide-y divide-[var(--hairline)] overflow-hidden">
+              <div v-for="i in 3" :key="i" class="px-3.5 py-3 flex items-center gap-3">
+                <span class="w-10 h-10 rounded-xl bg-[var(--bg-subtle)] shrink-0 animate-pulse" />
+                <div class="flex-1 min-w-0 space-y-2">
+                  <div class="h-3.5 w-28 rounded-md bg-[var(--bg-subtle)] animate-pulse" />
+                  <div class="h-2.5 w-44 rounded-md bg-[var(--bg-subtle)] animate-pulse" />
+                </div>
+                <span class="w-14 h-7 rounded-full bg-[var(--bg-subtle)] shrink-0 animate-pulse" />
+              </div>
             </div>
 
             <div
@@ -390,11 +397,60 @@ watch(
 </template>
 
 <style scoped>
-/* Desktop centered modal spring pop override (Mobile inherits bottom spring slide from .lg-modal) */
+.dev-sheet-backdrop {
+  background: rgba(0, 0, 0, 0.46);
+  will-change: opacity;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.dev-sheet-panel {
+  transform: translate3d(0, 0, 0);
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.dev-sheet-modal-enter-active {
+  transition: opacity 280ms ease;
+}
+
+.dev-sheet-modal-leave-active {
+  transition: opacity 220ms ease;
+}
+
+.dev-sheet-modal-enter-from,
+.dev-sheet-modal-leave-to {
+  opacity: 0;
+}
+
+.dev-sheet-modal-enter-active .dev-sheet-panel {
+  transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.dev-sheet-modal-leave-active .dev-sheet-panel {
+  transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.dev-sheet-modal-enter-from .dev-sheet-panel,
+.dev-sheet-modal-leave-to .dev-sheet-panel {
+  transform: translate3d(0, 100%, 0);
+}
+
+/* Desktop centered modal spring pop override */
 @media (min-width: 768px) {
-  .lg-modal-enter-from > .login-devices-panel,
-  .lg-modal-leave-to > .login-devices-panel {
-    transform: translate3d(0, 12px, 0) scale(0.96);
+  .dev-sheet-modal-enter-active .dev-sheet-panel {
+    transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+  }
+
+  .dev-sheet-modal-leave-active .dev-sheet-panel {
+    transition: transform 190ms ease, opacity 170ms ease;
+  }
+
+  .dev-sheet-modal-enter-from .dev-sheet-panel,
+  .dev-sheet-modal-leave-to .dev-sheet-panel {
+    transform: translate3d(0, 14px, 0) scale(0.95);
+    opacity: 0;
   }
 }
 

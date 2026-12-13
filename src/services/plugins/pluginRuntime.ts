@@ -37,6 +37,7 @@ import type {
   MelunePlayerFooterIcon,
   MelunePluginContext,
   MelunePluginDefinition,
+  MeluneSearchProvider,
   MeluneVocalRemovalConfig,
   PluginAccountSummary,
   PluginLogEntry,
@@ -235,6 +236,7 @@ interface LoadedPluginEntry {
   installed: InstalledMelunePlugin;
   definition: MelunePluginDefinition;
   audioResolvers: MeluneAudioResolverProvider[];
+  searchProviders: MeluneSearchProvider[];
   lyricFilters: MeluneLyricFilter[];
   landscapeStages: MeluneLandscapeStagePreset[];
   lyricStyles: MeluneLyricStylePreset[];
@@ -386,6 +388,7 @@ class MelunePluginRuntime {
       installed,
       definition: { setup: () => {} },
       audioResolvers: [],
+      searchProviders: [],
       lyricFilters: [],
       landscapeStages: [],
       lyricStyles: [],
@@ -758,7 +761,10 @@ class MelunePluginRuntime {
           if (!Array.isArray(tracks) || !tracks.length) return;
           if (this.host.playTracks) {
             const safeIdx = Math.max(0, Math.min(tracks.length - 1, Math.floor(startIndex) || 0));
-            await this.host.playTracks(tracks, safeIdx);
+            const tagged = entry.audioResolvers.length > 0
+              ? tracks.map((t) => (t && !t.sourcePluginId ? { ...t, sourcePluginId: id } : t))
+              : tracks;
+            await this.host.playTracks(tagged, safeIdx);
           }
         },
         favoriteTrack: async (song: Song) => {
@@ -945,6 +951,13 @@ class MelunePluginRuntime {
         this.assertPermission(id, granted, 'audio.resolver');
         entry.audioResolvers.push(provider);
       },
+      registerSearchProvider: (provider: MeluneSearchProvider) => {
+        this.assertPermission(id, granted, 'audio.resolver');
+        if (provider && typeof provider.search === 'function' && String(provider.label || '').trim()) {
+          entry.searchProviders.push(provider);
+          this.emitStatusChange();
+        }
+      },
       registerAudioEffect: (handler: MeluneAudioEffectHandler) => {
         this.assertPermission(id, granted, 'audio.dsp');
         if (handler && typeof handler.getState === 'function' && typeof handler.setMode === 'function') {
@@ -1080,6 +1093,7 @@ class MelunePluginRuntime {
       installed,
       definition: { setup: () => {} },
       audioResolvers: [],
+      searchProviders: [],
       lyricFilters: [],
       landscapeStages: [],
       lyricStyles: [],
@@ -1218,11 +1232,93 @@ class MelunePluginRuntime {
     return false;
   }
 
-  private getActiveAudioResolvers(): MeluneAudioResolverProvider[] {
+  hasAudioResolver(pluginId?: string): boolean {
+    if (this.safeMode) return false;
+    if (!pluginId) return this.hasAudioResolvers();
+    const entry = this.loaded.get(pluginId);
+    return Boolean(entry && !entry.lastError && entry.audioResolvers.length > 0);
+  }
+
+  listAudioSourcePlugins(): Array<{ pluginId: string; label: string }> {
     if (this.safeMode) return [];
-    const list: MeluneAudioResolverProvider[] = [];
+    const list: Array<{ pluginId: string; label: string }> = [];
     for (const entry of this.loaded.values()) {
-      if (!entry.lastError) list.push(...entry.audioResolvers);
+      if (entry.lastError || entry.audioResolvers.length === 0) continue;
+      list.push({
+        pluginId: entry.id,
+        label: entry.installed.manifest.name || entry.audioResolvers[0]?.label || entry.id,
+      });
+    }
+    return list;
+  }
+
+  listSearchProviders(): Array<{ id: string; pluginId: string; label: string; badge?: string }> {
+    if (this.safeMode) return [];
+    const list: Array<{ id: string; pluginId: string; label: string; badge?: string }> = [];
+    for (const entry of this.loaded.values()) {
+      if (entry.lastError || entry.searchProviders.length === 0) continue;
+      for (const sp of entry.searchProviders) {
+        const providerId = String(sp.id || entry.id).trim();
+        list.push({
+          id: providerId,
+          pluginId: entry.id,
+          label: String(sp.label || entry.installed.manifest.name || entry.id).trim(),
+          badge: sp.badge,
+        });
+      }
+    }
+    return list;
+  }
+
+  async searchViaProvider(
+    providerId: string,
+    query: string,
+    page = 1,
+    pageSize = 30,
+  ): Promise<{ songs: Song[]; total: number }> {
+    if (this.safeMode) return { songs: [], total: 0 };
+    const cleanId = String(providerId || '').trim();
+    const kw = String(query || '').trim();
+    if (!cleanId || !kw) return { songs: [], total: 0 };
+    for (const entry of this.loaded.values()) {
+      if (entry.lastError || entry.searchProviders.length === 0) continue;
+      for (const sp of entry.searchProviders) {
+        const idMatch = String(sp.id || entry.id).trim() === cleanId || entry.id === cleanId;
+        if (!idMatch) continue;
+        try {
+          const res = await sp.search(kw, page, pageSize);
+          const rawSongs = Array.isArray(res?.songs) ? res.songs : [];
+          const songs: Song[] = rawSongs.map((s) => ({
+            ...s,
+            sourcePluginId: s.sourcePluginId || entry.id,
+          }));
+          return { songs, total: Number(res?.total ?? songs.length) || songs.length };
+        } catch (err: any) {
+          this.appendLog(entry.id, 'warn', `扩展搜索异常: ${err?.message || String(err || '未知错误')}`);
+          return { songs: [], total: 0 };
+        }
+      }
+    }
+    return { songs: [], total: 0 };
+  }
+
+  private getOrderedAudioResolverEntries(priorityOrder?: string[]): LoadedPluginEntry[] {
+    if (this.safeMode) return [];
+    const active = Array.from(this.loaded.values()).filter((e) => !e.lastError && e.audioResolvers.length > 0);
+    if (!priorityOrder || !priorityOrder.length) return active;
+    const rank = new Map<string, number>();
+    priorityOrder.forEach((pid, idx) => rank.set(pid, idx));
+    return active.slice().sort((a, b) => {
+      const ra = rank.has(a.id) ? rank.get(a.id)! : 9999;
+      const rb = rank.has(b.id) ? rank.get(b.id)! : 9999;
+      return ra - rb;
+    });
+  }
+
+  private getActiveAudioResolvers(priorityOrder?: string[]): MeluneAudioResolverProvider[] {
+    const list: MeluneAudioResolverProvider[] = [];
+    for (const entry of this.getOrderedAudioResolverEntries(priorityOrder)) {
+      list.push(...entry.audioResolvers);
     }
     return list;
   }
@@ -1297,8 +1393,17 @@ class MelunePluginRuntime {
     return null;
   }
 
-  async resolveFallbackAudio(song: Song, quality: AudioQuality): Promise<PluginResolvedAudio | null> {
-    for (const resolver of this.getActiveAudioResolvers()) {
+  async resolveFallbackAudio(
+    song: Song,
+    quality: AudioQuality,
+    options?: { priorityOrder?: string[]; onlyPluginId?: string },
+  ): Promise<PluginResolvedAudio | null> {
+    const resolvers = options?.onlyPluginId
+      ? (this.loaded.get(options.onlyPluginId)?.lastError
+          ? []
+          : this.loaded.get(options.onlyPluginId)?.audioResolvers || [])
+      : this.getActiveAudioResolvers(options?.priorityOrder);
+    for (const resolver of resolvers) {
       try {
         const res = await resolver.resolveFallback(song, quality);
         if (res?.url && /^https?:\/\//i.test(res.url)) return res;

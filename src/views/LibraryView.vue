@@ -276,7 +276,7 @@ watch(() => accounts.activeAccount?.userid, () => void playlistsStore.fetchPlayl
     </header>
 
     <div ref="scrollContainerRef" class="flex-1 am-scroll pb-48 md:pb-24" @scroll.passive="onScroll">
-      <div class="px-5 pt-[calc(var(--safe-top)+48px)] pb-3">
+      <div class="px-5 md:px-7 pt-[calc(var(--safe-top)+48px)] pb-3 max-w-[1380px] mx-auto w-full">
         <h1
           class="text-[34px] font-bold tracking-[-0.025em] leading-none text-[var(--text-primary)]"
           :style="{ opacity: largeTitleOpacity }"
@@ -285,9 +285,9 @@ watch(() => accounts.activeAccount?.userid, () => void playlistsStore.fetchPlayl
         </h1>
       </div>
 
-      <!-- 2-Column Liquid Glass Quick Access Cards (compact above-the-fold layout!) -->
-      <section class="px-5 mt-1 max-w-4xl" data-library-quick-cards>
-        <div class="grid grid-cols-2 gap-3">
+      <!-- 2-Column Liquid Glass Quick Access Cards (Expands cleanly across full Tablet canvas!) -->
+      <section class="px-5 md:px-7 mt-1 max-w-[1380px] mx-auto w-full" data-library-quick-cards>
+        <div class="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
           <!-- Card 1: Liked Songs -->
           <div
             class="lib-quick-card quick-fav am-tap"
@@ -380,20 +380,18 @@ watch(() => accounts.activeAccount?.userid, () => void playlistsStore.fetchPlayl
               </div>
             </div>
           </div>
-        </div>
-
-        <!-- Apple Music Hairline Grouped Entry: Cloud Disk (Android & Mobile!) -->
+        <!-- Apple Music Hairline Grouped Entry: Cloud Disk (Mobile full-width below; Tablet 3rd Hero Tile!) -->
         <button
           type="button"
-          class="mt-3 w-full rounded-[18px] bg-[var(--bg-card)] border border-[var(--hairline)] px-4 py-3 flex items-center justify-between gap-3 text-left shadow-xs am-tap"
+          class="col-span-2 md:col-span-1 mt-0 w-full rounded-[18px] bg-[var(--bg-card)] border border-[var(--hairline)] px-4 py-3 md:py-4 flex md:flex-col items-center md:items-start justify-between gap-3 text-left shadow-xs am-tap"
           data-library-cloud-entry
           @click="echoSystem.haptic('light'); router.push('/cloud')"
         >
-          <div class="flex items-center gap-3 min-w-0">
+          <div class="flex md:flex-col items-center md:items-start gap-3 md:gap-2 min-w-0 flex-1">
             <span class="w-9 h-9 rounded-xl bg-[#007aff]/12 text-[#007aff] dark:bg-[#0a84ff]/16 dark:text-[#0a84ff] flex items-center justify-center shrink-0">
               <Icon :icon="iconCloud" class="w-5 h-5" />
             </span>
-            <div class="min-w-0">
+            <div class="min-w-0 md:mt-auto">
               <div class="text-[15px] font-semibold text-[var(--text-primary)] leading-tight truncate">
                 我的音乐云盘
               </div>
@@ -402,8 +400,9 @@ watch(() => accounts.activeAccount?.userid, () => void playlistsStore.fetchPlayl
               </div>
             </div>
           </div>
-          <Icon :icon="iconChevronRight" class="w-4.5 h-4.5 text-[var(--text-tertiary)] shrink-0" />
+          <Icon :icon="iconChevronRight" class="w-4.5 h-4.5 text-[var(--text-tertiary)] shrink-0 md:hidden" />
         </button>
+        </div>
       </section>
 
       <!-- Unified On-Demand Liquid Glass Extension Capsules (0px when none active/pinned) -->
@@ -450,7 +449,7 @@ watch(() => accounts.activeAccount?.userid, () => void playlistsStore.fetchPlayl
 
       <template v-else>
         <!-- Created Playlists Section with + New Playlist Button -->
-        <section class="px-5 mt-6">
+        <section class="px-5 md:px-7 mt-6 max-w-[1380px] mx-auto w-full">
           <div class="flex items-center justify-between gap-2 mb-3.5">
             <h2 class="text-[21px] font-bold tracking-tight text-[var(--text-primary)] m-0">
               {{ t('playlist.createdSection') }}
@@ -465,14 +464,14 @@ watch(() => accounts.activeAccount?.userid, () => void playlistsStore.fetchPlayl
             </button>
           </div>
 
-          <div v-if="playlistsStore.loading && !playlistsStore.playlists.length" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-            <div v-for="i in 4" :key="i">
+          <div v-if="playlistsStore.loading && !playlistsStore.playlists.length" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+            <div v-for="i in 5" :key="i">
               <div class="aspect-square rounded-[14px] bg-[var(--bg-subtle)] animate-pulse" />
               <div class="h-3.5 w-24 rounded bg-[var(--bg-subtle)] mt-2 animate-pulse" />
             </div>
           </div>
 
-          <div v-else-if="createdPlaylists.length" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-4 gap-y-5">
+          <div v-else-if="createdPlaylists.length" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-4 gap-y-5">
             <div
               v-for="pl in createdPlaylists"
               :key="pl.id"
@@ -519,11 +518,11 @@ watch(() => accounts.activeAccount?.userid, () => void playlistsStore.fetchPlayl
         </section>
 
         <!-- Collected Playlists Section (shown only when non-empty) -->
-        <section v-if="collectedPlaylists.length" class="px-5 mt-8">
+        <section v-if="collectedPlaylists.length" class="px-5 md:px-7 mt-8 max-w-[1380px] mx-auto w-full">
           <h2 class="text-[21px] font-bold tracking-tight text-[var(--text-primary)] mb-3.5">
             {{ t('playlist.collectedSection') }}
           </h2>
-          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-4 gap-y-5">
+          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-4 gap-y-5">
             <div
               v-for="pl in collectedPlaylists"
               :key="pl.id"

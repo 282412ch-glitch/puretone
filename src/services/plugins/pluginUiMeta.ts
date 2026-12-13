@@ -80,6 +80,15 @@ export function resolvePluginVisual(manifest: Pick<MelunePluginManifest, 'icon' 
   if (iconKey === 'wand' || cat === 'lyrics') {
     return makeVisual(iconKey === 'wand' ? iconWand : iconSparkles, '#8b5cf6', '#ec4899', '歌词增强');
   }
+  if (iconKey === 'netease' || iconKey === 'cloud') {
+    return makeVisual(iconMusic, '#e60026', '#ff4b6e', '网易云源');
+  }
+  if (iconKey === 'qqmusic' || iconKey === 'qq') {
+    return makeVisual(iconMusic, '#12b76a', '#2dd4bf', 'QQ 音乐源');
+  }
+  if (iconKey === 'qishui' || iconKey === 'soda') {
+    return makeVisual(iconSparkles, '#06b6d4', '#2563eb', '汽水音乐源');
+  }
   if (iconKey === 'sparkles' || iconKey === 'wave-sine' || iconKey === 'music' || cat === 'audio') {
     return makeVisual(
       iconKey === 'wave-sine' ? iconWaveSine : iconKey === 'music' ? iconMusic : iconSparkles,

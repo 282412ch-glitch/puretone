@@ -143,56 +143,64 @@ watch(albumId, () => void loadAlbum());
         @shuffle-all="shufflePlay"
       />
 
-      <!-- Centered Apple Music Album Hero (Mobile/Tablet) -->
-      <section v-else class="px-5 pt-[calc(var(--safe-top)+56px)] pb-5 flex flex-col items-center text-center space-y-3">
-        <div class="w-[200px] h-[200px] rounded-[18px] overflow-hidden bg-[var(--bg-subtle)] shadow-2xl flex items-center justify-center">
-          <img v-if="displayCover" :src="displayCover" :alt="displayTitle" class="w-full h-full object-cover" />
-          <Icon v-else :icon="iconDisc" class="w-14 h-14 text-[var(--text-tertiary)]" />
-        </div>
-
-        <div class="space-y-1 max-w-full px-2">
-          <span class="inline-block px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[10px] font-extrabold am-accent-text tracking-wider">
-            {{ t('album.badge') }}
-          </span>
-          <h1 class="text-[22px] font-bold tracking-tight text-[var(--text-primary)] leading-snug m-0">
-            {{ displayTitle }}
-          </h1>
-          <button
-            v-if="displayArtist"
-            type="button"
-            class="inline-flex items-center gap-0.5 bg-transparent border-0 p-0 text-[15px] font-semibold am-accent-text am-tap"
-            @click="openArtist"
-          >
-            <span>{{ displayArtist }}</span>
-            <Icon :icon="iconChevronRight" class="w-4 h-4 opacity-70" />
-          </button>
-          <div class="text-[12px] text-[var(--text-secondary)] tabular-nums">
-            <template v-if="album?.publishDate">{{ album.publishDate }}</template>
-            <template v-if="album?.language"> · {{ album.language }}</template>
-            <template v-if="songs.length"> · {{ t('common.songsCount', { count: songs.length }) }}</template>
+      <!-- Apple Music Album Hero: Centered on Phone, Horizontal Split on Tablet (>= 768px) -->
+      <section
+        v-else
+        class="px-5 md:px-7 pt-[calc(var(--safe-top)+56px)] pb-5 max-w-[1380px] mx-auto w-full space-y-3"
+        data-album-hero
+      >
+        <div class="flex flex-col md:flex-row items-center md:items-end text-center md:text-left gap-3.5 md:gap-7">
+          <div class="w-[200px] h-[200px] md:w-[196px] md:h-[196px] rounded-[18px] overflow-hidden bg-[var(--bg-subtle)] shadow-2xl flex items-center justify-center shrink-0">
+            <img v-if="displayCover" :src="displayCover" :alt="displayTitle" class="w-full h-full object-cover" />
+            <Icon v-else :icon="iconDisc" class="w-14 h-14 text-[var(--text-tertiary)]" />
           </div>
-        </div>
 
-        <!-- Play / Shuffle Buttons -->
-        <div class="w-full max-w-sm grid grid-cols-2 gap-3 pt-1">
-          <button
-            type="button"
-            class="h-11 rounded-[14px] am-accent-bg text-[var(--accent-fg)] text-[14.5px] font-semibold border-0 inline-flex items-center justify-center gap-1.5 shadow-xs am-tap"
-            :disabled="!songs.length"
-            @click="playAll"
-          >
-            <Icon :icon="iconPlayerPlayFilled" class="w-4.5 h-4.5" />
-            <span>{{ t('common.play') }}</span>
-          </button>
-          <button
-            type="button"
-            class="h-11 rounded-[14px] bg-[var(--bg-subtle)] am-accent-text text-[14.5px] font-semibold border-0 inline-flex items-center justify-center gap-1.5 am-tap"
-            :disabled="!songs.length"
-            @click="shufflePlay"
-          >
-            <Icon :icon="iconArrowsShuffle" class="w-4.5 h-4.5" />
-            <span>{{ t('common.shuffle') }}</span>
-          </button>
+          <div class="space-y-2 min-w-0 flex-1 w-full">
+            <div class="space-y-1 max-w-full px-2 md:px-0">
+              <span class="inline-block px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[10px] font-extrabold am-accent-text tracking-wider">
+                {{ t('album.badge') }}
+              </span>
+              <h1 class="text-[22px] md:text-[28px] font-bold tracking-tight text-[var(--text-primary)] leading-snug m-0">
+                {{ displayTitle }}
+              </h1>
+              <button
+                v-if="displayArtist"
+                type="button"
+                class="inline-flex items-center gap-0.5 bg-transparent border-0 p-0 text-[15px] font-semibold am-accent-text am-tap"
+                @click="openArtist"
+              >
+                <span>{{ displayArtist }}</span>
+                <Icon :icon="iconChevronRight" class="w-4 h-4 opacity-70" />
+              </button>
+              <div class="text-[12px] text-[var(--text-secondary)] tabular-nums">
+                <template v-if="album?.publishDate">{{ album.publishDate }}</template>
+                <template v-if="album?.language"> · {{ album.language }}</template>
+                <template v-if="songs.length"> · {{ t('common.songsCount', { count: songs.length }) }}</template>
+              </div>
+            </div>
+
+            <!-- Play / Shuffle Buttons -->
+            <div class="w-full max-w-sm md:max-w-[320px] mx-auto md:mx-0 grid grid-cols-2 gap-3 pt-1">
+              <button
+                type="button"
+                class="h-11 rounded-[14px] am-accent-bg text-[var(--accent-fg)] text-[14.5px] font-semibold border-0 inline-flex items-center justify-center gap-1.5 shadow-xs am-tap"
+                :disabled="!songs.length"
+                @click="playAll"
+              >
+                <Icon :icon="iconPlayerPlayFilled" class="w-4.5 h-4.5" />
+                <span>{{ t('common.play') }}</span>
+              </button>
+              <button
+                type="button"
+                class="h-11 rounded-[14px] bg-[var(--bg-subtle)] am-accent-text text-[14.5px] font-semibold border-0 inline-flex items-center justify-center gap-1.5 am-tap"
+                :disabled="!songs.length"
+                @click="shufflePlay"
+              >
+                <Icon :icon="iconArrowsShuffle" class="w-4.5 h-4.5" />
+                <span>{{ t('common.shuffle') }}</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <!-- Expandable Album Intro -->

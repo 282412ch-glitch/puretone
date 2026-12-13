@@ -160,7 +160,7 @@ function openFullConnectView() {
   <Transition name="dt-popover">
     <div
       v-if="open"
-      class="dt-popover dt-popover-origin-br w-[356px] rounded-[22px] p-4 space-y-3 select-none"
+      class="dt-popover dt-popover-origin-br w-[356px] max-h-[calc(100vh-148px)] dt-scroll rounded-[22px] p-4 space-y-3 select-none"
       data-desktop-connect-popover
       @mousedown.stop
       @click.stop

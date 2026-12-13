@@ -492,6 +492,7 @@ export type MelunePanelBlock =
       type: 'qr-card';
       id: string;
       value: string;
+      imageUrl?: string;
       title?: string;
       subtitle?: string;
       statusText?: string;
@@ -822,6 +823,7 @@ export interface MelunePluginContext {
   };
   readonly log: (level: PluginLogLevel, message: string) => void;
   readonly registerAudioResolver: (provider: MeluneAudioResolverProvider) => void;
+  readonly registerSearchProvider?: (provider: MeluneSearchProvider) => void;
   readonly registerAudioEffect?: (handler: MeluneAudioEffectHandler) => void;
   readonly registerLyricFilter: (filter: MeluneLyricFilter) => void;
   readonly registerLyricStyle: (preset: MeluneLyricStylePreset) => void;
@@ -833,6 +835,13 @@ export interface MelunePluginContext {
   readonly registerPanel: (provider: MelunePanelProvider) => void;
   readonly onAppLaunch: (handler: () => Promise<void> | void) => void;
   readonly onAuthLogin: (handler: (userid: string) => Promise<void> | void) => void;
+}
+
+export interface MeluneSearchProvider {
+  id?: string;
+  label: string;
+  badge?: string;
+  search: (query: string, page?: number, pageSize?: number) => Promise<{ songs: Song[]; total?: number }>;
 }
 
 export interface MelunePluginDefinition {

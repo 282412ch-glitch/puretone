@@ -86,7 +86,7 @@ function openUnblockModal() {
   <Transition name="dt-popover">
     <div
       v-if="open"
-      class="dt-popover w-[336px] rounded-[20px] p-3.5 space-y-3.5 select-none"
+      class="dt-popover dt-popover-origin-bl w-[336px] max-h-[calc(100vh-148px)] dt-scroll rounded-[20px] p-3.5 space-y-3.5 select-none"
       data-desktop-playback-options-popover
       @mousedown.stop
       @click.stop

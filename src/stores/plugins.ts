@@ -608,6 +608,23 @@ export const usePluginsStore = defineStore('plugins', () => {
     return pluginRuntime.getRegisteredLyricStyles();
   });
 
+  const audioSourcePlugins = computed(() => {
+    void runtimeTick.value;
+    if (safeMode.value) return [];
+    return pluginRuntime.listAudioSourcePlugins();
+  });
+
+  const searchProviders = computed(() => {
+    void runtimeTick.value;
+    if (safeMode.value) return [];
+    return pluginRuntime.listSearchProviders();
+  });
+
+  async function searchViaProvider(providerId: string, query: string, page = 1, pageSize = 30) {
+    if (safeMode.value) return { songs: [], total: 0 };
+    return pluginRuntime.searchViaProvider(providerId, query, page, pageSize);
+  }
+
   function hasLandscapeStagePreset(id?: string): boolean {
     void runtimeTick.value;
     return pluginRuntime.hasLandscapeStagePreset(id);
@@ -1533,6 +1550,9 @@ export const usePluginsStore = defineStore('plugins', () => {
     hasDefaultRegistry,
     enabledCount,
     hasAudioResolverPlugin,
+    audioSourcePlugins,
+    searchProviders,
+    searchViaProvider,
     registeredLandscapeStages,
     effectiveLandscapeStages,
     hasLandscapeCapability,

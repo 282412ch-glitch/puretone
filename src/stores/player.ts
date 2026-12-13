@@ -1201,6 +1201,7 @@ export const usePlayerStore = defineStore('player', () => {
           const resolved = await resolvePlayableStream(nextSong, settingsStore.quality, {
             enableUnblock: pluginRuntime.hasAudioResolvers(),
             bypassCache: Boolean(options?.bypassCache),
+            sourcePriority: settingsStore.audioSourcePriority,
           });
           if (expectedSeq !== trackSeq) return;
           upUrl = resolved.url;
@@ -1902,6 +1903,7 @@ export const usePlayerStore = defineStore('player', () => {
           enableUnblock: pluginRuntime.hasAudioResolvers(),
           bypassCache: resumeOptions?.bypassCache,
           forceUnblock: resumeOptions?.forceUnblock,
+          sourcePriority: settingsStore.audioSourcePriority,
         });
         if (seq !== trackSeq) return false;
         playUrl = resolved.url;

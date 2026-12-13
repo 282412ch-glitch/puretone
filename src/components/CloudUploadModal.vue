@@ -12,6 +12,7 @@ import iconRefresh from '@iconify/icons-tabler/refresh';
 import iconBolt from '@iconify/icons-tabler/bolt';
 import iconMusic from '@iconify/icons-tabler/music';
 import iconChevronLeft from '@iconify/icons-tabler/chevron-left';
+import iconChevronRight from '@iconify/icons-tabler/chevron-right';
 import iconTrash from '@iconify/icons-tabler/trash';
 import { echoSystem, type LocalAudioTrackInfo } from '@/native/echoSystem';
 import { isNativeAppRuntime } from '@/platform/runtime';
@@ -49,6 +50,7 @@ const panelMode = ref<'choose' | 'match' | 'local-library' | 'queue'>('choose');
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const folderInputRef = ref<HTMLInputElement | null>(null);
 const matchFileInputRef = ref<HTMLInputElement | null>(null);
+const dropActive = ref(false);
 
 // Manual Match Upload state
 const matchNativePath = ref('');
@@ -134,6 +136,11 @@ function handleWebFilesSelected(ev: Event) {
   const list = Array.from(input.files || []);
   input.value = '';
   if (!list.length) return;
+  enqueueDroppedOrPickedFiles(list);
+}
+
+function enqueueDroppedOrPickedFiles(list: File[]) {
+  if (!list.length) return;
   const { added, rejected } = uploadStore.enqueueWebFiles(list);
   if (added > 0) {
     const skipText = rejected.length ? `（跳过 ${rejected.length} 个不兼容/超限文件）` : '';
@@ -142,6 +149,23 @@ function handleWebFilesSelected(ev: Event) {
   } else if (rejected.length) {
     ui.showToast(rejected[0].reason);
   }
+}
+
+function handleDropZoneOver(ev: DragEvent) {
+  ev.preventDefault();
+  dropActive.value = true;
+}
+
+function handleDropZoneLeave() {
+  dropActive.value = false;
+}
+
+function handleDropZoneDrop(ev: DragEvent) {
+  ev.preventDefault();
+  dropActive.value = false;
+  const files = Array.from(ev.dataTransfer?.files || []);
+  if (!files.length) return;
+  enqueueDroppedOrPickedFiles(files);
 }
 
 async function openMatchUploadMode() {
@@ -353,16 +377,16 @@ function submitSelectedLocalTracks() {
               >
                 <Icon :icon="iconChevronLeft" class="w-4.5 h-4.5" />
               </button>
-              <span class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
-                <Icon :icon="iconCloudUpload" class="w-5 h-5" />
+              <span class="cloud-header-badge">
+                <Icon :icon="iconCloudUpload" class="w-4.5 h-4.5" />
               </span>
               <div class="min-w-0">
-                <h2 class="text-[17px] font-bold text-[var(--text-primary)] m-0 leading-tight truncate">
+                <h2 class="text-[16.5px] font-bold text-[var(--text-primary)] m-0 leading-tight truncate tracking-tight">
                   {{
                     panelMode === 'match'
                       ? '匹配上传'
                       : panelMode === 'local-library'
-                        ? '从本机曲库上传'
+                        ? '从本机曲库挑选'
                         : '上传到云盘'
                   }}
                 </h2>
@@ -374,20 +398,20 @@ function submitSelectedLocalTracks() {
 
             <button
               type="button"
-              class="w-8 h-8 rounded-full border-0 bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center cursor-pointer shrink-0"
+              class="w-8 h-8 rounded-full border-0 bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center cursor-pointer shrink-0 am-tap"
               aria-label="关闭"
               @click="emit('close')"
             >
-              <Icon :icon="iconX" class="w-4.5 h-4.5" />
+              <Icon :icon="iconX" class="w-4 h-4" />
             </button>
           </header>
 
           <!-- Mode Switcher Pills when queue has tasks -->
           <div v-if="uploadStore.tasks.length > 0 && (panelMode === 'choose' || panelMode === 'queue')" class="px-5 pb-3">
-            <div class="inline-flex p-1 rounded-[12px] bg-[var(--bg-subtle)] border border-[var(--hairline)]">
+            <div class="inline-flex p-0.5 rounded-[11px] bg-[var(--bg-subtle)] border border-[var(--hairline)]">
               <button
                 type="button"
-                class="h-7.5 px-3.5 rounded-[9px] text-[12.5px] font-semibold border-0 cursor-pointer transition-all"
+                class="h-7 px-3.5 rounded-[9px] text-[12px] font-semibold border-0 cursor-pointer transition-all"
                 :class="
                   panelMode === 'choose'
                     ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
@@ -399,7 +423,7 @@ function submitSelectedLocalTracks() {
               </button>
               <button
                 type="button"
-                class="h-7.5 px-3.5 rounded-[9px] text-[12.5px] font-semibold border-0 cursor-pointer transition-all flex items-center gap-1.5"
+                class="h-7 px-3.5 rounded-[9px] text-[12px] font-semibold border-0 cursor-pointer transition-all flex items-center gap-1.5"
                 :class="
                   panelMode === 'queue'
                     ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
@@ -409,10 +433,10 @@ function submitSelectedLocalTracks() {
               >
                 <span>传输队列</span>
                 <span
-                  class="px-1.5 py-0.2 rounded-full text-[11px] tabular-nums"
+                  class="px-1.5 py-0.2 rounded-full text-[10.5px] tabular-nums font-bold"
                   :class="
                     uploadStore.activeCount > 0
-                      ? 'bg-emerald-500/20 text-emerald-500'
+                      ? 'am-accent-bg text-[var(--accent-fg)]'
                       : 'bg-[var(--hairline)] text-[var(--text-secondary)]'
                   "
                 >
@@ -422,77 +446,117 @@ function submitSelectedLocalTracks() {
             </div>
           </div>
 
-          <!-- BODY: 3-Mode EchoMusic-Inspired Upload Cards with smooth panel swap -->
+          <!-- BODY: Native MELUNE Apple Grouped Inset List -->
           <Transition name="cloud-panel-swap" mode="out-in">
-          <div v-if="panelMode === 'choose'" key="choose" class="cloud-upload-body space-y-2.5">
-            <button
-              type="button"
-              class="cloud-mode-card"
-              data-cloud-mode-songs
+          <div v-if="panelMode === 'choose'" key="choose" class="cloud-upload-body space-y-3">
+            <!-- PC-Only Sleek Drag-and-Drop Dropzone -->
+            <div
+              v-if="variant === 'desktop'"
+              class="cloud-dropzone"
+              :class="{ 'is-active': dropActive }"
+              data-cloud-desktop-dropzone
               @click="handleUploadSongsClick"
+              @dragover="handleDropZoneOver"
+              @dragleave="handleDropZoneLeave"
+              @drop="handleDropZoneDrop"
             >
-              <span class="cloud-mode-icon is-emerald">
-                <Icon :icon="iconUpload" class="w-5.5 h-5.5" />
+              <span class="cloud-dropzone-icon">
+                <Icon :icon="iconCloudUpload" class="w-5 h-5" />
               </span>
-              <span class="flex-1 min-w-0 text-left">
-                <span class="block text-[15px] font-semibold text-[var(--text-primary)]">上传歌曲</span>
-                <span class="block text-[12.5px] text-[var(--text-secondary)] mt-0.5 leading-snug">
-                  上传时自动匹配歌曲信息，支持多选与云端秒传，单文件不超过 100MB
-                </span>
-              </span>
-            </button>
+              <div class="min-w-0 flex-1 text-left">
+                <div class="text-[13.5px] font-semibold text-[var(--text-primary)] leading-snug">
+                  拖入音频文件至此，或点击快速选择
+                </div>
+                <div class="text-[11.5px] text-[var(--text-secondary)] mt-0.5 truncate">
+                  支持 FLAC / MP3 / WAV / M4A / AAC / APE · 自动云端秒传
+                </div>
+              </div>
+            </div>
 
-            <button
-              type="button"
-              class="cloud-mode-card"
-              data-cloud-mode-folder
-              @click="handleUploadFolderClick"
-            >
-              <span class="cloud-mode-icon is-emerald">
-                <Icon :icon="iconFolder" class="w-5.5 h-5.5" />
-              </span>
-              <span class="flex-1 min-w-0 text-left">
-                <span class="block text-[15px] font-semibold text-[var(--text-primary)]">上传文件夹</span>
-                <span class="block text-[12.5px] text-[var(--text-secondary)] mt-0.5 leading-snug">
-                  收集文件夹内所有音频文件（MP3 / FLAC / WAV / M4A 等）后自动匹配上传
+            <!-- Apple Grouped Inset List -->
+            <div class="cloud-apple-group" data-cloud-apple-list>
+              <!-- Mobile-only top item: Pick from Scanned Local Library (NEVER shown on PC!) -->
+              <button
+                v-if="variant === 'mobile' && isNativeAppRuntime()"
+                type="button"
+                class="cloud-apple-row"
+                data-cloud-mode-local
+                @click="openLocalLibraryPicker"
+              >
+                <span class="cloud-apple-icon is-sky">
+                  <Icon :icon="iconDeviceMobile" class="w-4.5 h-4.5" />
                 </span>
-              </span>
-            </button>
+                <span class="flex-1 min-w-0 text-left">
+                  <span class="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug">
+                    从本机已扫描曲库挑选
+                  </span>
+                  <span class="block text-[12px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                    直接勾选本地无损 / MP3 曲目一键同步云盘
+                  </span>
+                </span>
+                <Icon :icon="iconChevronRight" class="w-4 h-4 text-[var(--text-tertiary)] shrink-0" />
+              </button>
 
-            <button
-              type="button"
-              class="cloud-mode-card"
-              data-cloud-mode-match
-              @click="openMatchUploadMode"
-            >
-              <span class="cloud-mode-icon is-emerald">
-                <Icon :icon="iconSearch" class="w-5.5 h-5.5" />
-              </span>
-              <span class="flex-1 min-w-0 text-left">
-                <span class="block text-[15px] font-semibold text-[var(--text-primary)]">匹配上传</span>
-                <span class="block text-[12.5px] text-[var(--text-secondary)] mt-0.5 leading-snug">
-                  上传时手动搜索并绑定曲库歌曲信息（正版封面 / 逐字歌词），单文件不超过 100MB
+              <button
+                type="button"
+                class="cloud-apple-row"
+                data-cloud-mode-songs
+                @click="handleUploadSongsClick"
+              >
+                <span class="cloud-apple-icon is-moon">
+                  <Icon :icon="iconUpload" class="w-4.5 h-4.5" />
                 </span>
-              </span>
-            </button>
+                <span class="flex-1 min-w-0 text-left">
+                  <span class="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug">
+                    选择音频文件
+                  </span>
+                  <span class="block text-[12px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                    支持多选并自动匹配正版曲库信息与秒传
+                  </span>
+                </span>
+                <Icon :icon="iconChevronRight" class="w-4 h-4 text-[var(--text-tertiary)] shrink-0" />
+              </button>
 
-            <button
-              v-if="isNativeAppRuntime()"
-              type="button"
-              class="cloud-mode-card"
-              data-cloud-mode-local
-              @click="openLocalLibraryPicker"
-            >
-              <span class="cloud-mode-icon is-accent">
-                <Icon :icon="iconDeviceMobile" class="w-5.5 h-5.5" />
-              </span>
-              <span class="flex-1 min-w-0 text-left">
-                <span class="block text-[15px] font-semibold text-[var(--text-primary)]">从本机已扫描曲库挑选</span>
-                <span class="block text-[12.5px] text-[var(--text-secondary)] mt-0.5 leading-snug">
-                  直接勾选本地音乐中已识别的无损/MP3 文件，一键同步到私人音乐云盘
+              <button
+                type="button"
+                class="cloud-apple-row"
+                data-cloud-mode-folder
+                @click="handleUploadFolderClick"
+              >
+                <span class="cloud-apple-icon is-indigo">
+                  <Icon :icon="iconFolder" class="w-4.5 h-4.5" />
                 </span>
-              </span>
-            </button>
+                <span class="flex-1 min-w-0 text-left">
+                  <span class="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug">
+                    上传整个文件夹
+                  </span>
+                  <span class="block text-[12px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                    批量扫描目录内 MP3 / FLAC / WAV / M4A 音频
+                  </span>
+                </span>
+                <Icon :icon="iconChevronRight" class="w-4 h-4 text-[var(--text-tertiary)] shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                class="cloud-apple-row"
+                data-cloud-mode-match
+                @click="openMatchUploadMode"
+              >
+                <span class="cloud-apple-icon is-violet">
+                  <Icon :icon="iconSearch" class="w-4.5 h-4.5" />
+                </span>
+                <span class="flex-1 min-w-0 text-left">
+                  <span class="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug">
+                    手动匹配曲库信息上传
+                  </span>
+                  <span class="block text-[12px] text-[var(--text-secondary)] mt-0.5 leading-snug">
+                    指定曲库歌曲以绑定正版封面与逐字歌词
+                  </span>
+                </span>
+                <Icon :icon="iconChevronRight" class="w-4 h-4 text-[var(--text-tertiary)] shrink-0" />
+              </button>
+            </div>
           </div>
 
           <!-- BODY: Manual Match Upload Workflow -->
@@ -542,7 +606,7 @@ function submitSelectedLocalTracks() {
                   class="w-full p-2.5 rounded-[12px] border text-left flex items-center gap-2.5 cursor-pointer transition-colors"
                   :class="
                     selectedMatch?.hashStd === cand.hash
-                      ? 'border-emerald-500 bg-emerald-500/10'
+                      ? 'border-[var(--accent)] bg-[var(--bg-card)]'
                       : 'border-[var(--hairline)] bg-[var(--bg-subtle)]/60 hover:bg-[var(--bg-subtle)]'
                   "
                   @click="selectMatchSong(cand)"
@@ -564,7 +628,7 @@ function submitSelectedLocalTracks() {
                   </span>
                   <span
                     v-if="selectedMatch?.hashStd === cand.hash"
-                    class="w-5.5 h-5.5 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0"
+                    class="w-5.5 h-5.5 rounded-full am-accent-bg text-[var(--accent-fg)] flex items-center justify-center shrink-0"
                   >
                     <Icon :icon="iconCheck" class="w-3.5 h-3.5" />
                   </span>
@@ -581,14 +645,14 @@ function submitSelectedLocalTracks() {
             <div class="pt-1 flex items-center justify-end gap-2">
               <button
                 type="button"
-                class="h-9.5 px-4 rounded-[11px] border border-[var(--hairline)] bg-transparent text-[13px] font-medium text-[var(--text-secondary)] cursor-pointer"
+                class="h-9.5 px-4 rounded-full border-0 bg-[var(--bg-subtle)] text-[13px] font-semibold text-[var(--text-secondary)] cursor-pointer am-tap"
                 @click="panelMode = 'choose'"
               >
                 返回
               </button>
               <button
                 type="button"
-                class="h-9.5 px-5 rounded-[11px] border-0 bg-emerald-500 text-white text-[13px] font-semibold cursor-pointer disabled:opacity-45"
+                class="h-9.5 px-5 rounded-full border-0 am-accent-bg text-[var(--accent-fg)] text-[13px] font-semibold cursor-pointer disabled:opacity-45 am-tap"
                 :disabled="!matchNativePath && !matchWebFile"
                 @click="submitManualMatchUpload"
               >
@@ -623,16 +687,16 @@ function submitSelectedLocalTracks() {
                 class="w-full p-2.5 rounded-[12px] border text-left flex items-center gap-2.5 cursor-pointer"
                 :class="
                   selectedLocalUris.has(variant === 'desktop' && t.relativePath ? t.relativePath : t.contentUri)
-                    ? 'border-emerald-500 bg-emerald-500/10'
+                    ? 'border-[var(--accent)] bg-[var(--bg-card)]'
                     : 'border-[var(--hairline)] bg-[var(--bg-subtle)]/50'
                 "
                 @click="toggleLocalTrack(variant === 'desktop' && t.relativePath ? t.relativePath : t.contentUri)"
               >
                 <span
-                  class="w-5 h-5 rounded-md border flex items-center justify-center shrink-0"
+                  class="w-5 h-5 rounded-full border flex items-center justify-center shrink-0"
                   :class="
                     selectedLocalUris.has(variant === 'desktop' && t.relativePath ? t.relativePath : t.contentUri)
-                      ? 'bg-emerald-500 border-emerald-500 text-white'
+                      ? 'am-accent-bg border-transparent text-[var(--accent-fg)]'
                       : 'border-[var(--text-tertiary)]/50 bg-transparent'
                   "
                 >
@@ -657,7 +721,7 @@ function submitSelectedLocalTracks() {
               </span>
               <button
                 type="button"
-                class="h-9.5 px-5 rounded-[11px] border-0 bg-emerald-500 text-white text-[13px] font-semibold cursor-pointer disabled:opacity-45"
+                class="h-9.5 px-5 rounded-full border-0 am-accent-bg text-[var(--accent-fg)] text-[13px] font-semibold cursor-pointer disabled:opacity-45 am-tap"
                 :disabled="selectedLocalUris.size === 0"
                 @click="submitSelectedLocalTracks"
               >
@@ -768,14 +832,14 @@ function submitSelectedLocalTracks() {
           </div>
           </Transition>
 
-          <!-- Footer Cancel -->
-          <footer v-if="panelMode === 'choose' || panelMode === 'queue'" class="cloud-upload-footer">
+          <!-- Optional subtle background-continue action ONLY while uploading in queue tab (NO clunky Cancel box!) -->
+          <footer v-if="panelMode === 'queue' && uploadStore.isUploading" class="cloud-upload-footer">
             <button
               type="button"
-              class="h-9 px-5 rounded-[11px] border border-[var(--hairline)] bg-[var(--bg-subtle)] text-[13px] font-semibold text-[var(--text-primary)] cursor-pointer"
+              class="w-full h-10 rounded-full border-0 bg-[var(--bg-subtle)] text-[13px] font-semibold text-[var(--text-primary)] cursor-pointer am-tap"
               @click="emit('close')"
             >
-              {{ uploadStore.isUploading ? '后台继续上传' : '取消' }}
+              后台继续上传
             </button>
           </footer>
         </div>
@@ -827,63 +891,123 @@ function submitSelectedLocalTracks() {
 }
 
 .cloud-upload-header {
-  padding: 18px 20px 14px;
+  padding: 16px 20px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.cloud-upload-body {
-  padding: 0 20px 14px;
-}
-
-.cloud-upload-footer {
-  padding: 12px 20px 16px;
-  border-top: 1px solid var(--hairline);
-  display: flex;
-  justify-content: flex-end;
-}
-
-.cloud-mode-card {
-  width: 100%;
-  padding: 15px 16px;
-  border-radius: 16px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--hairline);
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  cursor: pointer;
-  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
-}
-
-.cloud-mode-card:hover {
-  border-color: rgba(16, 185, 129, 0.45);
-}
-
-.cloud-mode-card:active {
-  transform: scale(0.985);
-}
-
-.cloud-mode-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+.cloud-header-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(52, 86, 190, 0.16);
+  color: var(--accent, #5c7cfa);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-.cloud-mode-icon.is-emerald {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
+.cloud-upload-body {
+  padding: 0 20px 20px;
 }
 
-.cloud-mode-icon.is-accent {
-  background: rgba(250, 45, 72, 0.13);
-  color: var(--accent);
+.cloud-upload-footer {
+  padding: 0 20px 16px;
+}
+
+.cloud-dropzone {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1.5px dashed var(--hairline);
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 140ms ease;
+}
+
+.cloud-dropzone:hover,
+.cloud-dropzone.is-active {
+  border-color: var(--accent, #5c7cfa);
+  background: rgba(52, 86, 190, 0.08);
+}
+
+.cloud-dropzone-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: rgba(52, 86, 190, 0.16);
+  color: var(--accent, #5c7cfa);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cloud-apple-group {
+  border-radius: 18px;
+  background: var(--bg-card);
+  border: 0.5px solid var(--hairline);
+  overflow: hidden;
+}
+
+.cloud-apple-row {
+  width: 100%;
+  padding: 13px 14px;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.cloud-apple-row + .cloud-apple-row {
+  border-top: 0.5px solid var(--hairline);
+}
+
+.cloud-apple-row:hover {
+  background: var(--bg-subtle);
+}
+
+.cloud-apple-row:active {
+  opacity: 0.72;
+}
+
+.cloud-apple-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cloud-apple-icon.is-moon {
+  background: rgba(52, 86, 190, 0.16);
+  color: #5c7cfa;
+}
+
+.cloud-apple-icon.is-indigo {
+  background: rgba(88, 86, 214, 0.16);
+  color: #7c7aff;
+}
+
+.cloud-apple-icon.is-sky {
+  background: rgba(10, 132, 255, 0.16);
+  color: #38a0ff;
+}
+
+.cloud-apple-icon.is-violet {
+  background: rgba(175, 82, 222, 0.16);
+  color: #c278f2;
 }
 
 .cloud-modal-fade-enter-active {
