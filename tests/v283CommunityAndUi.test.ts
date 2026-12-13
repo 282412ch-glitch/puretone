@@ -74,19 +74,22 @@ describe('MELUNE v2.8.3-beta.1 — Issues #14/#19, Discussion #17, md3Music Loss
     expect(engineSrc).toContain('cookie.vip_token');
     expect(engineSrc).toContain("'/login/device'");
     expect(engineSrc).toContain("'/login/device/kick'");
-
-    const urlNewMod = read('server/module/song_url_new.js');
-    expect(urlNewMod).toContain('https://gateway.kugou.com');
-    expect(urlNewMod).toContain('vip_token');
-
-    const loginKickMod = read('server/module/login_device_kick.js');
-    expect(loginKickMod).toContain('cryptoRSAEncrypt');
-    expect(loginKickMod).not.toContain("require('crypto')");
+    expect(engineSrc).toContain("baseURL: 'https://gateway.kugou.com'");
+    expect(engineSrc).toContain("url: '/v6/priv_url'");
+    expect(engineSrc).toContain("url: '/loginservice/v1/dev_logout'");
+    expect(engineSrc).toContain('cryptoRSAEncrypt');
+    expect(engineSrc).not.toContain("@kugou/module/login_device_kick.js");
+    expect(engineSrc).not.toContain("@kugou/module/song_url_new.js");
 
     const nativeResolver = read('android/app/src/main/java/com/xhd2005/puretone/player/NativeTrackResolver.kt');
     expect(nativeResolver).toContain('vipToken');
     expect(nativeResolver).toContain('356753938');
     expect(nativeResolver).not.toContain('967485191');
+
+    const superLyricBridge = read('android/app/src/main/java/com/xhd2005/puretone/player/SuperLyricV4Bridge.kt');
+    expect(superLyricBridge).toContain('SuperLyric.publisher().publish(doc)');
+    const externalBridge = read('android/app/src/main/java/com/xhd2005/puretone/player/ExternalLyricsBridge.kt');
+    expect(externalBridge).toContain('cn.lyric.getter.api.API');
   });
 
   it('3. Discussion #17: Local music favoriting, Mobile Cloud Disk, Login Devices & passive favorite unlock', () => {
