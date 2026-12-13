@@ -167,19 +167,14 @@ const qualityBadge = computed(() => {
     if (codecUpper.startsWith('DSD')) {
       return { text: codecUpper, accent: true };
     }
-    const srShort = sp.sampleRate
-      ? `${(sp.sampleRate / 1000).toFixed(sp.sampleRate % 1000 === 0 ? 0 : 1)}k`
-      : '';
-    const bitShort = sp.bitDepth ? `${sp.bitDepth}b` : '';
-    const specTail = [srShort, bitShort].filter(Boolean).join('/');
     if (sp.sampleRate >= 48000 && sp.bitDepth >= 24) {
-      return { text: specTail ? `${codecUpper} · ${specTail}` : 'Hi-Res', accent: true };
+      return { text: 'Hi-Res', accent: true };
     }
     if (codecUpper === 'FLAC' || codecUpper === 'ALAC' || codecUpper === 'WAV') {
-      return { text: specTail ? `${codecUpper} · ${specTail}` : codecUpper, accent: true };
+      return { text: codecUpper, accent: true };
     }
     if (sp.bitrateKbps >= 256) {
-      return { text: `HQ · ${sp.bitrateKbps}k`, accent: false };
+      return { text: 'HQ', accent: false };
     }
     return { text: codecUpper, accent: false };
   }
@@ -458,33 +453,20 @@ onUnmounted(() => {
         </div>
 
         <div ref="dockMetaRef" class="dt-dock-meta flex-1 min-w-0">
-          <div class="flex items-center gap-1.5 min-w-0">
+          <!-- Row 1: 100% exclusive width for Song Title (never clipped by quality pills!) -->
+          <div class="flex items-center min-w-0">
             <button
               type="button"
-              class="text-[13.5px] font-semibold text-[var(--text-primary)] truncate border-0 bg-transparent p-0 text-left hover:underline cursor-pointer"
+              class="block w-full text-[13.5px] font-semibold text-[var(--text-primary)] truncate border-0 bg-transparent p-0 text-left hover:underline cursor-pointer leading-snug"
+              :title="song ? song.title : t('app.fullName')"
+              data-dock-song-title
               @click="song && desktop.openImmersive(undefined, dockArtRef, dockMetaRef)"
             >
               {{ song ? song.title : t('app.fullName') }}
             </button>
-            <button
-              ref="qualityAnchorRef"
-              type="button"
-              class="px-2 py-0.5 rounded-full border text-[9.5px] font-bold tracking-wide shrink-0 leading-none cursor-pointer transition-colors"
-              :class="
-                desktop.activeDockPopover === 'playbackOptions'
-                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                  : qualityBadge.accent
-                    ? 'border-[var(--accent)]/25 bg-[var(--accent)]/14 am-accent-text hover:bg-[var(--accent)]/22'
-                    : 'border-[var(--hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              "
-              :title="qualityTooltip"
-              data-dock-quality-btn
-              @click.stop="togglePlaybackOptionsPopover"
-            >
-              {{ qualityBadge.text }}
-            </button>
           </div>
 
+          <!-- Row 2: Live Spectrum + Artist + Compact Quality Tag (hover/click reveals full kHz/bit spec) -->
           <div class="mt-0.5 flex items-center gap-1.5 min-w-0">
             <DesktopSpectrumVisualizer
               v-if="settings.desktopSpectrumEnabled && player.isPlaying && song"
@@ -495,12 +477,31 @@ onUnmounted(() => {
             <button
               v-if="song"
               type="button"
-              class="text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] truncate border-0 bg-transparent p-0 text-left cursor-pointer"
+              class="min-w-0 text-[11.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] truncate border-0 bg-transparent p-0 text-left cursor-pointer leading-snug"
               @click="openArtist"
             >
               {{ song.artist }}
             </button>
-            <span v-else class="text-[12px] text-[var(--text-tertiary)] truncate">{{ t('app.slogan') }}</span>
+            <span v-else class="min-w-0 text-[11.5px] text-[var(--text-tertiary)] truncate leading-snug">
+              {{ t('app.slogan') }}
+            </span>
+            <button
+              ref="qualityAnchorRef"
+              type="button"
+              class="px-1.5 py-[2px] rounded-[5px] border text-[9px] font-bold tracking-wide shrink-0 leading-none cursor-pointer transition-colors"
+              :class="
+                desktop.activeDockPopover === 'playbackOptions'
+                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
+                  : qualityBadge.accent
+                    ? 'border-[var(--accent)]/25 bg-[var(--accent)]/12 am-accent-text hover:bg-[var(--accent)]/22'
+                    : 'border-[var(--hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              "
+              :title="qualityTooltip"
+              data-dock-quality-btn
+              @click.stop="togglePlaybackOptionsPopover"
+            >
+              {{ qualityBadge.text }}
+            </button>
           </div>
         </div>
 
@@ -850,7 +851,7 @@ onUnmounted(() => {
 .dt-dock-shell {
   container-type: inline-size;
   display: grid;
-  grid-template-columns: minmax(168px, 0.92fr) minmax(236px, 1.32fr) auto;
+  grid-template-columns: minmax(204px, 1.08fr) minmax(228px, 1.18fr) auto;
   align-items: center;
   gap: 10px;
   padding-inline: 14px;
@@ -874,7 +875,7 @@ onUnmounted(() => {
 
 @container (max-width: 860px) {
   .dt-dock-shell {
-    grid-template-columns: minmax(144px, 0.88fr) minmax(208px, 1.28fr) auto;
+    grid-template-columns: minmax(164px, 0.96fr) minmax(204px, 1.2fr) auto;
     gap: 8px;
     padding-inline: 11px;
   }
@@ -902,7 +903,7 @@ onUnmounted(() => {
 
 @container (max-width: 720px) {
   .dt-dock-shell {
-    grid-template-columns: minmax(128px, 0.86fr) minmax(190px, 1.25fr) auto;
+    grid-template-columns: minmax(142px, 0.92fr) minmax(186px, 1.18fr) auto;
     gap: 6px;
     padding-inline: 10px;
   }

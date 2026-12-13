@@ -6,6 +6,7 @@ import iconChevronRight from '@iconify/icons-tabler/chevron-right';
 import iconMusic from '@iconify/icons-tabler/music';
 import iconPlayerPlayFilled from '@iconify/icons-tabler/player-play-filled';
 import iconRadio from '@iconify/icons-tabler/radio';
+import iconSearch from '@iconify/icons-tabler/search';
 import iconSparkles from '@iconify/icons-tabler/sparkles';
 import iconTrophy from '@iconify/icons-tabler/trophy';
 import type { PlaylistSummary, Song } from '@/types/music';
@@ -23,6 +24,7 @@ import { useAccountsStore } from '@/stores/accounts';
 import { usePlayerStore } from '@/stores/player';
 import { usePlaylistsStore } from '@/stores/playlists';
 import { usePluginsStore } from '@/stores/plugins';
+import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 import { useNetworkStore } from '@/stores/network';
 import { useI18n } from '@/i18n';
@@ -39,6 +41,7 @@ const accounts = useAccountsStore();
 const player = usePlayerStore();
 const playlistsStore = usePlaylistsStore();
 const plugins = usePluginsStore();
+const settings = useSettingsStore();
 const ui = useUiStore();
 const network = useNetworkStore();
 const { t, effectiveLocale } = useI18n();
@@ -235,7 +238,19 @@ watch(
         >
           {{ t('home.title') }}
         </span>
-        <AvatarButton class="md:hidden" />
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            v-if="settings.homeShowQuickSearch"
+            type="button"
+            class="w-8.5 h-8.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-primary)] border-0 inline-flex items-center justify-center am-tap"
+            :aria-label="t('nav.search')"
+            data-home-quick-search-btn
+            @click="echoSystem.haptic('light'); router.push('/search')"
+          >
+            <Icon :icon="iconSearch" class="w-4.5 h-4.5" />
+          </button>
+          <AvatarButton class="md:hidden" />
+        </div>
       </div>
     </header>
 

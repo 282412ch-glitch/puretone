@@ -19,7 +19,7 @@ const emit = defineEmits<{
 
 const ui = useUiStore();
 const { t, effectiveLocale } = useI18n();
-const visible = ref(true);
+const visible = ref(!props.skipInitial);
 const revealed = ref(false);
 let revealTimer: ReturnType<typeof setTimeout> | null = null;
 let dismissTimer: ReturnType<typeof setTimeout> | null = null;

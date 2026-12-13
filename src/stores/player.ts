@@ -51,6 +51,32 @@ import { useAccountsStore } from './accounts';
 const RECENT_KEY = 'player.recent.v1';
 const QUEUE_KEY = 'player.queue.v1';
 const FM_CONFIG_KEY = 'player.fm.config.v1';
+const LOCAL_FAVORITES_KEY = 'local.favorites.v1';
+
+export function isLocalTrackSong(song?: Partial<Song> | null): boolean {
+  if (!song) return false;
+  if (isLocalAudioUri(song.resolvedUrl)) return true;
+  if (song.localFilePath) return true;
+  const rawHash = String(song.hash || '').trim().toLowerCase();
+  const rawId = String(song.id || '').trim().toLowerCase();
+  if (rawHash.startsWith('local_') || rawHash.startsWith('local:') || rawId.startsWith('local_') || rawId.startsWith('local:')) {
+    return true;
+  }
+  return !rawHash && Boolean(song.resolvedUrl);
+}
+
+export function getLocalFavoriteKey(song?: Partial<Song> | null): string {
+  if (!song) return '';
+  const uri = String(song.resolvedUrl || '').trim();
+  if (uri && isLocalAudioUri(uri)) return `uri:${uri}`;
+  const path = String(song.localFilePath || '').trim();
+  if (path) return `path:${path.toLowerCase()}`;
+  const h = String(song.hash || '').trim().toLowerCase();
+  if (h) return `hash:${h}`;
+  const id = String(song.id || '').trim().toLowerCase();
+  if (id) return `id:${id}`;
+  return `meta:${String(song.artist || '').trim().toLowerCase()}::${String(song.title || '').trim().toLowerCase()}`;
+}
 
 export interface FmStationSelection {
   fmid: string;
@@ -170,6 +196,15 @@ export const usePlayerStore = defineStore('player', () => {
   const lyricsLoading = ref(false);
 
   const recentPlays = ref<Song[]>([]);
+  const localFavorites = ref<Song[]>([]);
+  const localFavoriteKeys = computed<Set<string>>(() => {
+    const out = new Set<string>();
+    for (const s of localFavorites.value) {
+      const k = getLocalFavoriteKey(s);
+      if (k) out.add(k);
+    }
+    return out;
+  });
   const favoriteHashes = ref<Set<string>>(new Set());
   const favoriteFileIds = ref<Map<string, number>>(new Map());
   const favoriteListId = ref<string>('');
@@ -440,6 +475,30 @@ export const usePlayerStore = defineStore('player', () => {
     };
   }
 
+  let cachedCloudFavoritesForCar: Song[] = [];
+  let cachedLocalTracksForCar: Song[] = [];
+
+  function syncCarBrowseCollections(favoritesOverride?: Song[], localOverride?: Song[]) {
+    if (Array.isArray(favoritesOverride)) {
+      cachedCloudFavoritesForCar = favoritesOverride.slice(0, 260);
+    }
+    if (Array.isArray(localOverride)) {
+      cachedLocalTracksForCar = localOverride.slice(0, 260);
+    }
+    const mergedFavs: Song[] = [];
+    const seen = new Set<string>();
+    for (const s of [...localFavorites.value, ...cachedCloudFavoritesForCar]) {
+      const key = (s.hash || s.id || `${s.title}|${s.artist}`).toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      mergedFavs.push(s);
+      if (mergedFavs.length >= 260) break;
+    }
+    const favPayload = mergedFavs.map(songToNativeCatalogTrack);
+    const localPayload = cachedLocalTracksForCar.map(songToNativeCatalogTrack);
+    void echoPlayer.syncCarBrowseCollections?.(favPayload, localPayload);
+  }
+
   function syncNativeContextAndCatalog(immediate = false) {
     const pushNow = () => {
       nativeCatalogSyncTimer = null;
@@ -454,6 +513,7 @@ export const usePlayerStore = defineStore('player', () => {
         mid: sess.mid,
         userid: sess.userid || activeAcc?.userid || '',
         token: sess.token || activeAcc?.token || '',
+        vipToken: sess.vipToken || activeAcc?.vipToken || '',
         vipType: activeAcc?.vipType || 0,
         quality: settingsStore.quality,
         fmMode: effectiveFmMode,
@@ -558,10 +618,17 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
-  const isCurrentFavorite = computed(() => {
-    const h = currentSong.value?.hash?.toLowerCase();
+  function isSongFavorite(song?: Partial<Song> | null): boolean {
+    if (!song) return false;
+    if (isLocalTrackSong(song)) {
+      const lk = getLocalFavoriteKey(song);
+      return Boolean(lk && localFavoriteKeys.value.has(lk));
+    }
+    const h = song.hash?.toLowerCase();
     return Boolean(h && favoriteHashes.value.has(h));
-  });
+  }
+
+  const isCurrentFavorite = computed(() => isSongFavorite(currentSong.value));
 
   const sleepTimerBadge = computed(() => {
     if (sleepTimerMode.value === 'off') return '';
@@ -1455,6 +1522,7 @@ export const usePlayerStore = defineStore('player', () => {
       else if (ev.command === 'seek' && typeof ev.positionMs === 'number') void seek(ev.positionMs);
       else if (ev.command === 'toggleFavorite' && currentSong.value) void toggleFavorite(currentSong.value);
       else if (ev.command === 'cyclePlayMode') cyclePlayMode();
+      else if (ev.command === 'startPersonalFm') void playPersonalFm();
       else if (typeof ev.command === 'string' && ev.command.startsWith('playIndex:')) {
         const rawIdx = Number(ev.command.slice('playIndex:'.length));
         const idx = Number.isInteger(rawIdx) ? fromNativeCatalogIndex(rawIdx) : -1;
@@ -1571,11 +1639,15 @@ export const usePlayerStore = defineStore('player', () => {
 
   async function hydrate() {
     await bindNativeListeners();
-    const [savedRecent, savedQueue, savedFm] = await Promise.all([
+    const [savedRecent, savedQueue, savedFm, savedLocalFavs] = await Promise.all([
       echoSystem.kvGetJson<Song[]>(RECENT_KEY, []),
       echoSystem.kvGetJson<PersistedQueue>(QUEUE_KEY, { queue: [], currentIndex: -1, playMode: 'sequence' }),
       echoSystem.kvGetJson<PersistedFmConfig | null>(FM_CONFIG_KEY, null),
+      echoSystem.kvGetJson<Song[]>(LOCAL_FAVORITES_KEY, []),
     ]);
+    if (Array.isArray(savedLocalFavs)) {
+      localFavorites.value = savedLocalFavs.filter((s) => Boolean(s && s.title));
+    }
     if (savedFm && typeof savedFm === 'object') {
       if (savedFm.mode === 'normal' || savedFm.mode === 'small' || savedFm.mode === 'peak' || savedFm.mode === 'radio') {
         fmMode.value = savedFm.mode;
@@ -1621,6 +1693,7 @@ export const usePlayerStore = defineStore('player', () => {
     if (queue.value.length > 0) {
       syncNativeContextAndCatalog(true);
     }
+    syncCarBrowseCollections();
   }
 
   watch(
@@ -1643,8 +1716,18 @@ export const usePlayerStore = defineStore('player', () => {
     const offsetMs = offsetKey ? settingsStore.getLyricOffset(offsetKey) : 0;
     const timeline = lyrics.value.lines.map((l) => ({
       startMs: Math.round(l.startMs),
+      endMs: l.endMs > l.startMs ? Math.round(l.endMs) : 0,
       text: l.text,
       translation: l.translation || '',
+      phonetic: l.romanization || '',
+      words:
+        l.words && l.words.length > 0
+          ? l.words.map((w) => {
+              const wStart = Math.round(w.startMs);
+              const wEnd = Math.round(w.startMs + Math.max(0, w.durationMs || 0));
+              return { startMs: wStart, endMs: wEnd, text: w.text };
+            })
+          : undefined,
     }));
     void echoPlayer.setDesktopLyricsTimeline?.(timeline, offsetMs, settingsStore.showTranslation);
   }
@@ -1922,8 +2005,14 @@ export const usePlayerStore = defineStore('player', () => {
         const isTimeout = /超时|timeout|abort/i.test(msg);
         playbackStalledReason.value = !useNetworkStore().isOnline ? 'offline' : isTimeout ? 'timeout' : 'error';
         if (pluginRuntime.hasAudioResolvers() && !isTimeout && useNetworkStore().isOnline) {
-          ui.showToast(msg || '暂无官方直链，已为你打开扩展音源面板');
+          if (song.isGray && accountsStore.isLoggedIn && !isSongFavorite(song)) {
+            ui.showToast('无版权曲目，点击 ❤️ 收藏后可尝试酷狗官方解锁，或使用换源', 3200);
+          } else {
+            ui.showToast(msg || '暂无官方直链，已为你打开扩展音源面板');
+          }
           ui.unblockModalSong = song;
+        } else if (song.isGray && accountsStore.isLoggedIn && !isSongFavorite(song) && useNetworkStore().isOnline) {
+          ui.showToast('无版权曲目，点击 ❤️ 收藏后可尝试酷狗官方解锁播放', 3200);
         } else {
           ui.showToast(
             !useNetworkStore().isOnline
@@ -2384,6 +2473,7 @@ export const usePlayerStore = defineStore('player', () => {
     }
     favoriteHashes.value = set;
     favoriteFileIds.value = fidMap;
+    syncCarBrowseCollections(tracks);
   }
 
   async function refreshFavoriteFileId(targetHashLower: string) {
@@ -2450,6 +2540,28 @@ export const usePlayerStore = defineStore('player', () => {
   async function toggleFavorite(song: Song) {
     const ui = useUiStore();
     const accounts = useAccountsStore();
+
+    // 1. Local scanned device tracks: persist cleanly in dedicated local favorites (no KuGou cloud login needed!)
+    if (isLocalTrackSong(song)) {
+      const lk = getLocalFavoriteKey(song);
+      if (!lk) return;
+      const existingIdx = localFavorites.value.findIndex((s) => getLocalFavoriteKey(s) === lk);
+      if (existingIdx >= 0) {
+        echoSystem.haptic('selection');
+        localFavorites.value = localFavorites.value.filter((_, idx) => idx !== existingIdx);
+        void echoSystem.kvSetJson(LOCAL_FAVORITES_KEY, localFavorites.value);
+        syncCarBrowseCollections();
+        ui.showToast('已从“我喜欢”移除本地歌曲');
+      } else {
+        echoSystem.haptic('success');
+        localFavorites.value = [{ ...song, addedAt: Date.now() }, ...localFavorites.value];
+        void echoSystem.kvSetJson(LOCAL_FAVORITES_KEY, localFavorites.value);
+        syncCarBrowseCollections();
+        ui.showToast('已加入本地“我喜欢”');
+      }
+      return;
+    }
+
     const key = song.hash?.toLowerCase();
     if (!key) return;
     if (accounts.sessionExpired) {
@@ -2520,9 +2632,27 @@ export const usePlayerStore = defineStore('player', () => {
       favoriteHashes.value.add(key);
       favoriteHashes.value = new Set(favoriteHashes.value);
       await prependSongsToPlaylistSnapshot(favSnapKey, [song]);
-      ui.showToast('已收藏到“我喜欢”');
+      clearCachedResolvedStream(song);
       void refreshFavoriteFileId(key);
       syncFavoriteSnapshotVersion(favSnapKey);
+
+      // Respectful KuGou Concept Favorite-to-Unlock: if this gray/trial/stalled track is active, immediately re-resolve!
+      const isCurrentTarget =
+        currentSong.value &&
+        ((currentSong.value.hash && currentSong.value.hash.toLowerCase() === key) ||
+          currentSong.value.id === song.id);
+      const shouldRetryUnlock =
+        isCurrentTarget &&
+        (Boolean(song.isGray) ||
+          sourceTag.value === '试听片段' ||
+          playbackStalledReason.value === 'error' ||
+          needsRecoveryResumeOnPlay);
+      if (shouldRetryUnlock) {
+        ui.showToast('已收藏到“我喜欢”，正在尝试酷狗官方解锁播放…');
+        void loadAndPlayCurrent(true, undefined, { bypassCache: true });
+      } else {
+        ui.showToast('已收藏到“我喜欢”');
+      }
     } catch {
       ui.showToast('收藏失败，请检查网络或登录状态');
     }
@@ -2804,7 +2934,10 @@ export const usePlayerStore = defineStore('player', () => {
     lyrics,
     lyricsLoading,
     recentPlays,
+    localFavorites,
+    localFavoriteKeys,
     favoriteHashes,
+    isSongFavorite,
     isCurrentFavorite,
     sleepTimerMode,
     sleepRemainingSec,
@@ -2844,6 +2977,7 @@ export const usePlayerStore = defineStore('player', () => {
     recoverOnNetworkRestored,
     resetAllAudioEffects,
     syncNativeContextAndCatalog,
+    syncCarBrowseCollections,
     reconcileNativeStateFromService,
     getInterpolatedTimeMs,
   };

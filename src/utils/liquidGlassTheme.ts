@@ -81,12 +81,16 @@ export function computeLiquidGlassVars(
     if (isDark) {
       return {
         '--lg-blur': '0px',
+        '--lg-blur-control': '0px',
+        '--lg-blur-panel': '0px',
+        '--lg-blur-surface': '0px',
         '--lg-sat': '100%',
         '--lg-bright': '1',
         '--lg-contrast': '1',
         '--lg-veil-opacity': '1',
         '--lg-border-width': '0.5px',
         '--lg-outer-ring': '0 0 0 0.5px rgba(255, 255, 255, 0.08)',
+        '--lg-prism-rim': 'none',
         '--glass-bg': 'rgba(24, 24, 29, 0.99)',
         '--glass-border': 'rgba(255, 255, 255, 0.10)',
         '--sticky-glass-bg': 'rgba(12, 12, 16, 0.99)',
@@ -102,12 +106,16 @@ export function computeLiquidGlassVars(
     }
     return {
       '--lg-blur': '0px',
+      '--lg-blur-control': '0px',
+      '--lg-blur-panel': '0px',
+      '--lg-blur-surface': '0px',
       '--lg-sat': '100%',
       '--lg-bright': '1',
       '--lg-contrast': '1',
       '--lg-veil-opacity': '1',
       '--lg-border-width': '0.5px',
       '--lg-outer-ring': '0 0 0 0.5px rgba(15, 23, 42, 0.09)',
+      '--lg-prism-rim': 'none',
       '--glass-bg': 'rgba(255, 255, 255, 0.99)',
       '--glass-border': 'rgba(15, 23, 42, 0.10)',
       '--sticky-glass-bg': 'rgba(255, 255, 255, 0.99)',
@@ -130,18 +138,22 @@ export function computeLiquidGlassVars(
     };
     if (isDark) {
       return {
-        '--lg-blur': '28px',
-        '--lg-sat': '160%',
-        '--lg-bright': '1.04',
-        '--lg-contrast': '1.02',
-        '--lg-veil-opacity': '0.52',
+        '--lg-blur': '32px',
+        '--lg-blur-control': '26px',
+        '--lg-blur-panel': '32px',
+        '--lg-blur-surface': '44px',
+        '--lg-sat': '175%',
+        '--lg-bright': '1.02',
+        '--lg-contrast': '1.01',
+        '--lg-veil-opacity': '0.90',
         '--lg-border-width': '1px',
         '--lg-outer-ring': '0 0 0 0.5px rgba(255, 255, 255, 0.10)',
-        '--glass-bg': 'rgba(32, 34, 42, 0.80)',
+        '--lg-prism-rim': 'inset 0 1px 0 rgba(255, 255, 255, 0.14)',
+        '--glass-bg': 'rgba(30, 32, 40, 0.88)',
         '--glass-border': 'rgba(255, 255, 255, 0.14)',
-        '--sticky-glass-bg': 'rgba(14, 15, 20, 0.88)',
-        '--lg-capsule-bg': 'linear-gradient(180deg, rgba(44, 46, 56, 0.82) 0%, rgba(26, 28, 36, 0.74) 100%)',
-        '--lg-surface-bg': 'linear-gradient(155deg, rgba(40, 42, 52, 0.78) 0%, rgba(24, 26, 34, 0.70) 100%)',
+        '--sticky-glass-bg': 'rgba(14, 15, 20, 0.92)',
+        '--lg-capsule-bg': 'linear-gradient(180deg, rgba(42, 44, 54, 0.90) 0%, rgba(24, 26, 34, 0.86) 100%)',
+        '--lg-surface-bg': 'linear-gradient(155deg, rgba(38, 40, 50, 0.88) 0%, rgba(22, 24, 32, 0.84) 100%)',
         '--lg-specular': 'inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -0.5px 0 rgba(0, 0, 0, 0.26)',
         '--lg-active-pill': 'linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.10) 100%)',
         '--lg-active-pill-border': 'rgba(255, 255, 255, 0.16)',
@@ -151,91 +163,107 @@ export function computeLiquidGlassVars(
       };
     }
     return {
-      '--lg-blur': '28px',
-      '--lg-sat': '165%',
-      '--lg-bright': '1.02',
+      '--lg-blur': '32px',
+      '--lg-blur-control': '26px',
+      '--lg-blur-panel': '32px',
+      '--lg-blur-surface': '44px',
+      '--lg-sat': '175%',
+      '--lg-bright': '1.01',
       '--lg-contrast': '1.01',
-      '--lg-veil-opacity': '0.52',
+      '--lg-veil-opacity': '0.90',
       '--lg-border-width': '1px',
       '--lg-outer-ring': '0 0 0 0.5px rgba(15, 23, 42, 0.11)',
-      '--glass-bg': 'rgba(252, 253, 255, 0.82)',
-      '--glass-border': 'rgba(255, 255, 255, 0.78)',
-      '--sticky-glass-bg': 'rgba(255, 255, 255, 0.88)',
-      '--lg-capsule-bg': 'linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(244, 247, 254, 0.78) 100%)',
-      '--lg-surface-bg': 'linear-gradient(155deg, rgba(255, 255, 255, 0.84) 0%, rgba(242, 246, 253, 0.74) 100%)',
-      '--lg-specular': 'inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(15, 23, 42, 0.05)',
-      '--lg-active-pill': 'linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(238, 243, 253, 0.78) 100%)',
+      '--lg-prism-rim': 'inset 0 1px 0 rgba(255, 255, 255, 0.90)',
+      '--glass-bg': 'rgba(252, 253, 255, 0.90)',
+      '--glass-border': 'rgba(255, 255, 255, 0.86)',
+      '--sticky-glass-bg': 'rgba(255, 255, 255, 0.92)',
+      '--lg-capsule-bg': 'linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(246, 248, 253, 0.88) 100%)',
+      '--lg-surface-bg': 'linear-gradient(155deg, rgba(255, 255, 255, 0.90) 0%, rgba(244, 247, 253, 0.86) 100%)',
+      '--lg-specular': 'inset 0 1px 0 rgba(255, 255, 255, 0.92), inset 0 -1px 0 rgba(15, 23, 42, 0.05)',
+      '--lg-active-pill': 'linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(238, 243, 253, 0.88) 100%)',
       '--lg-active-pill-border': 'rgba(15, 23, 42, 0.08)',
-      '--lg-active-pill-shadow': '0 2px 8px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92)',
-      '--pill-shadow': '0 11px 28px rgba(15, 23, 42, 0.10), 0 3px 9px rgba(15, 23, 42, 0.05)',
+      '--lg-active-pill-shadow': '0 2px 8px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95)',
+      '--pill-shadow': '0 11px 28px rgba(15, 23, 42, 0.11), 0 3px 9px rgba(15, 23, 42, 0.05)',
       ...fluidFrosted,
     };
   }
 
   if (preset === 'crystal') {
-    // Flagship iOS 26 Crystal Optical Lens: vivid refraction + sculpted 1px specular rim + outer micro-contour
+    // Authentic Apple iOS 26 Frosted-Crystal Liquid Glass:
+    // 30px blur + 0.80/0.82 bottom fade veil + creamy-crystal body eliminates underlying text ghosting
+    // while preserving crisp specular rim lighting and luminous depth.
     const fluidCrystal = {
       '--lg-fluid-btn-bg':
-        'linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.09) 50%, rgba(255, 255, 255, 0.15) 100%)',
+        'linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.11) 50%, rgba(255, 255, 255, 0.17) 100%)',
       '--lg-fluid-btn-border': 'rgba(255, 255, 255, 0.34)',
       '--lg-fluid-btn-shadow':
-        'inset 0 1.25px 0 rgba(255, 255, 255, 0.44), inset 0 -1px 0 rgba(145, 190, 255, 0.22), 0 8px 24px rgba(0, 0, 0, 0.28)',
+        'inset 0 1.25px 0 rgba(255, 255, 255, 0.44), inset 0 -1px 0 rgba(145, 190, 255, 0.20), 0 8px 24px rgba(0, 0, 0, 0.28)',
     };
     if (isDark) {
       return {
-        '--lg-blur': '16px',
-        '--lg-sat': '240%',
-        '--lg-bright': '1.18',
-        '--lg-contrast': '1.06',
-        '--lg-veil-opacity': '0.06',
+        '--lg-blur': '30px',
+        '--lg-blur-control': '24px',
+        '--lg-blur-panel': '30px',
+        '--lg-blur-surface': '46px',
+        '--lg-sat': '195%',
+        '--lg-bright': '1.08',
+        '--lg-contrast': '1.03',
+        '--lg-veil-opacity': '0.86',
         '--lg-border-width': '1px',
-        '--lg-outer-ring': '0 0 0 0.5px rgba(0, 0, 0, 0.65)',
-        '--glass-bg': 'rgba(34, 40, 56, 0.34)',
-        '--glass-border': 'rgba(220, 235, 255, 0.30)',
-        '--sticky-glass-bg': 'rgba(14, 16, 26, 0.58)',
+        '--lg-outer-ring': '0 0 0 0.5px rgba(0, 0, 0, 0.62)',
+        '--lg-prism-rim':
+          'inset 0 1.25px 0 rgba(205, 230, 255, 0.30), inset 0 -1px 0 rgba(255, 195, 220, 0.14)',
+        '--glass-bg': 'rgba(28, 30, 38, 0.84)',
+        '--glass-border': 'rgba(255, 255, 255, 0.20)',
+        '--sticky-glass-bg': 'rgba(14, 15, 22, 0.88)',
         '--lg-capsule-bg':
-          'linear-gradient(180deg, rgba(84, 94, 122, 0.44) 0%, rgba(24, 28, 42, 0.24) 48%, rgba(46, 54, 78, 0.36) 100%)',
+          'linear-gradient(180deg, rgba(44, 47, 58, 0.90) 0%, rgba(24, 26, 34, 0.83) 52%, rgba(34, 37, 48, 0.86) 100%)',
         '--lg-surface-bg':
-          'linear-gradient(160deg, rgba(78, 88, 114, 0.40) 0%, rgba(22, 26, 38, 0.22) 50%, rgba(42, 50, 72, 0.32) 100%)',
+          'linear-gradient(160deg, rgba(42, 45, 56, 0.88) 0%, rgba(22, 24, 32, 0.81) 52%, rgba(32, 35, 46, 0.84) 100%)',
         '--lg-specular':
-          'inset 0 1.25px 0 rgba(255, 255, 255, 0.44), inset 0 -1px 0 rgba(145, 190, 255, 0.22), inset 0 0 14px rgba(255, 255, 255, 0.06)',
+          'inset 0 1.25px 0 rgba(215, 235, 255, 0.32), inset 0 -1px 0 rgba(255, 196, 224, 0.14), inset 0 0 14px rgba(175, 210, 255, 0.06)',
         '--lg-active-pill':
-          'linear-gradient(180deg, rgba(255, 255, 255, 0.30) 0%, rgba(205, 224, 255, 0.14) 52%, rgba(255, 255, 255, 0.20) 100%)',
-        '--lg-active-pill-border': 'rgba(255, 255, 255, 0.34)',
+          'linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(220, 232, 255, 0.12) 52%, rgba(255, 255, 255, 0.16) 100%)',
+        '--lg-active-pill-border': 'rgba(255, 255, 255, 0.22)',
         '--lg-active-pill-shadow':
-          '0 6px 18px rgba(0, 0, 0, 0.42), inset 0 1.25px 0 rgba(255, 255, 255, 0.48), inset 0 -1px 0 rgba(145, 190, 255, 0.22)',
-        '--pill-shadow': '0 18px 46px rgba(0, 0, 0, 0.64), 0 4px 14px rgba(0, 0, 0, 0.36)',
+          '0 4px 14px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.30)',
+        '--pill-shadow': '0 14px 36px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.32)',
         ...fluidCrystal,
       };
     }
     return {
-      '--lg-blur': '16px',
-      '--lg-sat': '245%',
-      '--lg-bright': '1.07',
-      '--lg-contrast': '1.06',
-      '--lg-veil-opacity': '0.06',
+      '--lg-blur': '30px',
+      '--lg-blur-control': '24px',
+      '--lg-blur-panel': '30px',
+      '--lg-blur-surface': '46px',
+      '--lg-sat': '195%',
+      '--lg-bright': '1.03',
+      '--lg-contrast': '1.02',
+      '--lg-veil-opacity': '0.84',
       '--lg-border-width': '1px',
-      '--lg-outer-ring': '0 0 0 0.5px rgba(15, 23, 42, 0.14)',
-      '--glass-bg': 'rgba(250, 252, 255, 0.42)',
+      '--lg-outer-ring': '0 0 0 0.5px rgba(15, 23, 42, 0.11)',
+      '--lg-prism-rim':
+        'inset 0 1.25px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(120, 160, 235, 0.14)',
+      '--glass-bg': 'rgba(252, 253, 255, 0.86)',
       '--glass-border': 'rgba(255, 255, 255, 0.92)',
-      '--sticky-glass-bg': 'rgba(255, 255, 255, 0.62)',
+      '--sticky-glass-bg': 'rgba(255, 255, 255, 0.88)',
       '--lg-capsule-bg':
-        'linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(235, 243, 255, 0.34) 46%, rgba(246, 250, 255, 0.50) 100%)',
+        'linear-gradient(180deg, rgba(255, 255, 255, 0.91) 0%, rgba(246, 249, 255, 0.83) 52%, rgba(252, 253, 255, 0.88) 100%)',
       '--lg-surface-bg':
-        'linear-gradient(160deg, rgba(255, 255, 255, 0.58) 0%, rgba(234, 242, 255, 0.30) 48%, rgba(245, 249, 255, 0.46) 100%)',
+        'linear-gradient(160deg, rgba(255, 255, 255, 0.89) 0%, rgba(244, 248, 255, 0.81) 52%, rgba(250, 252, 255, 0.86) 100%)',
       '--lg-specular':
-        'inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(120, 148, 210, 0.20), inset 0 0 12px rgba(255, 255, 255, 0.28)',
+        'inset 0 1.25px 0 rgba(255, 255, 255, 0.98), inset 0 -1px 0 rgba(110, 152, 230, 0.15), inset 0 0 12px rgba(255, 255, 255, 0.28)',
       '--lg-active-pill':
-        'linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(238, 245, 255, 0.56) 52%, rgba(255, 255, 255, 0.76) 100%)',
-      '--lg-active-pill-border': 'rgba(255, 255, 255, 0.94)',
+        'linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(242, 246, 255, 0.84) 52%, rgba(255, 255, 255, 0.90) 100%)',
+      '--lg-active-pill-border': 'rgba(15, 23, 42, 0.08)',
       '--lg-active-pill-shadow':
-        '0 4px 14px rgba(15, 23, 42, 0.13), 0 0 0 0.5px rgba(15, 23, 42, 0.08), inset 0 1.5px 0 rgba(255, 255, 255, 0.98)',
-      '--pill-shadow': '0 16px 40px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08)',
+        '0 3px 10px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.98)',
+      '--pill-shadow': '0 12px 32px rgba(15, 23, 42, 0.13), 0 3px 10px rgba(15, 23, 42, 0.06)',
       ...fluidCrystal,
     };
   }
 
-  // 'liquid' — Apple iOS 26 Standard Sculpted Translucent Glass (rich body + luminous rim + legible on all pages)
+  // 'liquid' — Apple iOS 26 Balanced Translucent Glass (refined readability + subtle background glow)
   const fluidLiquid = {
     '--lg-fluid-btn-bg':
       'linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.10) 52%, rgba(255, 255, 255, 0.14) 100%)',
@@ -245,54 +273,64 @@ export function computeLiquidGlassVars(
   };
   if (isDark) {
     return {
-      '--lg-blur': '24px',
-      '--lg-sat': '210%',
-      '--lg-bright': '1.12',
-      '--lg-contrast': '1.05',
-      '--lg-veil-opacity': '0.16',
+      '--lg-blur': '26px',
+      '--lg-blur-control': '20px',
+      '--lg-blur-panel': '26px',
+      '--lg-blur-surface': '42px',
+      '--lg-sat': '195%',
+      '--lg-bright': '1.08',
+      '--lg-contrast': '1.03',
+      '--lg-veil-opacity': '0.70',
       '--lg-border-width': '1px',
       '--lg-outer-ring': '0 0 0 0.5px rgba(0, 0, 0, 0.58)',
-      '--glass-bg': 'rgba(38, 42, 56, 0.54)',
-      '--glass-border': 'rgba(255, 255, 255, 0.22)',
-      '--sticky-glass-bg': 'rgba(14, 15, 23, 0.72)',
+      '--lg-prism-rim':
+        'inset 0 1px 0 rgba(195, 224, 255, 0.30), inset 0 -1px 0 rgba(255, 190, 218, 0.14)',
+      '--glass-bg': 'rgba(32, 35, 46, 0.72)',
+      '--glass-border': 'rgba(255, 255, 255, 0.20)',
+      '--sticky-glass-bg': 'rgba(14, 15, 23, 0.80)',
       '--lg-capsule-bg':
-        'linear-gradient(180deg, rgba(68, 74, 96, 0.60) 0%, rgba(28, 31, 44, 0.42) 48%, rgba(44, 48, 66, 0.52) 100%)',
+        'linear-gradient(180deg, rgba(52, 56, 70, 0.76) 0%, rgba(26, 28, 38, 0.68) 52%, rgba(38, 42, 54, 0.72) 100%)',
       '--lg-surface-bg':
-        'linear-gradient(160deg, rgba(62, 68, 88, 0.56) 0%, rgba(26, 29, 40, 0.38) 50%, rgba(40, 44, 60, 0.48) 100%)',
+        'linear-gradient(160deg, rgba(48, 52, 66, 0.74) 0%, rgba(24, 26, 36, 0.66) 52%, rgba(36, 40, 52, 0.70) 100%)',
       '--lg-specular':
-        'inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(145, 190, 255, 0.14), inset 0 0 10px rgba(255, 255, 255, 0.04)',
+        'inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(145, 190, 255, 0.12), inset 0 0 10px rgba(255, 255, 255, 0.04)',
       '--lg-active-pill':
-        'linear-gradient(180deg, rgba(255, 255, 255, 0.25) 0%, rgba(210, 224, 255, 0.12) 54%, rgba(255, 255, 255, 0.17) 100%)',
-      '--lg-active-pill-border': 'rgba(255, 255, 255, 0.26)',
+        'linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(210, 224, 255, 0.12) 54%, rgba(255, 255, 255, 0.16) 100%)',
+      '--lg-active-pill-border': 'rgba(255, 255, 255, 0.22)',
       '--lg-active-pill-shadow':
-        '0 4px 14px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.36)',
-      '--pill-shadow': '0 16px 42px rgba(0, 0, 0, 0.58), 0 4px 12px rgba(0, 0, 0, 0.34)',
+        '0 4px 14px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.30)',
+      '--pill-shadow': '0 14px 36px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.32)',
       ...fluidLiquid,
     };
   }
   return {
-    '--lg-blur': '24px',
-    '--lg-sat': '215%',
-    '--lg-bright': '1.04',
-    '--lg-contrast': '1.03',
-    '--lg-veil-opacity': '0.16',
+    '--lg-blur': '26px',
+    '--lg-blur-control': '20px',
+    '--lg-blur-panel': '26px',
+    '--lg-blur-surface': '42px',
+    '--lg-sat': '195%',
+    '--lg-bright': '1.03',
+    '--lg-contrast': '1.02',
+    '--lg-veil-opacity': '0.72',
     '--lg-border-width': '1px',
-    '--lg-outer-ring': '0 0 0 0.5px rgba(15, 23, 42, 0.12)',
-    '--glass-bg': 'rgba(252, 253, 255, 0.62)',
+    '--lg-outer-ring': '0 0 0 0.5px rgba(15, 23, 42, 0.11)',
+    '--lg-prism-rim':
+      'inset 0 1.25px 0 rgba(255, 255, 255, 0.94), inset 0 -1px 0 rgba(120, 155, 225, 0.16)',
+    '--glass-bg': 'rgba(252, 253, 255, 0.76)',
     '--glass-border': 'rgba(255, 255, 255, 0.88)',
-    '--sticky-glass-bg': 'rgba(255, 255, 255, 0.76)',
+    '--sticky-glass-bg': 'rgba(255, 255, 255, 0.84)',
     '--lg-capsule-bg':
-      'linear-gradient(180deg, rgba(255, 255, 255, 0.74) 0%, rgba(240, 245, 255, 0.56) 48%, rgba(248, 251, 255, 0.66) 100%)',
+      'linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(244, 248, 255, 0.72) 52%, rgba(250, 252, 255, 0.78) 100%)',
     '--lg-surface-bg':
-      'linear-gradient(160deg, rgba(255, 255, 255, 0.70) 0%, rgba(238, 244, 255, 0.52) 48%, rgba(247, 250, 255, 0.62) 100%)',
+      'linear-gradient(160deg, rgba(255, 255, 255, 0.80) 0%, rgba(242, 246, 255, 0.70) 52%, rgba(248, 251, 255, 0.76) 100%)',
     '--lg-specular':
-      'inset 0 1.25px 0 rgba(255, 255, 255, 0.94), inset 0 -1px 0 rgba(120, 148, 210, 0.15), inset 0 0 10px rgba(255, 255, 255, 0.22)',
+      'inset 0 1.25px 0 rgba(255, 255, 255, 0.94), inset 0 -1px 0 rgba(120, 148, 210, 0.14), inset 0 0 10px rgba(255, 255, 255, 0.22)',
     '--lg-active-pill':
-      'linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(240, 246, 255, 0.68) 54%, rgba(255, 255, 255, 0.82) 100%)',
-    '--lg-active-pill-border': 'rgba(255, 255, 255, 0.92)',
+      'linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(240, 246, 255, 0.80) 54%, rgba(255, 255, 255, 0.88) 100%)',
+    '--lg-active-pill-border': 'rgba(15, 23, 42, 0.08)',
     '--lg-active-pill-shadow':
-      '0 3px 12px rgba(15, 23, 42, 0.11), 0 0 0 0.5px rgba(15, 23, 42, 0.07), inset 0 1.25px 0 rgba(255, 255, 255, 0.96)',
-    '--pill-shadow': '0 14px 36px rgba(15, 23, 42, 0.13), 0 3px 10px rgba(15, 23, 42, 0.06)',
+      '0 3px 10px rgba(15, 23, 42, 0.10), inset 0 1.25px 0 rgba(255, 255, 255, 0.96)',
+    '--pill-shadow': '0 12px 32px rgba(15, 23, 42, 0.12), 0 3px 10px rgba(15, 23, 42, 0.06)',
     ...fluidLiquid,
   };
 }

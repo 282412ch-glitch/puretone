@@ -130,6 +130,9 @@ export interface PersistedSettings {
   connectPhoneHostMigratedV285?: boolean;
   connectExclusivePlayback?: boolean;
   connectContinuePromptEnabled?: boolean;
+  enableSplashAnimation?: boolean;
+  homeShowQuickSearch?: boolean;
+  mobileHiddenTabs?: string[];
 }
 
 const STORAGE_KEY = 'settings.v1';
@@ -196,6 +199,9 @@ const DEFAULTS: PersistedSettings = {
   desktopHiddenSidebarItems: [],
   desktopPinnedPluginIds: [],
   desktopUnpinnedPluginIds: [],
+  enableSplashAnimation: false,
+  homeShowQuickSearch: false,
+  mobileHiddenTabs: [],
 };
 
 export function sanitizeDesktopUiScale(raw: unknown): number {
@@ -415,6 +421,9 @@ export const useSettingsStore = defineStore('settings', () => {
   const connectPhoneHostMigratedV285 = ref<boolean>(true);
   const connectExclusivePlayback = ref<boolean>(true);
   const connectContinuePromptEnabled = ref<boolean>(true);
+  const enableSplashAnimation = ref<boolean>(DEFAULTS.enableSplashAnimation ?? false);
+  const homeShowQuickSearch = ref<boolean>(DEFAULTS.homeShowQuickSearch ?? false);
+  const mobileHiddenTabs = ref<string[]>([]);
 
   function applyDesktopVisualPrefs() {
     if (typeof document === 'undefined' || !isDesktopUiMode()) return;
@@ -741,6 +750,15 @@ export const useSettingsStore = defineStore('settings', () => {
       typeof saved.connectExclusivePlayback === 'boolean' ? saved.connectExclusivePlayback : true;
     connectContinuePromptEnabled.value =
       typeof saved.connectContinuePromptEnabled === 'boolean' ? saved.connectContinuePromptEnabled : true;
+    enableSplashAnimation.value =
+      typeof saved.enableSplashAnimation === 'boolean'
+        ? saved.enableSplashAnimation
+        : (DEFAULTS.enableSplashAnimation ?? false);
+    homeShowQuickSearch.value =
+      typeof saved.homeShowQuickSearch === 'boolean'
+        ? saved.homeShowQuickSearch
+        : (DEFAULTS.homeShowQuickSearch ?? false);
+    mobileHiddenTabs.value = [];
     if (isDesktopRuntime()) {
       void tauriSystemBridge.setCloseToTray(desktopCloseToTray.value).catch(() => {});
     }
@@ -844,6 +862,9 @@ export const useSettingsStore = defineStore('settings', () => {
       connectAllowControlled,
       connectExclusivePlayback,
       connectContinuePromptEnabled,
+      enableSplashAnimation,
+      homeShowQuickSearch,
+      mobileHiddenTabs,
     ],
     () => {
       applyDesktopVisualPrefs();
@@ -875,7 +896,20 @@ export const useSettingsStore = defineStore('settings', () => {
   );
 
   function exportSnapshot(): PersistedSettings {
-    return {
+    function isMobileTabVisible(_tabId: string): boolean {
+    // Keep all 3 Apple Music core tabs permanently accessible (Home / Library / Search)
+    return true;
+  }
+
+  function toggleMobileTab(_tabId: string) {
+    mobileHiddenTabs.value = [];
+  }
+
+  function resetMobileTabs() {
+    mobileHiddenTabs.value = [];
+  }
+
+  return {
       appearance: appearance.value,
       accentMode: accentMode.value,
       liquidGlassPreset: sanitizeLiquidGlassPreset(liquidGlassPreset.value),
@@ -942,6 +976,9 @@ export const useSettingsStore = defineStore('settings', () => {
       connectPhoneHostMigratedV285: connectPhoneHostMigratedV285.value,
       connectExclusivePlayback: connectExclusivePlayback.value,
       connectContinuePromptEnabled: connectContinuePromptEnabled.value,
+      enableSplashAnimation: enableSplashAnimation.value,
+      homeShowQuickSearch: homeShowQuickSearch.value,
+      mobileHiddenTabs: [],
     };
   }
 
@@ -1094,6 +1131,13 @@ export const useSettingsStore = defineStore('settings', () => {
     if (typeof saved.connectContinuePromptEnabled === 'boolean') {
       connectContinuePromptEnabled.value = saved.connectContinuePromptEnabled;
     }
+    if (typeof saved.enableSplashAnimation === 'boolean') {
+      enableSplashAnimation.value = saved.enableSplashAnimation;
+    }
+    if (typeof saved.homeShowQuickSearch === 'boolean') {
+      homeShowQuickSearch.value = saved.homeShowQuickSearch;
+    }
+    mobileHiddenTabs.value = [];
     applyThemeClass();
     applyLiquidGlassToDocument(liquidGlassPreset.value, isDark.value);
     applyLocaleToDocument(resolveEffectiveLocale(locale.value));
@@ -1230,6 +1274,19 @@ export const useSettingsStore = defineStore('settings', () => {
     void echoSystem.kvSetJson(STORAGE_KEY, exportSnapshot());
   }
 
+  function isMobileTabVisible(_tabId: string): boolean {
+    // Keep all 3 Apple Music core tabs permanently accessible (Home / Library / Search)
+    return true;
+  }
+
+  function toggleMobileTab(_tabId: string) {
+    mobileHiddenTabs.value = [];
+  }
+
+  function resetMobileTabs() {
+    mobileHiddenTabs.value = [];
+  }
+
   return {
     appearance,
     accentMode,
@@ -1303,6 +1360,12 @@ export const useSettingsStore = defineStore('settings', () => {
     connectAllowControlled,
     connectExclusivePlayback,
     connectContinuePromptEnabled,
+    enableSplashAnimation,
+    homeShowQuickSearch,
+    mobileHiddenTabs,
+    isMobileTabVisible,
+    toggleMobileTab,
+    resetMobileTabs,
     setDesktopAmbientTint,
     setDesktopCloseToTray,
     setDesktopUiScale,

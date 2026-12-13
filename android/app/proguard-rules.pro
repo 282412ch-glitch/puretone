@@ -19,3 +19,10 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# SuperLyricApi 4.0 (Binder AIDL & 3.x legacy Parcelable)
+-keep class com.hchen.superlyricapi.** { *; }
+
+# Lyric-Getter-Api 6.0.0 (Xposed-hookable stub methods)
+-keep class cn.lyric.getter.api.API { *; }
+-keep class cn.lyric.getter.api.data.** { *; }

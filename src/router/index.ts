@@ -68,6 +68,12 @@ const router = createRouter({
       meta: { tab: 'library', depth: 1, title: 'Recent' },
     },
     {
+      path: '/cloud',
+      name: 'cloud',
+      component: () => import('@/views/CloudView.vue'),
+      meta: { tab: 'library', depth: 1, title: 'Cloud' },
+    },
+    {
       path: '/artist/:id',
       name: 'artist',
       component: () => import('@/views/ArtistDetailView.vue'),

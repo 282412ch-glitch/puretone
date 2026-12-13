@@ -319,6 +319,71 @@ export function formatVerifiedQualityTag(
   }
 }
 
+const PRIV_URL_QUALITIES: readonly string[] = [
+  '128',
+  '320',
+  'flac',
+  'high',
+  'multitrack',
+  'viper_atmos',
+  'viper_tape',
+  'viper_clear',
+  'super',
+];
+
+const QUALITY_TIER_RANK: Record<AudioQuality, number> = {
+  '128': 1,
+  '320': 2,
+  flac: 3,
+  high: 4,
+};
+
+/**
+ * Picks the exact URL matching `desiredQuality` from KuGou `/v6/priv_url` (`/song/url/new`)
+ * where `url[]` aligns index-by-index with `PRIV_URL_QUALITIES` (derived from `md3Music` `apply_quality`).
+ * Never blindly grabs `urls[0]` (which is 128k MP3!) when FLAC / Hi-Res is requested.
+ */
+export function pickPrivUrlForQuality(body: any, desiredQuality: AudioQuality): string {
+  const firstItem = Array.isArray(body?.data) ? body.data[0] : body?.data;
+  const rawUrlField = firstItem?.url ?? body?.url;
+  if (typeof rawUrlField === 'string') {
+    const clean = rawUrlField.trim();
+    return /^https?:\/\//i.test(clean) ? clean : '';
+  }
+  if (Array.isArray(rawUrlField) && rawUrlField.length > 0) {
+    const list = rawUrlField.map((v: unknown) => (typeof v === 'string' ? v.trim() : ''));
+    const valid = (u: string) => /^https?:\/\//i.test(u);
+    if (list.length === 1) {
+      return valid(list[0]) ? list[0] : '';
+    }
+    const desiredIdx = PRIV_URL_QUALITIES.indexOf(desiredQuality);
+    if (desiredIdx >= 0) {
+      let idx = Math.min(desiredIdx, list.length - 1);
+      while (idx >= 0) {
+        if (valid(list[idx])) return list[idx];
+        idx -= 1;
+      }
+    }
+    // Fallback: pick highest valid index within standard 128..high range or any valid URL
+    for (let i = Math.min(3, list.length - 1); i >= 0; i -= 1) {
+      if (valid(list[i])) return list[i];
+    }
+    return list.find(valid) || '';
+  }
+  const fallback = extractUrlsFromPayload(body);
+  return fallback[0] || '';
+}
+
+/**
+ * Intercepts KuGou `fail_process: ['buy']` responses (which return a 30s VIP preview URL
+ * for paid tiers) so higher-tier probes cleanly fall through instead of short-circuiting.
+ */
+export function hasBuyFailProcess(body: any): boolean {
+  const firstItem = Array.isArray(body?.data) ? body.data[0] : body?.data;
+  const fp = body?.fail_process ?? firstItem?.fail_process;
+  return Array.isArray(fp) && fp.some((x) => String(x || '').toLowerCase() === 'buy');
+}
+
 export function isTrialSnippet(
   body: any,
   expectedDurationSec: number,
@@ -488,8 +553,10 @@ export async function resolvePlayableStream(
   }
 
   // 1. Official KuGou catalog resolution
+  // Never blindly skip official probes on `song.isGray` — KuGou Concept Edition allows
+  // favorited no-copyright tracks to unlock natively via `ppage_id=356753938`!
   let fallbackTrial: ResolvedStream | null = null;
-  const skipOfficialRetries = forcePluginFallback || Boolean(song.isGray && enablePluginFallback);
+  const skipOfficialRetries = forcePluginFallback;
 
   if (song.hash && !skipOfficialRetries) {
     let hashes: ExtractedQualityHashes = {
@@ -522,7 +589,11 @@ export async function resolvePlayableStream(
                 hashes = extractQualityHashesFromPrivilege(refreshedPriv.body, { ...song, hash: catalogHash });
                 privResolved = true;
               }
-            } else if (probeUrls.length > 0 && !isTrialSnippet(probeRes?.body, song.duration, '128', probeUrls[0])) {
+            } else if (
+              preferredQuality === '128' &&
+              probeUrls.length > 0 &&
+              !isTrialSnippet(probeRes?.body, song.duration, '128', probeUrls[0])
+            ) {
               const verified = formatVerifiedQualityTag(probeRes?.body, '128', probeUrls[0], song.duration);
               const recoveredStream: ResolvedStream = {
                 url: probeUrls[0],
@@ -559,74 +630,123 @@ export async function resolvePlayableStream(
       attempts.push({ hash, quality, label, useNew });
     };
 
-    // Each quality tier STRICTLY uses its own real hash (never mislabeling 128k as 320k/FLAC/Hi-Res!)
+    // High-tier lossless priority (aligned with md3Music):
+    // Try BOTH `/v6/priv_url` (which honors `vip_token` & returns indexed qualities array) AND `/v5/url`
+    // for Hi-Res / FLAC BEFORE falling back to 320k / 128k so downloads & VIP playback never prematurely downgrade!
     if (preferredQuality === 'high') {
-      pushAttempt(hashes.high, 'high', 'high');
-      pushAttempt(hashes.flac, 'flac', 'flac');
-      pushAttempt(hashes.ogg320, '320', '320');
-      pushAttempt(hashes.mp3320, '320', '320');
+      pushAttempt(hashes.high || catalogHash, 'high', 'high', true);
+      pushAttempt(hashes.high, 'high', 'high', false);
+      pushAttempt(hashes.flac || catalogHash, 'flac', 'flac', true);
+      pushAttempt(hashes.flac, 'flac', 'flac', false);
+      pushAttempt(hashes.ogg320, '320', '320', false);
+      pushAttempt(hashes.mp3320, '320', '320', false);
+      pushAttempt(hashes.mp3320 || catalogHash, '320', '320', true);
     } else if (preferredQuality === 'flac') {
-      pushAttempt(hashes.flac, 'flac', 'flac');
-      pushAttempt(hashes.ogg320, '320', '320');
-      pushAttempt(hashes.mp3320, '320', '320');
+      pushAttempt(hashes.flac || catalogHash, 'flac', 'flac', true);
+      pushAttempt(hashes.flac, 'flac', 'flac', false);
+      pushAttempt(hashes.ogg320, '320', '320', false);
+      pushAttempt(hashes.mp3320, '320', '320', false);
+      pushAttempt(hashes.mp3320 || catalogHash, '320', '320', true);
     } else if (preferredQuality === '320') {
-      pushAttempt(hashes.ogg320, '320', '320');
-      pushAttempt(hashes.mp3320, '320', '320');
+      pushAttempt(hashes.ogg320, '320', '320', false);
+      pushAttempt(hashes.mp3320, '320', '320', false);
+      pushAttempt(hashes.mp3320 || catalogHash, '320', '320', true);
     }
 
-    pushAttempt(hashes.ogg128, '128', '128');
-    pushAttempt(hashes.mp3128 || song.hash, '128', '128');
-    pushAttempt(song.hash, '', '128');
-
-    // v6 priv_url fallback using the highest available REAL hash & its TRUE tier label
-    let bestNewHash: string | undefined = song.hash;
-    let bestNewTier: AudioQuality = '128';
-    if (preferredQuality === 'high' && hashes.high) {
-      bestNewHash = hashes.high;
-      bestNewTier = 'high';
-    } else if ((preferredQuality === 'high' || preferredQuality === 'flac') && hashes.flac) {
-      bestNewHash = hashes.flac;
-      bestNewTier = 'flac';
-    } else if (preferredQuality !== '128' && (hashes.ogg320 || hashes.mp3320)) {
-      bestNewHash = hashes.ogg320 || hashes.mp3320;
-      bestNewTier = '320';
-    } else if (hashes.ogg128 || hashes.mp3128) {
-      bestNewHash = hashes.ogg128 || hashes.mp3128;
-      bestNewTier = '128';
-    }
-    pushAttempt(bestNewHash, bestNewTier, bestNewTier, true);
+    pushAttempt(hashes.ogg128, '128', '128', false);
+    pushAttempt(hashes.mp3128 || catalogHash, '128', '128', false);
+    pushAttempt(catalogHash, '', '128', false);
+    pushAttempt(catalogHash, '128', '128', true);
 
     const urlMetaOpts = { albumId: song.albumId, albumAudioId: song.mixSongId };
+    const desiredRank = QUALITY_TIER_RANK[preferredQuality] || 1;
+    let bestOfficial: ResolvedStream | null = null;
 
     for (const attempt of attempts) {
       try {
         const res = attempt.useNew
           ? await kugouApi.getSongUrlNew(attempt.hash, attempt.quality, { albumAudioId: song.mixSongId })
           : await kugouApi.getSongUrl(attempt.hash, attempt.quality, urlMetaOpts);
-        const urls = extractUrlsFromPayload(res?.body);
-        if (urls.length === 0) continue;
+        const chosenUrl = attempt.useNew
+          ? pickPrivUrlForQuality(res?.body, attempt.label)
+          : extractUrlsFromPayload(res?.body)[0] || '';
+        if (!chosenUrl) continue;
 
-        const verified = formatVerifiedQualityTag(res?.body, attempt.label, urls[0], song.duration);
-        const trial = isTrialSnippet(res?.body, song.duration, verified.quality, urls[0]);
+        // Intercept KuGou `fail_process: ['buy']` on higher-tier probes (returns 30s preview URL)
+        if (hasBuyFailProcess(res?.body) && attempt.label !== '128') {
+          continue;
+        }
+
+        const verified = formatVerifiedQualityTag(res?.body, attempt.label, chosenUrl, song.duration);
+        const trial = isTrialSnippet(res?.body, song.duration, verified.quality, chosenUrl);
         const effectiveAvail = availableQualities?.length
           ? Array.from(new Set<AudioQuality>([...availableQualities, verified.quality]))
           : undefined;
         const candidate: ResolvedStream = {
-          url: urls[0],
+          url: chosenUrl,
           quality: verified.quality,
           sourceTag: verified.sourceTag,
           isUnblocked: false,
           cacheKey: trial ? undefined : buildAudioCacheKey(song, verified.quality, verified.sourceTag, false),
           availableQualities: effectiveAvail,
         };
-        if (!trial) {
-          setCachedResolvedStream(song, preferredQuality, candidate);
-          return candidate;
+        if (trial) {
+          if (!fallbackTrial) fallbackTrial = candidate;
+          continue;
         }
-        if (!fallbackTrial) fallbackTrial = candidate;
+        const candRank = QUALITY_TIER_RANK[candidate.quality] || 1;
+        if (!bestOfficial || candRank > (QUALITY_TIER_RANK[bestOfficial.quality] || 0)) {
+          bestOfficial = candidate;
+        }
+        // Satisfied requested quality (or attempt already stepped down to <= candidate quality) -> return immediately!
+        if (candRank >= desiredRank || candRank >= (QUALITY_TIER_RANK[attempt.label] || 1)) {
+          // Only keep hunting if we haven't met desiredRank AND there are still higher-tier attempts left ahead
+          const remainingBetter =
+            candRank < desiredRank &&
+            attempts
+              .slice(attempts.indexOf(attempt) + 1)
+              .some((rem) => (QUALITY_TIER_RANK[rem.label] || 1) > candRank);
+          if (!remainingBetter) {
+            setCachedResolvedStream(song, preferredQuality, bestOfficial);
+            return bestOfficial;
+          }
+        }
       } catch {
         // continue
       }
+    }
+
+    if (bestOfficial) {
+      setCachedResolvedStream(song, preferredQuality, bestOfficial);
+      return bestOfficial;
+    }
+
+    // 1b. KuGou Concept Edition Official Favorite-Page Unlock (`ppage_id=356753938`, md3Music / EchoMusic parity):
+    // Tracks favorited in the user's KuGou account can unlock full official playback even when marked no-copyright/gray!
+    // Must execute BEFORE external unblock plugins and BEFORE 30s trial snippets.
+    try {
+      const favUnlockRes = await kugouApi.getSongUrl(catalogHash, '', {
+        albumId: song.albumId,
+        albumAudioId: song.mixSongId,
+        ppageId: '356753938',
+      });
+      const favUrl = extractUrlsFromPayload(favUnlockRes?.body)[0] || '';
+      if (favUrl && !isTrialSnippet(favUnlockRes?.body, song.duration, '128', favUrl)) {
+        const verified = formatVerifiedQualityTag(favUnlockRes?.body, '128', favUrl, song.duration);
+        const tag = song.isGray ? `官方收藏解锁 · ${verified.sourceTag}` : verified.sourceTag;
+        const unlocked: ResolvedStream = {
+          url: favUrl,
+          quality: verified.quality,
+          sourceTag: tag,
+          isUnblocked: false,
+          cacheKey: buildAudioCacheKey(song, verified.quality, tag, false),
+          availableQualities,
+        };
+        setCachedResolvedStream(song, preferredQuality, unlocked);
+        return unlocked;
+      }
+    } catch {
+      // fall through cleanly to external audio.resolver plugins
     }
   }
 

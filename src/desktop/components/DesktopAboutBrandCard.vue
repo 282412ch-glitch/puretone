@@ -15,6 +15,7 @@ import { echoSystem } from '@/native/echoSystem';
 import {
   APP_AUTHOR,
   APP_REPO_URL,
+  FALLBACK_APP_VERSION,
   getCurrentAppVersion,
 } from '@/services/update/updateService';
 import { usePluginsStore } from '@/stores/plugins';
@@ -29,13 +30,13 @@ const ui = useUiStore();
 const settings = useSettingsStore();
 const plugins = usePluginsStore();
 
-const appVersion = ref('2.8.0');
+const appVersion = ref(FALLBACK_APP_VERSION);
 const showChangelog = ref(false);
 
 const currentChangelogBody = computed(() => extractVersionChangelog(changelogMd, appVersion.value));
 
 onMounted(async () => {
-  appVersion.value = await getCurrentAppVersion().catch(() => '2.8.0');
+  appVersion.value = await getCurrentAppVersion().catch(() => FALLBACK_APP_VERSION);
 });
 
 async function openUrl(url: string) {
@@ -249,6 +250,26 @@ async function copyDiagnostics() {
 
     <!-- Diagnostics, Changelog & Compliance Inset Group -->
     <section class="dt-settings-group">
+      <button
+        type="button"
+        class="w-full dt-settings-row bg-transparent border-0 text-left cursor-pointer hover:bg-[var(--dt-hover-row)] transition-colors"
+        data-desktop-github-star-cta
+        @click="openUrl(APP_REPO_URL)"
+      >
+        <div class="flex items-center gap-3 min-w-0">
+          <span class="dt-icon-badge" style="background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)">
+            <span class="text-[14px] leading-none">★</span>
+          </span>
+          <div>
+            <div class="text-[13.5px] font-semibold text-[var(--text-primary)]">喜欢弥音？去 GitHub 点颗 Star 支持开源</div>
+            <div class="text-[11.5px] text-[var(--text-secondary)]">完全免费无广告 · HaydenXue/puretone</div>
+          </div>
+        </div>
+        <span class="px-3 h-7 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] text-[11.5px] font-semibold inline-flex items-center gap-1 shrink-0">
+          <span>点亮 Star</span>
+          <Icon :icon="iconExternalLink" class="w-3 h-3" />
+        </span>
+      </button>
       <button
         type="button"
         class="w-full dt-settings-row bg-transparent border-0 text-left cursor-pointer hover:bg-[var(--dt-hover-row)] transition-colors"

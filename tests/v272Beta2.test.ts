@@ -117,7 +117,7 @@ describe('MELUNE v2.7.2-beta.2 Unified Wave A + Wave B Release', () => {
     const registryPath = path.resolve(process.cwd(), '../melune-plugins/melune-registry.json');
     if (fs.existsSync(registryPath)) {
       const registry = validateRegistryIndex(JSON.parse(fs.readFileSync(registryPath, 'utf8')));
-      expect(registry.plugins).toHaveLength(10);
+      expect(registry.plugins).toHaveLength(11);
       expect(registry.plugins.some((p) => p.id === 'melune-audio-match' && p.version === '2.0.1')).toBe(true);
       expect(registry.plugins.some((p) => p.id === 'melune-karaoke')).toBe(false);
       expect(registry.plugins.some((p) => p.id === 'melune-local-music' && p.version === '2.5.0')).toBe(true);
@@ -160,11 +160,11 @@ describe('MELUNE v2.7.2-beta.2 Unified Wave A + Wave B Release', () => {
     }
 
     const pkg = JSON.parse(read('package.json')) as { version: string };
-    expect(pkg.version).toBe('2.8.2');
-    expect(FALLBACK_APP_VERSION).toBe('2.8.2');
+    expect(pkg.version).toBe('2.8.3-beta.1');
+    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.1');
     const gradle = read('android/app/build.gradle');
-    expect(gradle).toContain('versionCode 71');
-    expect(gradle).toContain('versionName "2.8.2"');
+    expect(gradle).toContain('versionCode 72');
+    expect(gradle).toContain('versionName "2.8.3-beta.1"');
 
     const notes = extractVersionChangelog(read('CHANGELOG.md'), '2.7.2-beta.2');
     expect(notes).toContain('melune-audio-match@1.0.0');

@@ -18,6 +18,7 @@ data class NativeKugouSession(
     val mid: String = "",
     val userid: String = "",
     val token: String = "",
+    val vipToken: String = "",
     val vipType: Int = 0,
     val quality: String = "320",
     val fmMode: String = "normal",
@@ -285,14 +286,25 @@ object NativeTrackResolver {
 
         var trialFallback: ResolvedNativeStream? = null
 
-        // 2. Primary /v5/url attempts across quality tiers
+        // 2a. Prioritize `/v6/priv_url` for VIP Hi-Res / FLAC (honors vip_token + indexed qualities array!)
+        val wantsLossless = session.quality.equals("high", true) || session.quality.equals("flac", true)
+        if (wantsLossless && tiers.isNotEmpty()) {
+            val bestTier = tiers.first()
+            val v6Priority = requestV6PrivUrl(client, enrichedTrack, bestTier.second, bestTier.first, session)
+            if (v6Priority != null) {
+                if (!v6Priority.isTrial) return v6Priority
+                if (trialFallback == null) trialFallback = v6Priority
+            }
+        }
+
+        // 2b. Primary /v5/url attempts across quality tiers
         for ((tierQuality, tierHash) in tiers) {
             val stream = requestV5TrackUrl(client, enrichedTrack, tierHash, tierQuality, session) ?: continue
             if (!stream.isTrial) return stream
             if (trialFallback == null) trialFallback = stream
         }
 
-        // 2b. Empty-quality /v5/url fallback (matches urlResolver.ts:562)
+        // 2c. Empty-quality /v5/url fallback
         if (enrichedTrack.hash.trim().length >= 16) {
             val emptyQ = requestV5TrackUrl(client, enrichedTrack, enrichedTrack.hash.trim(), "", session)
             if (emptyQ != null) {
@@ -301,12 +313,29 @@ object NativeTrackResolver {
             }
         }
 
-        // 3. Secondary /v6/priv_url fallback (matches urlResolver.ts:580 / song_url_new.js)
-        val bestTier = tiers.first()
-        val v6Stream = requestV6PrivUrl(client, enrichedTrack, bestTier.second, bestTier.first, session)
-        if (v6Stream != null) {
-            if (!v6Stream.isTrial) return v6Stream
-            if (trialFallback == null) trialFallback = v6Stream
+        // 2d. Official KuGou Concept favorite-page unlock (`ppage_id=356753938`) for favorited no-copyright tracks
+        if (enrichedTrack.hash.trim().length >= 16) {
+            val favUnlock = requestV5TrackUrl(
+                client,
+                enrichedTrack,
+                enrichedTrack.hash.trim(),
+                "",
+                session,
+                ppageIdOverride = "356753938",
+            )
+            if (favUnlock != null && !favUnlock.isTrial) {
+                return favUnlock
+            }
+        }
+
+        // 3. Secondary /v6/priv_url fallback when not already tried above
+        if (!wantsLossless) {
+            val bestTier = tiers.first()
+            val v6Stream = requestV6PrivUrl(client, enrichedTrack, bestTier.second, bestTier.first, session)
+            if (v6Stream != null) {
+                if (!v6Stream.isTrial) return v6Stream
+                if (trialFallback == null) trialFallback = v6Stream
+            }
         }
 
         return if (allowTrial) trialFallback else null
@@ -515,6 +544,7 @@ object NativeTrackResolver {
         targetHash: String,
         quality: String,
         session: NativeKugouSession,
+        ppageIdOverride: String? = null,
     ): ResolvedNativeStream? {
         return try {
             val cleanHash = targetHash.trim().lowercase()
@@ -546,7 +576,7 @@ object NativeTrackResolver {
             params["cmd"] = "26"
             params["pidversion"] = "3001"
             params["IsFreePart"] = "0"
-            params["ppage_id"] = "356753938,823673182,96745191"
+            params["ppage_id"] = ppageIdOverride ?: "356753938,823673182,96748519"
             params["cdnBackup"] = "1"
             params["module"] = ""
             params["key"] = signKey(cleanHash, mid, userid.ifEmpty { "0" }, LITE_APPID, isLite = true)
@@ -623,11 +653,11 @@ object NativeTrackResolver {
                         put("pid", "411")
                         put("pidversion", "3001")
                         put("priv_vip_type", "6")
-                        put("viptoken", "")
+                        put("viptoken", session.vipToken.trim())
                     },
                 )
                 put("userid", userid)
-                put("vip", session.vipType)
+                put("vip", if (session.vipType > 0) session.vipType else if (session.vipToken.isNotBlank()) 6 else 0)
             }
             val bodyStr = bodyJson.toString()
 
@@ -675,16 +705,44 @@ object NativeTrackResolver {
         preferredQuality: String,
     ): ResolvedNativeStream? {
         if (rawJson.isBlank()) return null
-        val urlMatches = Regex(""""(https?://[^"\\]+\.(?:flac|ogg|mp3|m4a|aac|wav)[^"\\]*|https?://[^"\\]+/[^"\\]+)"""")
+        val desiredIdx = when (preferredQuality.lowercase()) {
+            "high" -> 3
+            "flac" -> 2
+            "320" -> 1
+            else -> 0
+        }
+        val urlArrayMatch = Regex(""""url"\s*:\s*\[([^\]]*)\]""").find(rawJson)
+        val indexedUrls: List<String> = if (urlArrayMatch != null) {
+            Regex(""""([^"]*)"""")
+                .findAll(urlArrayMatch.groupValues[1])
+                .map { it.groupValues[1].replace("\\/", "/").trim() }
+                .toList()
+        } else {
+            emptyList()
+        }
+        val chosenFromIndex: String? = if (indexedUrls.size > 1) {
+            var idx = desiredIdx.coerceAtMost(indexedUrls.lastIndex)
+            var found: String? = null
+            while (idx >= 0) {
+                val u = indexedUrls[idx]
+                if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
+                    found = u
+                    break
+                }
+                idx -= 1
+            }
+            found
+        } else {
+            indexedUrls.firstOrNull { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        }
+        val chosen = chosenFromIndex ?: Regex(""""(https?://[^"\\]+\.(?:flac|ogg|mp3|m4a|aac|wav)[^"\\]*|https?://[^"\\]+/[^"\\]+)"""")
             .findAll(rawJson)
             .map { it.groupValues[1].replace("\\/", "/") }
-            .filter { u ->
+            .firstOrNull { u ->
                 !u.contains(".jpg", true) &&
                     !u.contains(".png", true) &&
                     !u.contains(".webp", true)
-            }
-            .toList()
-        val chosen = urlMatches.firstOrNull() ?: return null
+            } ?: return null
         val isFreeFlag = Regex(""""is_free_part"\s*:\s*1(?:\D|$)|"free_part"\s*:\s*1(?:\D|$)|"is_try_listen"\s*:\s*1(?:\D|$)""")
             .containsMatchIn(rawJson)
         val rawDur = Regex(""""(?:timeLength|timelength|duration)"\s*:\s*(\d+)""")

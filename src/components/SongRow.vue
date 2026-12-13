@@ -50,9 +50,7 @@ const isCurrent = computed(
   () => Boolean(player.currentSong && player.currentSong.id === props.song.id && player.currentSong.hash === props.song.hash),
 );
 
-const isFavorited = computed(() =>
-  Boolean(props.song.hash && player.favoriteHashes.has(props.song.hash.toLowerCase())),
-);
+const isFavorited = computed(() => player.isSongFavorite(props.song));
 
 const swipeX = ref(0);
 const swiping = ref(false);
@@ -242,19 +240,10 @@ onUnmounted(() => {
         <Icon v-if="selected" :icon="iconCheck" class="w-3.5 h-3.5" />
       </div>
 
-      <div
-        v-if="showIndex && index !== undefined && showCover"
-        class="w-6 text-center text-[13.5px] font-semibold tabular-nums shrink-0"
-        :class="isCurrent ? 'am-accent-text' : 'text-[var(--text-secondary)]'"
-        data-song-rank-index
-      >
-        {{ index + 1 }}
-      </div>
-
       <div v-if="showCover" class="song-cover" data-song-cover>
         <img v-if="song.coverUrl" :src="song.coverUrl" :alt="song.title" loading="lazy" class="w-full h-full object-cover" />
         <div v-else class="w-full h-full flex items-center justify-center bg-[var(--bg-subtle)] text-[var(--text-tertiary)]">
-          <Icon :icon="iconMusic" class="w-5 h-5" />
+          <Icon :icon="iconMusic" class="w-4.5 h-4.5" />
         </div>
         <div v-if="isCurrent" class="song-playing-overlay">
           <div class="eq-bars" :class="{ paused: !player.isPlaying }">
@@ -263,10 +252,26 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <!-- Apple Music iOS Top 100 Rankings Order: Flush-Left Cover -> Compact Bold Rank Numeral -> Title/Artist -->
       <div
-        v-else-if="index !== undefined"
-        class="w-7 flex items-center justify-center text-center text-[14px] font-medium tabular-nums shrink-0"
-        :class="isCurrent ? 'am-accent-text font-semibold' : 'text-[var(--text-secondary)]'"
+        v-if="showIndex && index !== undefined && showCover"
+        class="w-6 text-center text-[14.5px] tabular-nums shrink-0"
+        :class="
+          isCurrent
+            ? 'am-accent-text font-extrabold'
+            : index < 3
+              ? 'am-accent-text font-bold'
+              : 'text-[var(--text-secondary)] font-semibold'
+        "
+        data-song-rank-index
+      >
+        {{ index + 1 }}
+      </div>
+
+      <div
+        v-else-if="!showCover && index !== undefined"
+        class="w-6 flex items-center justify-center text-center text-[13.5px] font-medium tabular-nums shrink-0"
+        :class="isCurrent ? 'am-accent-text font-semibold' : 'text-[var(--text-tertiary)]'"
         data-song-track-index
       >
         <div v-if="isCurrent" class="eq-bars eq-bars-accent" :class="{ paused: !player.isPlaying }">
@@ -278,19 +283,18 @@ onUnmounted(() => {
       <div class="song-row-body flex-1 min-w-0 py-2.5 am-hairline-b flex items-center gap-2">
         <div class="flex-1 min-w-0">
           <div
-            class="text-[16px] font-medium truncate leading-snug"
+            class="text-[15.5px] font-medium truncate leading-snug tracking-[-0.01em]"
             :class="[
               isCurrent ? 'am-accent-text font-semibold' : 'text-[var(--text-primary)]',
-              song.isGray ? 'opacity-70' : '',
+              song.isGray ? 'opacity-55' : '',
             ]"
           >
             {{ song.title }}
           </div>
           <div class="flex items-center gap-1.5 mt-0.5 min-w-0">
-            <span v-if="song.hashFlac" class="am-badge">{{ t('song.lossless') }}</span>
             <span v-if="song.isGray" class="am-badge am-badge-gray">{{ t('song.unblockTag') }}</span>
-            <span class="text-[13px] text-[var(--text-secondary)] truncate">
-              {{ song.artist }}<template v-if="song.album"> · {{ song.album }}</template>
+            <span class="text-[12.5px] text-[var(--text-secondary)] truncate leading-tight">
+              {{ song.artist }}
             </span>
           </div>
         </div>
@@ -361,9 +365,9 @@ onUnmounted(() => {
   z-index: 1;
   display: flex;
   align-items: center;
-  min-height: 60px;
-  gap: 12px;
-  padding: 0 20px;
+  min-height: 58px;
+  gap: 11px;
+  padding: 0 18px;
   cursor: pointer;
   background-color: var(--bg-canvas);
   transition: transform 260ms var(--spring-snappy), background-color 140ms ease;
@@ -379,12 +383,13 @@ onUnmounted(() => {
 
 .song-cover {
   position: relative;
-  width: 48px;
-  height: 48px;
-  border-radius: 10px;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
   overflow: hidden;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  border: 0.5px solid rgba(128, 128, 128, 0.16);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
 .song-playing-overlay {

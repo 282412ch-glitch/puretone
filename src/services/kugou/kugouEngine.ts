@@ -258,6 +258,79 @@ const moduleLoaders: Record<string, () => Promise<{ default?: KugouModuleFn } | 
   '/login/wx/create': () => import('@kugou/module/login_wx_create.js'),
   '/login/wx/check': () => import('@kugou/module/login_wx_check.js'),
   '/login/openplat': () => import('@kugou/module/login_openplat.js'),
+  '/login/device': async () => ({
+    default: async (params, useAxios) => {
+      const utilMod = (await import('@kugou/util/index.js')) as Record<string, any>;
+      const util = utilMod.default || utilMod;
+      const clienttime_ms = Date.now();
+      const cookie = (params?.cookie as Record<string, unknown>) || {};
+      const token = String(params?.token || cookie.token || '');
+      const userid = Number(params?.userid || cookie.userid || 0) || 0;
+      const encrypt = util.cryptoAesEncrypt({ token });
+      const dataMap = {
+        plat: 1,
+        userid,
+        clienttime_ms,
+        pk: util.cryptoRSAEncrypt({ clienttime_ms, key: encrypt.key }).toUpperCase(),
+        params: encrypt.str,
+      };
+      return useAxios({
+        baseURL: 'https://userinfoservice.kugou.com',
+        url: '/v2/get_dev',
+        encryptType: 'android',
+        method: 'POST',
+        data: dataMap,
+        cookie,
+      });
+    },
+  }),
+  '/login/device/kick': async () => ({
+    default: async (params, useAxios) => {
+      const utilMod = (await import('@kugou/util/index.js')) as Record<string, any>;
+      const util = utilMod.default || utilMod;
+      const cookie = (params?.cookie as Record<string, unknown>) || {};
+      const rawToken = String(params?.token || cookie.token || '');
+      const userid = Number(params?.userid || cookie.userid || 0) || 0;
+      const mid = String(cookie.KUGOU_API_MID || params?.mid || '');
+      const dfid = String(params?.dfid || cookie.dfid || '-');
+      const uuid = String(params?.uuid || cookie.uuid || '-');
+
+      // Pure-JS RSA_NO_PADDING via node-forge (safe on Android WebView & Desktop, zero Node crypto dep)
+      const encrypted = util.cryptoRSAEncrypt(`moc.uoguk.59::${rawToken}`, util.publicLiteRasKey).toUpperCase();
+      const token = `h5${encrypted}`;
+
+      const effAppid = util.appid;
+      const effClientver = util.clientver;
+      const clienttime = Date.now();
+      const dataMap = {
+        appid: effAppid,
+        clientver: effClientver,
+        clienttime,
+        mid,
+        uuid,
+        dfid,
+        plat: 1,
+        userid,
+        token,
+        srcappid: util.srcappid,
+        t_mid: params?.t_mid || mid,
+        t: params?.t ?? '',
+        t_appid: params?.t_appid ?? effAppid,
+        t_clientver: params?.t_clientver ?? effClientver,
+      };
+
+      const signature = util.signatureWebParams(dataMap);
+      return useAxios({
+        url: '/loginservice/v1/dev_logout',
+        method: 'GET',
+        params: { ...dataMap, signature },
+        cookie,
+        clearDefaultParams: true,
+        notSignature: true,
+        headers: { Host: 'gateway.kugou.com' },
+      });
+    },
+  }),
   '/user/detail': () => import('@kugou/module/user_detail.js'),
   '/user/vip/detail': () => import('@kugou/module/user_vip_detail.js'),
   '/user/batch/union/vipinfo': () => import('@kugou/module/user_batch_union_vipinfo.js'),
@@ -294,9 +367,62 @@ const moduleLoaders: Record<string, () => Promise<{ default?: KugouModuleFn } | 
   '/search': () => import('@kugou/module/search.js'),
   '/search/hot': () => import('@kugou/module/search_hot.js'),
   '/search/suggest': () => import('@kugou/module/search_suggest.js'),
-  '/user/playlist': () => import('@kugou/module/user_playlist.js'),
+  '/user/playlist': async () => ({
+    default: (params, useAxios) => {
+      const cookie = (params?.cookie as Record<string, unknown>) || {};
+      const useridStr = String(cookie.userid || params?.userid || '0').trim() || '0';
+      const useridNum = Number(useridStr) || 0;
+      const token = String(cookie.token || params?.token || '');
+      const dataMap = {
+        userid: useridStr,
+        token,
+        total_ver: 979,
+        type: Number(params?.type ?? 2) || 2,
+        page: Math.max(1, Number(params?.page || 1) || 1),
+        pagesize: Math.max(1, Number(params?.pagesize || 30) || 30),
+      };
+      return useAxios({
+        url: '/v7/get_all_list',
+        encryptType: 'android',
+        method: 'post',
+        data: dataMap,
+        params: { plat: 1, userid: useridNum, token },
+        cookie,
+        headers: { 'x-router': 'cloudlist.service.kugou.com' },
+      });
+    },
+  }),
   '/playlist/detail': () => import('@kugou/module/playlist_detail.js'),
-  '/playlist/add': () => import('@kugou/module/playlist_add.js'),
+  '/playlist/add': async () => ({
+    default: (params, useAxios) => {
+      const cookie = (params?.cookie as Record<string, unknown>) || {};
+      const userid = Number(params?.userid || cookie.userid || 0) || 0;
+      const token = String(params?.token || cookie.token || '');
+      const clienttime = Math.floor(Date.now() / 1000);
+      const ptype = Number(params?.type || 0) || 0;
+      const dataMap = {
+        userid,
+        token,
+        total_ver: 0,
+        name: String(params?.name || ''),
+        type: ptype,
+        source: params?.source === 0 ? 0 : Number(params?.source || 1) || 1,
+        is_pri: ptype === 0 ? Number(params?.is_pri || 0) || 0 : 0,
+        list_create_userid: Number(params?.list_create_userid || 0) || 0,
+        list_create_listid: Number(params?.list_create_listid || 0) || 0,
+        list_create_gid: String(params?.list_create_gid || ''),
+        from_shupinmv: 0,
+      };
+      return useAxios({
+        url: '/cloudlist.service/v5/add_list',
+        data: dataMap,
+        params: ptype === 0 ? { last_time: clienttime, last_area: 'gztx', userid, token } : {},
+        method: 'post',
+        encryptType: 'android',
+        cookie,
+      });
+    },
+  }),
   '/playlist/del': async () => {
     const mod = (await import('@kugou/module/playlist_del.js')) as { default?: KugouModuleFn } | KugouModuleFn;
     const rawFn = (typeof mod === 'function' ? mod : mod.default) as KugouModuleFn;
@@ -324,7 +450,63 @@ const moduleLoaders: Record<string, () => Promise<{ default?: KugouModuleFn } | 
   '/user/history': () => import('@kugou/module/user_history.js'),
   '/privilege/lite': () => import('@kugou/module/privilege_lite.js'),
   '/song/url': () => import('@kugou/module/song_url.js'),
-  '/song/url/new': () => import('@kugou/module/song_url_new.js'),
+  '/song/url/new': async () => ({
+    default: async (params, useAxios) => {
+      const utilMod = (await import('@kugou/util/index.js')) as Record<string, any>;
+      const util = utilMod.default || utilMod;
+      const cookie = (params?.cookie as Record<string, unknown>) || {};
+      const effAppid = util.appid;
+      const vip_token = String(params?.vip_token || cookie.vip_token || '');
+      const token = String(params?.token || cookie.token || '');
+      const clienttime_ms = Date.now();
+      const userid = Number(params?.userid || cookie.userid || '0') || 0;
+      const dfid = String(params?.dfid || cookie.dfid || util.randomString(24));
+      const rawVipType = Number(cookie.vip_type || params?.vipType || 0) || 0;
+      const vip_type = rawVipType > 0 ? rawVipType : vip_token ? 6 : 0;
+
+      const dataMap = {
+        area_code: '1',
+        behavior: 'play',
+        qualities: ['128', '320', 'flac', 'high', 'multitrack', 'viper_atmos', 'viper_tape', 'viper_clear', 'super'],
+        resource: {
+          album_audio_id: params.album_audio_id,
+          collect_list_id: '3',
+          collect_time: clienttime_ms,
+          hash: params.hash,
+          id: 0,
+          page_id: 1,
+          type: 'audio',
+        },
+        token,
+        tracker_param: {
+          all_m: 1,
+          auth: '',
+          is_free_part: params?.free_part ? 1 : 0,
+          key: util.cryptoMd5(`${params.hash}185672dd44712f60bb1736df5a377e82${effAppid}${cookie.KUGOU_API_MID || ''}${userid}`),
+          module_id: 0,
+          need_climax: 1,
+          need_xcdn: 1,
+          open_time: '',
+          pid: '411',
+          pidversion: '3001',
+          priv_vip_type: '6',
+          viptoken: vip_token,
+        },
+        userid: `${userid}`,
+        vip: vip_type,
+      };
+
+      return useAxios({
+        baseURL: 'https://gateway.kugou.com',
+        url: '/v6/priv_url',
+        method: 'POST',
+        data: dataMap,
+        encryptType: 'android',
+        headers: { 'x-router': 'tracker.kugou.com' },
+        cookie: Object.assign({}, { dfid }, cookie),
+      });
+    },
+  }),
   '/song/url/magic': async () => ({
     default: (params, useAxios) => {
       const magicSet = new Set(['piano', 'acappella', 'subwoofer', 'ancient', 'dj', 'surnay']);
@@ -467,9 +649,41 @@ const moduleLoaders: Record<string, () => Promise<{ default?: KugouModuleFn } | 
   '/team/join': () => import('@kugou/module/team_join.js'),
   '/team/my/status': () => import('@kugou/module/team_my_status.js'),
   '/team/history': () => import('@kugou/module/team_history.js'),
-  '/user/cloud': () => import('@kugou/module/user_cloud.js'),
+  '/user/cloud': async () => {
+    const mod = (await import('@kugou/module/user_cloud.js')) as { default?: KugouModuleFn } | KugouModuleFn;
+    const rawFn = (typeof mod === 'function' ? mod : mod.default) as KugouModuleFn;
+    return {
+      default: (params, useAxios) =>
+        rawFn(params, async (cfg) => {
+          const res = await useAxios(cfg);
+          if (res?.body instanceof ArrayBuffer) {
+            res.body = Buffer.from(new Uint8Array(res.body)) as any;
+          } else if (ArrayBuffer.isView(res?.body) && !Buffer.isBuffer(res?.body)) {
+            const view = res.body as ArrayBufferView;
+            res.body = Buffer.from(view.buffer, view.byteOffset, view.byteLength) as any;
+          }
+          return res;
+        }),
+    };
+  },
   '/user/cloud/url': () => import('@kugou/module/user_cloud_url.js'),
-  '/user/cloud/del': () => import('@kugou/module/user_cloud_del.js'),
+  '/user/cloud/del': async () => {
+    const mod = (await import('@kugou/module/user_cloud_del.js')) as { default?: KugouModuleFn } | KugouModuleFn;
+    const rawFn = (typeof mod === 'function' ? mod : mod.default) as KugouModuleFn;
+    return {
+      default: (params, useAxios) =>
+        rawFn(params, async (cfg) => {
+          const res = await useAxios(cfg);
+          if (res?.body instanceof ArrayBuffer) {
+            res.body = Buffer.from(new Uint8Array(res.body)) as any;
+          } else if (ArrayBuffer.isView(res?.body) && !Buffer.isBuffer(res?.body)) {
+            const view = res.body as ArrayBufferView;
+            res.body = Buffer.from(view.buffer, view.byteOffset, view.byteLength) as any;
+          }
+          return res;
+        }),
+    };
+  },
   '/playlist/import': () => import('@kugou/module/import_playlist.js'),
   '/audio/related': () => import('@kugou/module/audio_related.js'),
   '/top/playlist': () => import('@kugou/module/top_playlist.js'),
@@ -486,7 +700,7 @@ let deviceIdentity: DeviceIdentity | null = null;
 let initPromise: Promise<DeviceIdentity> | null = null;
 let standardDeviceIdentity: DeviceIdentity | null = null;
 let standardInitPromise: Promise<DeviceIdentity> | null = null;
-let activeAuth: { token: string; userid: string; t1?: string } | null = null;
+let activeAuth: { token: string; userid: string; t1?: string; vipType?: number; vipToken?: string } | null = null;
 let verificationHandler: VerificationHandler | null = null;
 
 function randomHex(len: number): string {
@@ -503,8 +717,19 @@ function generateMac(): string {
   return bytes.map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join(':');
 }
 
-export function setActiveKugouAuth(auth: { token: string; userid: string; t1?: string } | null): void {
-  activeAuth = auth && auth.token ? { token: auth.token, userid: String(auth.userid || ''), t1: auth.t1 } : null;
+export function setActiveKugouAuth(
+  auth: { token: string; userid: string; t1?: string; vipType?: number; vipToken?: string } | null,
+): void {
+  activeAuth =
+    auth && auth.token
+      ? {
+          token: auth.token,
+          userid: String(auth.userid || ''),
+          t1: auth.t1,
+          vipType: typeof auth.vipType === 'number' && auth.vipType > 0 ? auth.vipType : undefined,
+          vipToken: auth.vipToken ? String(auth.vipToken).trim() : undefined,
+        }
+      : null;
 }
 
 export function getActiveKugouSessionSnapshot(): {
@@ -512,12 +737,14 @@ export function getActiveKugouSessionSnapshot(): {
   mid: string;
   userid: string;
   token: string;
+  vipToken: string;
 } {
   return {
     dfid: deviceIdentity?.dfid || '-',
     mid: deviceIdentity?.mid || '',
     userid: activeAuth?.userid || '',
     token: activeAuth?.token || '',
+    vipToken: activeAuth?.vipToken || '',
   };
 }
 
@@ -525,14 +752,37 @@ export function setKugouVerificationHandler(handler: VerificationHandler | null)
   verificationHandler = handler;
 }
 
-export function isKugouAuthExpiredResponse(res: { status?: number; body?: any } | null | undefined): boolean {
+export function extractKugouErrorInfo(resOrErr: any): { code: number; message: string; body: Record<string, any> } {
+  const body =
+    resOrErr?.body && typeof resOrErr.body === 'object'
+      ? resOrErr.body
+      : resOrErr?.response?.body && typeof resOrErr.response.body === 'object'
+        ? resOrErr.response.body
+        : resOrErr?.response?.data && typeof resOrErr.response.data === 'object'
+          ? resOrErr.response.data
+          : {};
+  const code = Number(body.error_code ?? body.errcode ?? body.err_code ?? 0) || 0;
+  const rawMsg = String(body.error ?? body.errmsg ?? body.msg ?? resOrErr?.message ?? '').trim();
+  const message =
+    rawMsg && !/^Request failed with status code/i.test(rawMsg)
+      ? code > 0 && !rawMsg.includes(String(code))
+        ? `${rawMsg} (${code})`
+        : rawMsg
+      : code > 0
+        ? `酷狗接口返回错误 (${code})`
+        : rawMsg;
+  return { code, message, body };
+}
+
+export function isKugouAuthExpiredResponse(res: { status?: number; body?: any; response?: any } | null | undefined): boolean {
   if (!res) return false;
   if (res.status === 401) return true;
-  const b = res.body;
+  const b = res.body ?? res.response?.body ?? res.response?.data;
   if (!b || typeof b !== 'object') return false;
   const status = Number(b.status ?? 1);
   const code = Number(b.error_code ?? b.errcode ?? b.err_code ?? 0);
-  if (code === 20018 || code === 20019 || code === 10002 || code === 20001 || code === 20003) {
+  // 20017 = cloudlist auth/token invalid (verified against md3Music/playlist.rs)
+  if (code === 20017 || code === 20018 || code === 20019 || code === 10002 || code === 20001 || code === 20003) {
     return true;
   }
   if (status === 0) {
@@ -621,6 +871,80 @@ export function getDeviceIdentity(): DeviceIdentity | null {
   return deviceIdentity;
 }
 
+/**
+ * Forces a fresh `/register/dev` handshake when `dfid` is missing (`'-'`) or rejected by
+ * KuGou `cloudlist.service.kugou.com`, preserving stable `guid`/`mid` while recovering a real `dfid`.
+ */
+export async function forceRefreshDeviceIdentity(): Promise<DeviceIdentity> {
+  if (!deviceIdentity) {
+    await initKugouEngine();
+  }
+  if (!deviceIdentity) {
+    return initKugouEngine();
+  }
+  try {
+    const regRes = await Promise.race([
+      callKugouRoute('/register/dev', {}, { skipInit: true, skipAuth: true }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+    ]);
+    const returnedDfid = String(regRes?.body?.data?.dfid || '').trim();
+    if (returnedDfid && returnedDfid !== '-') {
+      deviceIdentity = { ...deviceIdentity, dfid: returnedDfid };
+      await echoSystem.kvSetJson(DEVICE_STORAGE_KEY, deviceIdentity);
+    }
+  } catch {
+    // non-fatal
+  }
+  return deviceIdentity;
+}
+
+async function callCloudlistWithSelfHeal(
+  route: string,
+  params: Record<string, unknown>,
+): Promise<KugouApiResponse> {
+  await initKugouEngine();
+  if (!deviceIdentity?.dfid || deviceIdentity.dfid === '-') {
+    await forceRefreshDeviceIdentity();
+  }
+  try {
+    const res = await callKugouRoute(route, params);
+    notifyIfAuthExpired(res);
+    return res;
+  } catch (firstErr: any) {
+    const info = extractKugouErrorInfo(firstErr);
+    // Attempt 1-shot device dfid self-heal (plus /login/token renewal if 20017/auth mismatch) before failing
+    const authExpired = isKugouAuthExpiredResponse(firstErr);
+    let retried = false;
+    try {
+      if (!deviceIdentity?.dfid || deviceIdentity.dfid === '-' || info.code === 20028 || info.code === 20017 || info.code === 20018) {
+        await forceRefreshDeviceIdentity();
+        if (authExpired && activeAuth?.token && activeAuth?.userid) {
+          const refreshRes = await callKugouRoute(
+            '/login/token',
+            { token: activeAuth.token, userid: activeAuth.userid },
+            { authOverride: activeAuth, skipVerification: true },
+          ).catch(() => null);
+          const refreshedToken = String(refreshRes?.body?.data?.token || '').trim();
+          if (refreshedToken) {
+            activeAuth = { ...activeAuth, token: refreshedToken };
+          }
+        }
+        retried = true;
+        const retryRes = await callKugouRoute(route, params);
+        notifyIfAuthExpired(retryRes);
+        return retryRes;
+      }
+    } catch (retryErr: any) {
+      notifyIfAuthExpired(retryErr);
+      throw retryErr;
+    }
+    if (!retried) {
+      notifyIfAuthExpired(firstErr);
+    }
+    throw firstErr;
+  }
+}
+
 export async function initStandardDeviceIdentity(): Promise<DeviceIdentity> {
   if (standardDeviceIdentity && standardDeviceIdentity.dfid && standardDeviceIdentity.dfid !== '-') {
     return standardDeviceIdentity;
@@ -673,7 +997,7 @@ export async function initStandardDeviceIdentity(): Promise<DeviceIdentity> {
 }
 
 export interface KugouCallOptions {
-  authOverride?: { token: string; userid: string; t1?: string } | null;
+  authOverride?: { token: string; userid: string; t1?: string; vipType?: number; vipToken?: string } | null;
   skipAuth?: boolean;
   skipInit?: boolean;
   skipVerification?: boolean;
@@ -742,6 +1066,8 @@ export async function callKugouRoute(
   if (auth?.token) cookie.token = auth.token;
   if (auth?.userid) cookie.userid = String(auth.userid);
   if (auth?.t1) cookie.t1 = auth.t1;
+  if (auth?.vipType && auth.vipType > 0) cookie.vip_type = String(auth.vipType);
+  if (auth?.vipToken) cookie.vip_token = auth.vipToken;
 
   const queryParams: Record<string, unknown> = {
     ...params,
@@ -2138,33 +2464,45 @@ export const kugouApi = {
   },
 
   async getUserPlaylists(): Promise<PlaylistSummary[]> {
-    const res = await callKugouRoute('/user/playlist', { page: 1, pagesize: 100 });
-    notifyIfAuthExpired(res);
-    const totalVer = Number(res?.body?.data?.total_ver ?? 0) || 0;
-    const list = res?.body?.data?.info ?? [];
-    if (!Array.isArray(list)) return [];
-    const activeUid = activeAuth?.userid || '';
-    return list
-      .filter((item: any) => item && !item.is_drop && item.name)
-      .map((item: any) => {
-        const { isFavorite, isOwner, isPrivate } = classifyUserPlaylistOwnership(item, activeUid);
-        return {
-          id: String(item.listid ?? item.global_collection_id ?? ''),
-          listId: item.listid ? String(item.listid) : undefined,
-          globalCollectionId: String(item.global_collection_id ?? ''),
-          name: String(item.name || '未命名歌单'),
-          coverUrl: fixCoverUrl(item.pic || item.img, 400),
-          trackCount: Number(item.count ?? 0),
-          creator: String(item.list_create_username ?? ''),
-          description: String(item.intro ?? ''),
-          isFavorite,
-          isOwner,
-          isPrivate,
-          totalVer,
-          createUserId: item.list_create_userid ? String(item.list_create_userid) : undefined,
-          createListId: item.list_create_listid ? String(item.list_create_listid) : undefined,
-        };
-      });
+    const parseRows = (res: KugouApiResponse): PlaylistSummary[] => {
+      const totalVer = Number(res?.body?.data?.total_ver ?? 0) || 0;
+      const list = res?.body?.data?.info ?? [];
+      if (!Array.isArray(list)) return [];
+      const activeUid = activeAuth?.userid || '';
+      return list
+        .filter((item: any) => item && !item.is_drop && item.name)
+        .map((item: any) => {
+          const { isFavorite, isOwner, isPrivate } = classifyUserPlaylistOwnership(item, activeUid);
+          return {
+            id: String(item.listid ?? item.global_collection_id ?? ''),
+            listId: item.listid ? String(item.listid) : undefined,
+            globalCollectionId: String(item.global_collection_id ?? ''),
+            name: String(item.name || '未命名歌单'),
+            coverUrl: fixCoverUrl(item.pic || item.img, 400),
+            trackCount: Number(item.count ?? 0),
+            creator: String(item.list_create_username ?? ''),
+            description: String(item.intro ?? ''),
+            isFavorite,
+            isOwner,
+            isPrivate,
+            totalVer,
+            createUserId: item.list_create_userid ? String(item.list_create_userid) : undefined,
+            createListId: item.list_create_listid ? String(item.list_create_listid) : undefined,
+          };
+        });
+    };
+
+    try {
+      const res = await callCloudlistWithSelfHeal('/user/playlist', { page: 1, pagesize: 100 });
+      const parsed = parseRows(res);
+      if (parsed.length > 0) return parsed;
+      // Fallback: some KuGou accounts reject large pagesize=100; retry with official pagesize=30
+      const fallbackRes = await callCloudlistWithSelfHeal('/user/playlist', { page: 1, pagesize: 30 });
+      return parseRows(fallbackRes);
+    } catch (err: any) {
+      const info = extractKugouErrorInfo(err);
+      throw new Error(info.message || '同步云端歌单失败');
+    }
   },
 
   async createPlaylist(
@@ -2173,21 +2511,29 @@ export const kugouApi = {
   ): Promise<{ ok: boolean; listId?: string; globalCollectionId?: string; message?: string }> {
     const cleanName = name.trim();
     if (!cleanName) return { ok: false, message: '歌单名称不能为空' };
-    const res = await callKugouRoute('/playlist/add', {
-      name: cleanName,
-      type: 0,
-      source: 1,
-      is_pri: isPrivate ? 1 : 0,
-    });
-    const b = res?.body ?? {};
-    const ok = Number(b.status ?? 0) === 1 || Number(b.error_code ?? b.errcode ?? -1) === 0;
-    const info = b.data?.info ?? b.data ?? {};
-    return {
-      ok,
-      listId: info?.listid ? String(info.listid) : undefined,
-      globalCollectionId: info?.global_collection_id ? String(info.global_collection_id) : undefined,
-      message: String(b.error ?? b.errmsg ?? b.msg ?? '').trim() || undefined,
-    };
+    try {
+      const res = await callCloudlistWithSelfHeal('/playlist/add', {
+        name: cleanName,
+        type: 0,
+        source: 1,
+        is_pri: isPrivate ? 1 : 0,
+      });
+      const b = res?.body ?? {};
+      const ok = Number(b.status ?? 0) === 1 || Number(b.error_code ?? b.errcode ?? -1) === 0;
+      const info = b.data?.info ?? b.data ?? {};
+      return {
+        ok,
+        listId: info?.listid ? String(info.listid) : undefined,
+        globalCollectionId: info?.global_collection_id ? String(info.global_collection_id) : undefined,
+        message: String(b.error ?? b.errmsg ?? b.msg ?? '').trim() || undefined,
+      };
+    } catch (err: any) {
+      const info = extractKugouErrorInfo(err);
+      return {
+        ok: false,
+        message: info.message || '创建歌单失败，请重新登录后重试',
+      };
+    }
   },
 
   async collectPlaylist(options: {
@@ -2496,7 +2842,7 @@ export const kugouApi = {
   async getSongUrl(
     hash: string,
     quality = '',
-    options?: boolean | { freePart?: boolean; albumId?: string | number; albumAudioId?: number },
+    options?: boolean | { freePart?: boolean; albumId?: string | number; albumAudioId?: number; ppageId?: string },
   ) {
     const params: Record<string, unknown> = { hash };
     if (quality) params.quality = quality;
@@ -2506,6 +2852,7 @@ export const kugouApi = {
       if (options.freePart) params.free_part = 1;
       if (options.albumId) params.album_id = options.albumId;
       if (options.albumAudioId) params.album_audio_id = options.albumAudioId;
+      if (options.ppageId) params.ppage_id = options.ppageId;
     }
     return callKugouRoute('/song/url', params);
   },
@@ -3213,6 +3560,101 @@ export const kugouApi = {
       coverUrl,
     };
   },
+
+  async getLoginDevices(): Promise<{
+    devices: Array<{
+      id: string;
+      mid: string;
+      deviceName: string;
+      platform: string;
+      appId: string;
+      clientVer: string;
+      tokenTag: string;
+      loginTime: string;
+      ip: string;
+      isCurrent: boolean;
+    }>;
+    currentMid: string;
+  }> {
+    await initKugouEngine();
+    const currentMid = String(deviceIdentity?.mid || '').trim();
+    const res = await callKugouRoute('/login/device', {});
+    notifyIfAuthExpired(res);
+    const data = res?.body?.data ?? res?.body ?? {};
+    const rawList = Array.isArray(data?.list)
+      ? data.list
+      : Array.isArray(data?.devices)
+        ? data.devices
+        : Array.isArray(data)
+          ? data
+          : [];
+    const devices = rawList
+      .filter((item: any) => item && typeof item === 'object')
+      .map((item: any, idx: number) => {
+        const mid = String(item.mid ?? item.device_id ?? '').trim();
+        const appId = String(item.appid ?? item.t_appid ?? '').trim();
+        const clientVer = String(item.ver ?? item.clientver ?? item.t_clientver ?? '').trim();
+        const tokenTag = String(item.t ?? item.login_token ?? '').trim();
+        const rawTime = item.login_time ?? item.time ?? item.last_login_time ?? '';
+        let loginTime = '';
+        if (typeof rawTime === 'number' && rawTime > 10_000_000) {
+          const ts = rawTime > 1_000_000_000_000 ? rawTime : rawTime * 1000;
+          const d = new Date(ts);
+          loginTime = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        } else {
+          loginTime = String(rawTime || '').trim();
+        }
+        const devName =
+          String(item.dev ?? item.device_name ?? item.device ?? item.name ?? item.model ?? '').trim() ||
+          (appId === '3116' ? '酷狗概念版设备' : '酷狗客户端设备');
+        const platform =
+          String(item.plat_name ?? item.os ?? item.platform ?? '').trim() ||
+          (appId === '3116' ? 'Android 概念版' : appId === '1005' ? 'Android / PC' : '在线设备');
+        const isCurrent = Boolean(
+          item.is_current === 1 ||
+            item.is_self === 1 ||
+            (currentMid && mid && mid.toLowerCase() === currentMid.toLowerCase()),
+        );
+        return {
+          id: `${mid || idx}_${tokenTag || appId}`,
+          mid,
+          deviceName: devName,
+          platform,
+          appId,
+          clientVer,
+          tokenTag,
+          loginTime,
+          ip: String(item.ip ?? item.city ?? item.location ?? '').trim(),
+          isCurrent,
+        };
+      });
+    return { devices, currentMid };
+  },
+
+  async kickLoginDevice(target: {
+    mid: string;
+    tokenTag?: string;
+    appId?: string;
+    clientVer?: string;
+  }): Promise<{ ok: boolean; message?: string }> {
+    try {
+      const res = await callKugouRoute('/login/device/kick', {
+        t_mid: target.mid,
+        t: target.tokenTag || '',
+        t_appid: target.appId || undefined,
+        t_clientver: target.clientVer || undefined,
+      });
+      const b = res?.body ?? {};
+      const ok = Number(b.status ?? 0) === 1 || Number(b.error_code ?? b.errcode ?? -1) === 0;
+      return {
+        ok,
+        message: String(b.error ?? b.errmsg ?? b.msg ?? '').trim() || undefined,
+      };
+    } catch (err: any) {
+      const info = extractKugouErrorInfo(err);
+      return { ok: false, message: info.message || '下线设备失败' };
+    }
+  },
 };
 
 export function extractAccountFromLogin(body: Record<string, any>): AccountProfile | null {
@@ -3225,6 +3667,7 @@ export function extractAccountFromLogin(body: Record<string, any>): AccountProfi
     userid,
     token,
     t1: data?.t1 ? String(data.t1) : undefined,
+    vipToken: data?.vip_token ? String(data.vip_token).trim() || undefined : body?.vip_token ? String(body.vip_token).trim() || undefined : undefined,
     nickname: String(data?.nickname || data?.username || `用户 ${userid}`),
     avatar: fixCoverUrl(data?.pic || data?.avatar || '', 240),
     vipType: Number(data?.vip_type ?? 0),

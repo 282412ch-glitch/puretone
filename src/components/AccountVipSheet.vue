@@ -6,6 +6,7 @@ import iconPlus from '@iconify/icons-tabler/plus';
 import iconTrash from '@iconify/icons-tabler/trash';
 import iconCrown from '@iconify/icons-tabler/crown';
 import iconChevronDown from '@iconify/icons-tabler/chevron-down';
+import iconDevices from '@iconify/icons-tabler/devices';
 import { useAccountsStore } from '@/stores/accounts';
 import { usePluginsStore } from '@/stores/plugins';
 import { useUiStore } from '@/stores/ui';
@@ -17,6 +18,7 @@ import { pluginVisualSurfaceStyle, resolvePluginVisual } from '@/services/plugin
 import ListeningStatsChart from './ListeningStatsChart.vue';
 import PluginHubTab from './PluginHubTab.vue';
 import SettingsTabPanel from './SettingsTabPanel.vue';
+import LoginDevicesSheet from './LoginDevicesSheet.vue';
 
 type ProfileSectionTab = 'profile' | 'plugins' | 'settings';
 
@@ -35,6 +37,7 @@ const activeScrollRef = computed(() => {
   return profileScrollRef.value;
 });
 const showAccountSwitcher = ref(false);
+const devicesSheetOpen = ref(false);
 
 const dragSheet = useDraggableSheet({
   scrollElRef: activeScrollRef,
@@ -162,9 +165,23 @@ const kugouListenDurationLabel = computed(() => {
   const days = Math.floor(mins / 1440);
   const hours = Math.floor((mins % 1440) / 60);
   const remMin = Math.floor(mins % 60);
-  if (days > 0) return t('profile.durDH', { d: days, h: hours });
-  if (hours > 0) return t('profile.durHM', { h: hours, m: remMin });
+  // Concise format (e.g. "73天12时") guarantees zero ellipsis truncation on compact mobile cards!
+  if (days > 0) return hours > 0 ? `${days}天${hours}时` : `${days}天`;
+  if (hours > 0) return remMin > 0 ? `${hours}时${remMin}分` : `${hours}小时`;
   return t('profile.durM', { m: remMin });
+});
+
+const compactMetaLine = computed(() => {
+  const acc = activeAcc.value;
+  if (!acc) return '';
+  const parts: string[] = [`UID ${acc.userid}`];
+  if (shortRegionTag.value) {
+    parts.push(`${genderLabel.value} · ${shortRegionTag.value}`);
+  }
+  if (acc.tvipEndTime) {
+    parts.push(`至 ${acc.tvipEndTime.slice(0, 10)}`);
+  }
+  return parts.join(' · ');
 });
 </script>
 
@@ -272,75 +289,72 @@ const kugouListenDurationLabel = computed(() => {
                   </button>
                 </div>
 
-                <div v-else-if="activeAcc" class="relative z-[1] p-4 space-y-4">
-                  <!-- Identity Header -->
-                  <div class="flex items-center gap-3.5">
-                    <div class="w-15 h-15 rounded-full overflow-hidden profile-hero-avatar shrink-0 shadow-md">
+                <div v-else-if="activeAcc" class="relative z-[1] px-4 py-3.5 space-y-3">
+                  <!-- Compact Apple ID Identity Row (~45% shorter, zero nested bloat) -->
+                  <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 rounded-full overflow-hidden profile-hero-avatar shrink-0 shadow-sm">
                       <img v-if="activeAcc.avatar" :src="activeAcc.avatar" class="w-full h-full object-cover" alt="" />
-                      <div v-else class="w-full h-full flex items-center justify-center text-[20px] font-bold profile-hero-title">
+                      <div v-else class="w-full h-full flex items-center justify-center text-[17px] font-bold profile-hero-title">
                         {{ activeAcc.nickname.slice(0, 1) }}
                       </div>
                     </div>
 
                     <div class="min-w-0 flex-1">
                       <div class="flex items-center gap-1.5 min-w-0">
-                        <span class="text-[19px] font-extrabold profile-hero-title tracking-tight truncate">{{ activeAcc.nickname }}</span>
+                        <span class="text-[17px] font-bold profile-hero-title tracking-tight truncate">{{ activeAcc.nickname }}</span>
                         <span
                           v-if="activeAcc.isVip || activeAcc.tvipEndTime"
-                          class="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold text-white shrink-0 leading-none shadow-xs"
+                          class="px-1.5 py-0.5 rounded-md text-[9.5px] font-extrabold text-white shrink-0 leading-none"
                           style="background: linear-gradient(90deg, #ff453a 0%, #ff9f0a 100%);"
                         >
                           VIP
                         </span>
                       </div>
-
-                      <div class="mt-1 flex items-center flex-wrap gap-1.5">
-                        <span class="px-2 py-0.5 rounded-full profile-hero-pill text-[10.5px] font-semibold tabular-nums">
-                          UID {{ activeAcc.userid }}
-                        </span>
-                        <span
-                          v-if="shortRegionTag"
-                          class="px-2 py-0.5 rounded-full profile-hero-pill text-[10.5px] font-medium"
-                        >
-                          {{ genderLabel }} · {{ regionLabel }}
-                        </span>
-                        <span
-                          v-if="activeAcc.tvipEndTime"
-                          class="text-[10.5px] profile-hero-muted tabular-nums"
-                        >
-                          至 {{ activeAcc.tvipEndTime.slice(0, 10) }}
-                        </span>
+                      <div class="mt-0.5 text-[11.5px] profile-hero-muted tabular-nums truncate">
+                        {{ compactMetaLine }}
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      class="px-2.5 h-8 rounded-full profile-hero-sec-btn text-[12px] font-semibold inline-flex items-center gap-0.5 am-tap shrink-0"
-                      @click="showAccountSwitcher = !showAccountSwitcher"
-                    >
-                      <span>{{ t('profile.switch') }}</span>
-                      <Icon
-                        :icon="iconChevronDown"
-                        class="w-3.5 h-3.5 transition-transform"
-                        :class="{ 'rotate-180': showAccountSwitcher }"
-                      />
-                    </button>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        class="w-8 h-8 rounded-full profile-hero-sec-btn flex items-center justify-center am-tap"
+                        aria-label="登录设备管理"
+                        title="登录设备管理"
+                        data-profile-devices-btn
+                        @click="echoSystem.haptic('light'); devicesSheetOpen = true"
+                      >
+                        <Icon :icon="iconDevices" class="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        class="px-2.5 h-8 rounded-full profile-hero-sec-btn text-[12px] font-semibold inline-flex items-center gap-0.5 am-tap"
+                        @click="showAccountSwitcher = !showAccountSwitcher"
+                      >
+                        <span>{{ t('profile.switch') }}</span>
+                        <Icon
+                          :icon="iconChevronDown"
+                          class="w-3.5 h-3.5 transition-transform"
+                          :class="{ 'rotate-180': showAccountSwitcher }"
+                        />
+                      </button>
+                    </div>
                   </div>
 
                   <!-- Multi-Account Switcher Drawer -->
-                  <div v-if="showAccountSwitcher" class="rounded-[18px] profile-hero-drawer overflow-hidden">
+                  <div v-if="showAccountSwitcher" class="rounded-[16px] profile-hero-drawer overflow-hidden">
                     <div
                       v-for="acc in accounts.accounts"
                       :key="acc.userid"
-                      class="flex items-center gap-2.5 px-3 py-2.5 cursor-pointer profile-hero-drawer-row"
+                      class="flex items-center gap-2.5 px-3 py-2 cursor-pointer profile-hero-drawer-row"
                       @click="echoSystem.haptic('selection'); accounts.switchAccount(acc.userid); showAccountSwitcher = false"
                     >
-                      <div class="w-8 h-8 rounded-full overflow-hidden profile-hero-pill shrink-0">
+                      <div class="w-7.5 h-7.5 rounded-full overflow-hidden profile-hero-pill shrink-0">
                         <img v-if="acc.avatar" :src="acc.avatar" class="w-full h-full object-cover" alt="" />
                       </div>
                       <div class="min-w-0 flex-1">
-                        <div class="text-[13.5px] font-semibold profile-hero-title truncate">{{ acc.nickname }}</div>
-                        <div class="text-[11px] profile-hero-muted truncate">
+                        <div class="text-[13px] font-semibold profile-hero-title truncate">{{ acc.nickname }}</div>
+                        <div class="text-[10.5px] profile-hero-muted truncate">
                           {{ acc.tvipEndTime ? `VIP ${acc.tvipEndTime.slice(0, 10)}` : `UID ${acc.userid}` }}
                         </div>
                       </div>
@@ -355,54 +369,50 @@ const kugouListenDurationLabel = computed(() => {
                     </div>
                     <button
                       type="button"
-                      class="w-full h-10 px-3 flex items-center justify-center gap-1.5 bg-transparent border-0 text-[13px] font-semibold am-accent-text am-tap"
+                      class="w-full h-9.5 px-3 flex items-center justify-center gap-1.5 bg-transparent border-0 text-[12.5px] font-semibold am-accent-text am-tap"
                       @click="ui.loginModalOpen = true"
                     >
-                      <Icon :icon="iconPlus" class="w-4 h-4" />
+                      <Icon :icon="iconPlus" class="w-3.5 h-3.5" />
                       <span>{{ t('profile.addAccount') }}</span>
                     </button>
                   </div>
 
-                  <!-- Primary 3-Column Music Highlights -->
-                  <div class="grid grid-cols-3 gap-2">
-                    <div class="rounded-[16px] profile-hero-tile px-2.5 py-2.5 text-center min-w-0">
-                      <div class="text-[15px] font-extrabold profile-hero-title tabular-nums truncate">
+                  <!-- Clean Open 3-Column Metrics Strip (NO clunky nested white cards, zero truncation!) -->
+                  <div class="grid grid-cols-3 profile-hero-metrics pt-2.5 text-center">
+                    <div class="px-1 min-w-0">
+                      <div class="text-[14px] font-bold profile-hero-title tabular-nums whitespace-nowrap">
                         {{ kugouListenDurationLabel }}
                       </div>
-                      <div class="text-[10.5px] profile-hero-sub mt-0.5 truncate">{{ t('profile.accountListen') }}</div>
+                      <div class="text-[10.5px] profile-hero-muted mt-0.5 truncate">{{ t('profile.accountListen') }}</div>
                     </div>
-                    <div class="rounded-[16px] profile-hero-tile px-2.5 py-2.5 text-center min-w-0">
-                      <div class="text-[15px] font-extrabold profile-hero-title tabular-nums truncate">
+                    <div class="px-1 min-w-0">
+                      <div class="text-[14px] font-bold profile-hero-title tabular-nums whitespace-nowrap">
                         {{ musicAgeLabel }}
                       </div>
-                      <div class="text-[10.5px] profile-hero-sub mt-0.5 truncate">{{ t('profile.musicAge') }}</div>
+                      <div class="text-[10.5px] profile-hero-muted mt-0.5 truncate">{{ t('profile.musicAge') }}</div>
                     </div>
-                    <div class="rounded-[16px] profile-hero-tile px-2.5 py-2.5 text-center min-w-0">
-                      <div class="text-[15px] font-extrabold profile-hero-title tabular-nums truncate">
+                    <div class="px-1 min-w-0">
+                      <div class="text-[14px] font-bold profile-hero-title tabular-nums whitespace-nowrap">
                         Lv.{{ activeAcc.pGrade ?? '--' }}
                       </div>
-                      <div class="text-[10.5px] profile-hero-sub mt-0.5 truncate">{{ t('profile.level') }}</div>
+                      <div class="text-[10.5px] profile-hero-muted mt-0.5 truncate">{{ t('profile.level') }}</div>
                     </div>
                   </div>
 
-                  <!-- Airy 4-Column Social Footer -->
-                  <div class="grid grid-cols-4 profile-hero-social pt-1 text-center">
-                    <div>
-                      <div class="text-[13.5px] font-bold profile-hero-title tabular-nums">{{ activeAcc.friends ?? '--' }}</div>
-                      <div class="text-[10px] profile-hero-muted mt-0.5">{{ t('profile.friends') }}</div>
-                    </div>
-                    <div>
-                      <div class="text-[13.5px] font-bold profile-hero-title tabular-nums">{{ activeAcc.follows ?? '--' }}</div>
-                      <div class="text-[10px] profile-hero-muted mt-0.5">{{ t('profile.follows') }}</div>
-                    </div>
-                    <div>
-                      <div class="text-[13.5px] font-bold profile-hero-title tabular-nums">{{ activeAcc.fans ?? '--' }}</div>
-                      <div class="text-[10px] profile-hero-muted mt-0.5">{{ t('profile.fans') }}</div>
-                    </div>
-                    <div>
-                      <div class="text-[13.5px] font-bold profile-hero-title tabular-nums">{{ activeAcc.visitors ?? '--' }}</div>
-                      <div class="text-[10px] profile-hero-muted mt-0.5">{{ t('profile.visitors') }}</div>
-                    </div>
+                  <!-- Slim Inline Social Summary Line -->
+                  <div class="flex items-center justify-around profile-hero-social-inline pt-2 text-[11.5px] tabular-nums">
+                    <span class="profile-hero-muted">
+                      <strong class="font-semibold profile-hero-title">{{ activeAcc.friends ?? '--' }}</strong> {{ t('profile.friends') }}
+                    </span>
+                    <span class="profile-hero-muted">
+                      <strong class="font-semibold profile-hero-title">{{ activeAcc.follows ?? '--' }}</strong> {{ t('profile.follows') }}
+                    </span>
+                    <span class="profile-hero-muted">
+                      <strong class="font-semibold profile-hero-title">{{ activeAcc.fans ?? '--' }}</strong> {{ t('profile.fans') }}
+                    </span>
+                    <span class="profile-hero-muted">
+                      <strong class="font-semibold profile-hero-title">{{ activeAcc.visitors ?? '--' }}</strong> {{ t('profile.visitors') }}
+                    </span>
                   </div>
                 </div>
               </section>
@@ -485,6 +495,7 @@ const kugouListenDurationLabel = computed(() => {
       </div>
     </div>
   </Transition>
+  <LoginDevicesSheet :open="devicesSheetOpen" @close="devicesSheetOpen = false" />
 </template>
 
 <style scoped>
@@ -564,6 +575,18 @@ const kugouListenDurationLabel = computed(() => {
 
 .profile-hero-drawer-row + .profile-hero-drawer-row,
 .profile-hero-drawer > button {
+  border-top: 0.5px solid var(--ml-hero-divider);
+}
+
+.profile-hero-metrics {
+  border-top: 0.5px solid var(--ml-hero-divider);
+}
+
+.profile-hero-metrics > div + div {
+  border-left: 0.5px solid var(--ml-hero-divider);
+}
+
+.profile-hero-social-inline {
   border-top: 0.5px solid var(--ml-hero-divider);
 }
 

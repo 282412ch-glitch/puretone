@@ -250,6 +250,7 @@ describe('v2.5.0 melune-ext/v1 Plugin Protocol, Sandbox Isolation & Compliance D
       'melune-folia',
       'melune-local-music',
       'melune-lyric-cleaner',
+      'melune-netease-cloud',
       'melune-playlist-import',
       'melune-smart-unblock',
       'melune-song-download',

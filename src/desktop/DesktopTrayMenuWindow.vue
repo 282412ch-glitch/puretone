@@ -60,6 +60,7 @@ function applyPayload(next: Partial<TrayMenuSyncPayload>) {
   state.value = { ...state.value, ...next };
   if (typeof document !== 'undefined') {
     document.documentElement.classList.toggle('dark', Boolean(state.value.dark));
+    syncDocumentBg(Boolean(state.value.dark));
     if (state.value.accentColor) {
       document.documentElement.style.setProperty('--accent', state.value.accentColor);
     }
@@ -137,15 +138,21 @@ function onKeyDown(e: KeyboardEvent) {
   }
 }
 
+function syncDocumentBg(dark: boolean) {
+  if (typeof document === 'undefined') return;
+  const bg = dark ? '#181b24' : '#f8f9fc';
+  document.documentElement.style.background = bg;
+  document.body.style.background = bg;
+  const appEl = document.getElementById('app');
+  if (appEl) appEl.style.background = bg;
+}
+
 onMounted(async () => {
   if (typeof document !== 'undefined') {
-    document.documentElement.classList.add('is-transparent-window');
-    document.documentElement.style.background = 'transparent';
-    document.body.style.background = 'transparent';
+    document.documentElement.classList.remove('is-transparent-window');
     document.body.style.overflow = 'hidden';
     document.body.classList.add('is-desktop-mode', 'is-tray-menu-window');
-    const appEl = document.getElementById('app');
-    if (appEl) appEl.style.background = 'transparent';
+    syncDocumentBg(Boolean(state.value.dark));
   }
   window.addEventListener('keydown', onKeyDown);
 
@@ -362,9 +369,9 @@ onUnmounted(() => {
 .tray-shell-outer {
   width: 100vw;
   height: 100vh;
-  padding: 10px;
+  padding: 0;
   box-sizing: border-box;
-  background: transparent;
+  background: #f8f9fc;
   user-select: none;
   -webkit-user-select: none;
   display: flex;
@@ -373,53 +380,52 @@ onUnmounted(() => {
   font-family: 'Segoe UI Variable Text', 'Microsoft YaHei UI', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
+.tray-shell-outer.is-dark {
+  background: #181b24;
+}
+
 .tray-glass-card {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 9px;
-  border-radius: 16px;
-  background: rgba(248, 249, 252, 0.94);
-  border: 1px solid rgba(15, 23, 42, 0.11);
-  box-shadow:
-    0 12px 30px rgba(15, 23, 42, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(28px) saturate(185%);
-  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  padding: 8px;
+  border-radius: 0;
+  background: #f8f9fc;
+  border: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   color: #14171f;
   overflow: hidden;
-  animation: tray-pop-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: tray-pop-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tray-shell-outer.is-dark .tray-glass-card {
-  background: rgba(24, 27, 36, 0.94);
-  border-color: rgba(255, 255, 255, 0.14);
-  box-shadow:
-    0 14px 34px rgba(0, 0, 0, 0.56),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  background: #181b24;
+  border: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: #f4f6fb;
 }
 
 @keyframes tray-pop-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 5px, 0) scale(0.98);
+    transform: translate3d(0, 4px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .tray-now-card {
-  padding: 9px 10px 8px;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.045);
-  border: 0.5px solid rgba(15, 23, 42, 0.07);
+  padding: 6px 6px 8px;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 0.5px solid rgba(15, 23, 42, 0.09);
 }
 
 .tray-shell-outer.is-dark .tray-now-card {
-  background: rgba(255, 255, 255, 0.06);
+  background: transparent;
   border-color: rgba(255, 255, 255, 0.09);
 }
 

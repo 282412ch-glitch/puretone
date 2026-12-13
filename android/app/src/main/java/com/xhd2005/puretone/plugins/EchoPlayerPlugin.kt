@@ -25,6 +25,7 @@ import com.xhd2005.puretone.player.EchoPlaybackService
 import com.xhd2005.puretone.player.NativeCatalogTrack
 import com.xhd2005.puretone.player.NativeKugouSession
 import com.xhd2005.puretone.player.NativeLyricLine
+import com.xhd2005.puretone.player.NativeLyricWord
 import com.xhd2005.puretone.player.PlaybackFlightRecorder
 import com.xhd2005.puretone.player.PlayerBridgeListener
 import com.xhd2005.puretone.player.QueuedTrackEntry
@@ -491,8 +492,34 @@ class EchoPlayerPlugin : Plugin(), PlayerBridgeListener {
                 val text = obj.optString("text", "").trim()
                 if (text.isEmpty()) continue
                 val startMs = obj.optLong("startMs", 0L).coerceAtLeast(0L)
+                val endMs = obj.optLong("endMs", 0L).coerceAtLeast(0L)
                 val translation = obj.optString("translation", "").trim()
-                parsed.add(NativeLyricLine(startMs = startMs, text = text, translation = translation))
+                val phonetic = obj.optString("phonetic", "").trim()
+                val rawWords = obj.optJSONArray("words")
+                val words = if (rawWords != null && rawWords.length() > 0) {
+                    val wordList = ArrayList<NativeLyricWord>(rawWords.length())
+                    for (wIdx in 0 until rawWords.length()) {
+                        val wObj = rawWords.optJSONObject(wIdx) ?: continue
+                        val wText = wObj.optString("text", "")
+                        if (wText.isEmpty()) continue
+                        val wStart = wObj.optLong("startMs", startMs).coerceAtLeast(0L)
+                        val wEnd = wObj.optLong("endMs", wStart).coerceAtLeast(wStart)
+                        wordList.add(NativeLyricWord(startMs = wStart, endMs = wEnd, text = wText))
+                    }
+                    wordList
+                } else {
+                    emptyList()
+                }
+                parsed.add(
+                    NativeLyricLine(
+                        startMs = startMs,
+                        text = text,
+                        translation = translation,
+                        endMs = endMs,
+                        phonetic = phonetic,
+                        words = words,
+                    ),
+                )
             }
         }
         EchoPlaybackService.activeService?.setDesktopLyricsTimeline(parsed, offsetMs, showTranslation)
@@ -932,6 +959,7 @@ class EchoPlayerPlugin : Plugin(), PlayerBridgeListener {
             mid = call.getString("mid")?.trim().orEmpty(),
             userid = call.getString("userid")?.trim().orEmpty(),
             token = call.getString("token")?.trim().orEmpty(),
+            vipToken = call.getString("vipToken")?.trim().orEmpty(),
             vipType = call.getInt("vipType") ?: 0,
             quality = call.getString("quality")?.trim().orEmpty().ifEmpty { "320" },
             fmMode = call.getString("fmMode")?.trim().orEmpty().ifEmpty { "normal" },
@@ -945,10 +973,7 @@ class EchoPlayerPlugin : Plugin(), PlayerBridgeListener {
         }
     }
 
-    @PluginMethod
-    fun syncFullQueueCatalog(call: PluginCall) {
-        val rawArr = call.getArray("tracks")
-        val currentIndex = call.getInt("currentIndex") ?: -1
+    private fun parseCatalogTrackArray(rawArr: org.json.JSONArray?): List<NativeCatalogTrack> {
         val catalog = ArrayList<NativeCatalogTrack>(rawArr?.length() ?: 0)
         if (rawArr != null) {
             for (i in 0 until rawArr.length()) {
@@ -976,8 +1001,25 @@ class EchoPlayerPlugin : Plugin(), PlayerBridgeListener {
                 )
             }
         }
+        return catalog
+    }
+
+    @PluginMethod
+    fun syncFullQueueCatalog(call: PluginCall) {
+        val currentIndex = call.getInt("currentIndex") ?: -1
+        val catalog = parseCatalogTrackArray(call.getArray("tracks"))
         ensureServiceBound(onTimeout = { call.resolve() }) { svc ->
             svc.syncFullQueueCatalog(catalog, currentIndex)
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
+    fun syncCarBrowseCollections(call: PluginCall) {
+        val favorites = parseCatalogTrackArray(call.getArray("favorites"))
+        val localTracks = parseCatalogTrackArray(call.getArray("localTracks"))
+        ensureServiceBound(onTimeout = { call.resolve() }) { svc ->
+            svc.syncCarBrowseCollections(favorites, localTracks)
             call.resolve()
         }
     }

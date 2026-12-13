@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { Icon } from '@iconify/vue';
 import iconUserPlus from '@iconify/icons-tabler/user-plus';
 import iconRefresh from '@iconify/icons-tabler/refresh';
@@ -10,6 +10,7 @@ import iconShieldLock from '@iconify/icons-tabler/shield-lock';
 import iconHeadphones from '@iconify/icons-tabler/headphones';
 import iconMusic from '@iconify/icons-tabler/music';
 import iconPlayerPlayFilled from '@iconify/icons-tabler/player-play-filled';
+import iconDevices from '@iconify/icons-tabler/devices';
 import type { AccountProfile } from '@/stores/accounts';
 import { useAccountsStore } from '@/stores/accounts';
 import { usePlayerStore } from '@/stores/player';
@@ -17,12 +18,14 @@ import { useStatsStore, type SongPlayStat } from '@/stores/stats';
 import { useUiStore } from '@/stores/ui';
 import { useI18n } from '@/i18n';
 import ListeningStatsChart from '@/components/ListeningStatsChart.vue';
+import LoginDevicesSheet from '@/components/LoginDevicesSheet.vue';
 
 const accounts = useAccountsStore();
 const player = usePlayerStore();
 const stats = useStatsStore();
 const ui = useUiStore();
 const { t } = useI18n();
+const loginDevicesOpen = ref(false);
 
 const active = computed(() => accounts.activeAccount);
 
@@ -158,6 +161,16 @@ async function onRefreshProfile() {
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
+          <button
+            v-if="active"
+            type="button"
+            class="dt-ghost-btn !rounded-full"
+            data-desktop-login-devices-btn
+            @click="loginDevicesOpen = true"
+          >
+            <Icon :icon="iconDevices" class="w-4 h-4" />
+            <span>登录设备</span>
+          </button>
           <button
             v-if="active"
             type="button"
@@ -503,6 +516,7 @@ async function onRefreshProfile() {
         </div>
       </div>
     </div>
+    <LoginDevicesSheet :open="loginDevicesOpen" @close="loginDevicesOpen = false" />
   </div>
 </template>
 

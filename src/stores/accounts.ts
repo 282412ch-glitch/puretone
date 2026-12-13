@@ -86,7 +86,17 @@ export const useAccountsStore = defineStore('accounts', () => {
 
   function syncActiveAuth() {
     const acc = activeAccount.value;
-    setActiveKugouAuth(acc ? { token: acc.token, userid: acc.userid, t1: acc.t1 } : null);
+    setActiveKugouAuth(
+      acc
+        ? {
+            token: acc.token,
+            userid: acc.userid,
+            t1: acc.t1,
+            vipType: acc.vipType || (acc.isVip ? 6 : 0),
+            vipToken: acc.vipToken,
+          }
+        : null,
+    );
   }
 
   async function persist() {
@@ -220,6 +230,22 @@ export const useAccountsStore = defineStore('accounts', () => {
         target.tvipEndTime = bestListenExpiry;
         target.vipEndTime = bestListenExpiry;
         target.isVip = true;
+      }
+      // Opportunistically obtain vip_token (used by /v6/priv_url for true VIP FLAC / Hi-Res) if missing
+      if (!target.vipToken && target.token && target.userid) {
+        try {
+          const tokRes = await kugouApi.refreshToken({ token: target.token, userid: target.userid, t1: target.t1 });
+          const td = tokRes?.body?.data ?? tokRes?.body ?? {};
+          const nextVipTok = String(td?.vip_token || '').trim();
+          const nextTok = String(td?.token || '').trim();
+          if (nextVipTok) target.vipToken = nextVipTok;
+          if (nextTok) target.token = nextTok;
+        } catch {
+          // non-fatal: keep existing session token
+        }
+      }
+      if (target.userid === activeUserId.value) {
+        syncActiveAuth();
       }
       await persist();
     } finally {

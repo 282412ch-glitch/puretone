@@ -36,6 +36,7 @@ import { useDesktopStore } from './desktopState';
 import { useDesktopShortcuts } from './useDesktopShortcuts';
 import { useDesktopOverlayScrollbars } from './useDesktopOverlayScrollbars';
 import { importDroppedAudioFiles } from './localAudioHelper';
+import { ensureDesktopLiquidGlassSvgFilter } from '@/utils/liquidGlassLens';
 import './desktop-glass.css';
 
 const route = useRoute();
@@ -725,6 +726,7 @@ watch(
 onMounted(async () => {
   if (typeof document !== 'undefined') {
     document.body.classList.add('is-desktop-mode');
+    ensureDesktopLiquidGlassSvgFilter();
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', onWindowResize);
@@ -1006,6 +1008,9 @@ onUnmounted(() => {
               </button>
             </div>
           </Transition>
+
+          <!-- Smooth Apple Music Bottom Edge Veil so scrolling cards never bleed through the floating dock -->
+          <div class="dt-dock-bottom-veil" aria-hidden="true" />
 
           <!-- Compact Floating Liquid Glass Player Dock Capsule — strictly centered inside center stage (never touches sidebar/inspector!) -->
           <div

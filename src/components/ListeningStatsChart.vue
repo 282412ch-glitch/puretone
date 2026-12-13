@@ -141,38 +141,39 @@ function playTopStatSong(key: string) {
       </div>
     </div>
 
-    <!-- iOS Bento 3-KPI Highlight Cards -->
-    <div class="grid grid-cols-3 gap-2.5" data-stats-bento-kpis>
-      <div class="rounded-[18px] bg-[var(--bg-subtle)]/55 p-3 min-w-0 space-y-1.5">
-        <span class="w-6.5 h-6.5 rounded-[8px] bg-[#ff375f]/12 text-[#ff375f] inline-flex items-center justify-center">
-          <Icon :icon="iconFlame" class="w-3.5 h-3.5" />
-        </span>
-        <div class="text-[15px] font-extrabold text-[var(--text-primary)] tabular-nums truncate leading-tight">
+    <!-- Compact Apple Replay 3-Column Horizontal Metric Strip (matches slim Apple ID hero rhythm) -->
+    <div
+      class="grid grid-cols-3 divide-x divide-[var(--hairline)] rounded-[14px] bg-[var(--bg-subtle)]/55 py-2.5"
+      data-stats-bento-kpis
+    >
+      <div class="px-2.5 min-w-0 flex flex-col items-center text-center">
+        <div class="text-[14.5px] font-bold text-[var(--text-primary)] tabular-nums truncate max-w-full leading-tight">
           {{ stats.todayPlays }} {{ t('stats.songUnit') }}
         </div>
-        <div class="text-[10.5px] text-[var(--text-secondary)] truncate">{{ t('stats.todayPlays') }}</div>
+        <div class="mt-1 inline-flex items-center justify-center gap-1 max-w-full text-[10.5px] text-[var(--text-secondary)]">
+          <Icon :icon="iconFlame" class="w-3 h-3 text-[#ff375f] shrink-0" />
+          <span class="truncate">{{ t('stats.todayPlays') }}</span>
+        </div>
       </div>
 
-      <div class="rounded-[18px] bg-[var(--bg-subtle)]/55 p-3 min-w-0 space-y-1.5">
-        <span class="w-6.5 h-6.5 rounded-[8px] bg-[#0ea5e9]/12 text-[#0284c7] inline-flex items-center justify-center">
-          <Icon :icon="iconClock" class="w-3.5 h-3.5" />
-        </span>
-        <div class="text-[15px] font-extrabold text-[var(--text-primary)] tabular-nums truncate leading-tight">
+      <div class="px-2.5 min-w-0 flex flex-col items-center text-center">
+        <div class="text-[14.5px] font-bold text-[var(--text-primary)] tabular-nums truncate max-w-full leading-tight">
           {{ totalDurationLocalized }}
         </div>
-        <div class="text-[10.5px] text-[var(--text-secondary)] truncate">
-          {{ t('stats.totalPlaysSub', { count: stats.totalPlays }) }}
+        <div class="mt-1 inline-flex items-center justify-center gap-1 max-w-full text-[10.5px] text-[var(--text-secondary)]">
+          <Icon :icon="iconClock" class="w-3 h-3 text-[#0284c7] shrink-0" />
+          <span class="truncate">{{ t('stats.totalPlaysSub', { count: stats.totalPlays }) }}</span>
         </div>
       </div>
 
-      <div class="rounded-[18px] bg-[var(--bg-subtle)]/55 p-3 min-w-0 space-y-1.5">
-        <span class="w-6.5 h-6.5 rounded-[8px] bg-[#f59e0b]/12 text-[#d97706] inline-flex items-center justify-center">
-          <Icon :icon="iconUser" class="w-3.5 h-3.5" />
-        </span>
-        <div class="text-[15px] font-extrabold text-[var(--text-primary)] truncate leading-tight">
+      <div class="px-2.5 min-w-0 flex flex-col items-center text-center">
+        <div class="text-[14.5px] font-bold text-[var(--text-primary)] truncate max-w-full leading-tight">
           {{ stats.topArtist?.name || '--' }}
         </div>
-        <div class="text-[10.5px] text-[var(--text-secondary)] truncate">{{ t('stats.topArtist') }}</div>
+        <div class="mt-1 inline-flex items-center justify-center gap-1 max-w-full text-[10.5px] text-[var(--text-secondary)]">
+          <Icon :icon="iconUser" class="w-3 h-3 text-[#d97706] shrink-0" />
+          <span class="truncate">{{ t('stats.topArtist') }}</span>
+        </div>
       </div>
     </div>
 

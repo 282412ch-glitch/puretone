@@ -357,10 +357,10 @@ describe('v2.7.0-beta.4 Release Deliverables & Regressions', () => {
     expect(extractedStable).not.toContain('v2.7.0-beta.4');
 
     const pkg = JSON.parse(read('package.json')) as { version: string };
-    expect(pkg.version).toBe('2.8.2');
+    expect(pkg.version).toBe('2.8.3-beta.1');
     const gradle = read('android/app/build.gradle');
-    expect(gradle).toContain('versionCode 71');
-    expect(gradle).toContain('versionName "2.8.2"');
+    expect(gradle).toContain('versionCode 72');
+    expect(gradle).toContain('versionName "2.8.3-beta.1"');
   });
 
   it('uses 2-layer GPU CoverFlow deck, centered Studio lyrics, and time-budgeted Folia Portrait Wall', () => {
@@ -391,7 +391,7 @@ describe('v2.7.0-beta.4 Release Deliverables & Regressions', () => {
     const code = fs.readFileSync(path.join(pluginDir, 'index.js'), 'utf8');
     const manifest = validatePluginManifest({ ...manifestRaw, sha256: computeUtf8Sha256Hex(code) });
     expect(manifest.id).toBe('melune-song-download');
-    expect(manifest.version).toBe('1.1.0');
+    expect(manifest.version).toBe('1.2.0');
     expect(manifest.permissions).toContain('media.download');
 
     setActivePinia(createPinia());

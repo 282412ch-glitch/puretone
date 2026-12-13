@@ -489,6 +489,17 @@ export type MelunePanelBlock =
       blocks: MelunePanelBlock[];
     }
   | {
+      type: 'qr-card';
+      id: string;
+      value: string;
+      title?: string;
+      subtitle?: string;
+      statusText?: string;
+      actionLabel?: string;
+      action?: string;
+      payload?: Record<string, unknown>;
+    }
+  | {
       type: 'tile-grid';
       id: string;
       title?: string;
@@ -662,7 +673,7 @@ export interface MelunePluginContext {
     getSongUrl: (
       hash: string,
       quality?: string,
-      opts?: { albumId?: string; albumAudioId?: number },
+      opts?: { albumId?: string; albumAudioId?: number; ppageId?: string },
     ) => Promise<{ status: number; body: Record<string, any> }>;
     resolveSongEffectUrl?: (
       song: { hash?: string; title?: string; artist?: string; albumId?: string; mixSongId?: number },
@@ -687,6 +698,10 @@ export interface MelunePluginContext {
       enablePluginFallback?: boolean,
     ) => Promise<PluginResolvedDownload>;
     fetchFormattedLyrics?: (song: Song, preferBilingual?: boolean) => Promise<string>;
+  };
+  readonly crypto?: {
+    md5Hex: (text: string) => string;
+    aes128EcbHex: (plaintext: string, keyUtf8: string) => string;
   };
   readonly ui: {
     toast: (msg: string, durationMs?: number) => void;

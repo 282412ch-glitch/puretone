@@ -127,10 +127,19 @@ data class QueuedTrackEntry(
     val mixSongId: Long = 0L,
 )
 
+data class NativeLyricWord(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
+)
+
 data class NativeLyricLine(
     val startMs: Long,
     val text: String,
     val translation: String = "",
+    val endMs: Long = 0L,
+    val phonetic: String = "",
+    val words: List<NativeLyricWord> = emptyList(),
 )
 
 data class DesktopLyricsSnapshot(
@@ -453,6 +462,7 @@ class EchoPlaybackService : MediaLibraryService() {
 
     private var mediaSession: MediaLibrarySession? = null
     private var colorOsLyricsPublisher: ColorOsLyricsPublisher? = null
+    private var externalLyricsBridge: ExternalLyricsBridge? = null
     private var audioCacheDataSourceFactory: CacheDataSource.Factory? = null
     private var transitionWakeLock: PowerManager.WakeLock? = null
     private var playbackWakeLock: PowerManager.WakeLock? = null
@@ -464,6 +474,8 @@ class EchoPlaybackService : MediaLibraryService() {
     private var nativeSession: NativeKugouSession = NativeKugouSession()
     private val nativeQueueCatalog = mutableListOf<NativeCatalogTrack>()
     private var nativeQueueCursor: Int = -1
+    private val nativeFavoritesCatalog = mutableListOf<NativeCatalogTrack>()
+    private val nativeLocalCatalog = mutableListOf<NativeCatalogTrack>()
     private val nativeAppendedFmTracks = mutableListOf<NativeCatalogTrack>()
     private var pendingStandbyEntry: QueuedTrackEntry? = null
     private var standbyPreparedMediaId: String = ""
@@ -935,7 +947,7 @@ class EchoPlaybackService : MediaLibraryService() {
             isActive = isCurrentlyActive(),
             isAppInForeground = isAppInForeground,
             isScreenOn = isScreenOn,
-            hasDesktopLyrics = desktopLyricsListeners.isNotEmpty(),
+            hasDesktopLyrics = desktopLyricsListeners.isNotEmpty() || (externalLyricsBridge?.isLyricGetterActive() == true),
         )
         if (interval <= 0L) return
         timeTickerScheduled = true
@@ -967,7 +979,7 @@ class EchoPlaybackService : MediaLibraryService() {
                 val nowMs = System.currentTimeMillis()
                 // Drive desktop overlay lyrics (when screen-on) AND native Kotlin lockscreen/Bluetooth AVRCP
                 // live lyrics (even when backgrounded or screen-off!) directly from the synced timeline.
-                if (isScreenOn || lockScreenLyricsEnabled) {
+                if (isScreenOn || lockScreenLyricsEnabled || (externalLyricsBridge?.isLyricGetterActive() == true)) {
                     syncDesktopLyricFromTimeline(pos)
                 }
                 // Silence 160ms/320ms WebView JS bridge spam when backgrounded or screen-off so OEMs never
@@ -1113,7 +1125,7 @@ class EchoPlaybackService : MediaLibraryService() {
                 isActive = active,
                 isAppInForeground = isAppInForeground,
                 isScreenOn = isScreenOn,
-                hasDesktopLyrics = desktopLyricsListeners.isNotEmpty(),
+                hasDesktopLyrics = desktopLyricsListeners.isNotEmpty() || (externalLyricsBridge?.isLyricGetterActive() == true),
             )
             if (nextDelay > 0L) {
                 timeTickerScheduled = true
@@ -1209,10 +1221,15 @@ class EchoPlaybackService : MediaLibraryService() {
             val allItems: List<MediaItem> = when (parentId) {
                 LIBRARY_ROOT_ID -> listOf(
                     buildBrowsableFolderItem(LIBRARY_QUEUE_ID, "当前播放队列"),
+                    buildBrowsableFolderItem(LIBRARY_FAVORITES_ID, "我喜欢的音乐"),
+                    buildPlayableStationItem(LIBRARY_FM_ID, "私人 FM", "一键开启随心漫游电台"),
                     buildBrowsableFolderItem(LIBRARY_HISTORY_ID, "最近播放"),
+                    buildBrowsableFolderItem(LIBRARY_LOCAL_ID, "本地音乐"),
                 )
                 LIBRARY_QUEUE_ID -> buildLibraryQueueItems()
+                LIBRARY_FAVORITES_ID -> buildLibraryCatalogItems(nativeFavoritesCatalog, LIBRARY_FAV_ITEM_PREFIX)
                 LIBRARY_HISTORY_ID -> buildLibraryHistoryItems()
+                LIBRARY_LOCAL_ID -> buildLibraryCatalogItems(nativeLocalCatalog, LIBRARY_LOCAL_ITEM_PREFIX)
                 else -> emptyList()
             }
             val from = (safePage * safeSize).coerceAtMost(allItems.size)
@@ -1230,10 +1247,21 @@ class EchoPlaybackService : MediaLibraryService() {
             val found = when {
                 mediaId == LIBRARY_ROOT_ID -> buildBrowsableFolderItem(LIBRARY_ROOT_ID, getString(R.string.app_name))
                 mediaId == LIBRARY_QUEUE_ID -> buildBrowsableFolderItem(LIBRARY_QUEUE_ID, "当前播放队列")
+                mediaId == LIBRARY_FAVORITES_ID -> buildBrowsableFolderItem(LIBRARY_FAVORITES_ID, "我喜欢的音乐")
+                mediaId == LIBRARY_FM_ID -> buildPlayableStationItem(LIBRARY_FM_ID, "私人 FM", "一键开启随心漫游电台")
                 mediaId == LIBRARY_HISTORY_ID -> buildBrowsableFolderItem(LIBRARY_HISTORY_ID, "最近播放")
+                mediaId == LIBRARY_LOCAL_ID -> buildBrowsableFolderItem(LIBRARY_LOCAL_ID, "本地音乐")
                 mediaId.startsWith(LIBRARY_QUEUE_ITEM_PREFIX) -> {
                     val idx = mediaId.removePrefix(LIBRARY_QUEUE_ITEM_PREFIX).toIntOrNull()
                     if (idx != null) buildLibraryQueueItems().getOrNull(idx) else null
+                }
+                mediaId.startsWith(LIBRARY_FAV_ITEM_PREFIX) -> {
+                    val idx = mediaId.removePrefix(LIBRARY_FAV_ITEM_PREFIX).toIntOrNull()
+                    if (idx != null) buildLibraryCatalogItems(nativeFavoritesCatalog, LIBRARY_FAV_ITEM_PREFIX).getOrNull(idx) else null
+                }
+                mediaId.startsWith(LIBRARY_LOCAL_ITEM_PREFIX) -> {
+                    val idx = mediaId.removePrefix(LIBRARY_LOCAL_ITEM_PREFIX).toIntOrNull()
+                    if (idx != null) buildLibraryCatalogItems(nativeLocalCatalog, LIBRARY_LOCAL_ITEM_PREFIX).getOrNull(idx) else null
                 }
                 mediaId.startsWith(LIBRARY_HISTORY_ITEM_PREFIX) -> {
                     val idx = mediaId.removePrefix(LIBRARY_HISTORY_ITEM_PREFIX).toIntOrNull()
@@ -1259,6 +1287,26 @@ class EchoPlaybackService : MediaLibraryService() {
                 if (idx != null && idx >= 0) {
                     mainHandler.post { playCatalogIndexFromExternalController(idx) }
                 }
+            } else if (firstId.startsWith(LIBRARY_FAV_ITEM_PREFIX)) {
+                val idx = firstId.removePrefix(LIBRARY_FAV_ITEM_PREFIX).toIntOrNull()
+                if (idx != null && idx >= 0) {
+                    mainHandler.post { playCollectionFromExternalController(nativeFavoritesCatalog, idx) }
+                }
+            } else if (firstId.startsWith(LIBRARY_LOCAL_ITEM_PREFIX)) {
+                val idx = firstId.removePrefix(LIBRARY_LOCAL_ITEM_PREFIX).toIntOrNull()
+                if (idx != null && idx >= 0) {
+                    mainHandler.post { playCollectionFromExternalController(nativeLocalCatalog, idx) }
+                }
+            } else if (firstId == LIBRARY_FM_ID) {
+                mainHandler.post {
+                    val listener = bridgeListener
+                    if (listener != null) {
+                        listener.onMediaCommand("startPersonalFm", null)
+                    } else {
+                        currentPlayMode = "fm"
+                        launchNativeAutonomousNextFromCatalog(currentTrackSeq)
+                    }
+                }
             } else if (firstId.startsWith(LIBRARY_HISTORY_ITEM_PREFIX)) {
                 val idx = firstId.removePrefix(LIBRARY_HISTORY_ITEM_PREFIX).toIntOrNull()
                 val hist = previousTracksHistory.toList().reversed().getOrNull(idx ?: -1)
@@ -1268,6 +1316,63 @@ class EchoPlaybackService : MediaLibraryService() {
             }
             return Futures.immediateFuture(mediaItems)
         }
+    }
+
+    private fun buildPlayableStationItem(id: String, title: String, subtitle: String): MediaItem {
+        val meta = MediaMetadata.Builder()
+            .setTitle(title)
+            .setDisplayTitle(title)
+            .setSubtitle(subtitle)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(meta)
+            .build()
+    }
+
+    private fun buildLibraryCatalogItems(
+        list: List<NativeCatalogTrack>,
+        prefix: String,
+    ): List<MediaItem> {
+        return list.mapIndexed { idx, track ->
+            val meta = MediaMetadata.Builder()
+                .setTitle(track.title.ifBlank { "未知歌曲" })
+                .setDisplayTitle(track.title.ifBlank { "未知歌曲" })
+                .setArtist(track.artist.ifBlank { "未知歌手" })
+                .setAlbumTitle(track.album)
+                .setIsBrowsable(false)
+                .setIsPlayable(true)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+                .apply {
+                    if (track.durationMs > 0L) setDurationMs(track.durationMs)
+                    if (!track.coverUrl.isNullOrBlank()) {
+                        setArtworkUri(Uri.parse(normalizeArtworkUrl(track.coverUrl)))
+                    }
+                }
+                .build()
+            MediaItem.Builder()
+                .setMediaId("$prefix$idx")
+                .setMediaMetadata(meta)
+                .build()
+        }
+    }
+
+    private fun playCollectionFromExternalController(
+        sourceList: List<NativeCatalogTrack>,
+        targetIndex: Int,
+    ) {
+        if (sourceList.isEmpty()) return
+        val safeIdx = targetIndex.coerceIn(0, sourceList.lastIndex)
+        val snapshot = sourceList.toList()
+        nativeQueueCatalog.clear()
+        nativeQueueCatalog.addAll(snapshot)
+        nativeQueueCursor = safeIdx
+        queuedTracks.clear()
+        mediaSession?.notifyChildrenChanged(LIBRARY_QUEUE_ID, snapshot.size, null)
+        launchNativePlayCatalogTrack(snapshot[safeIdx], safeIdx, resumePosMs = 0L, isRecovery = false)
     }
 
     private fun buildBrowsableFolderItem(id: String, title: String): MediaItem {
@@ -1447,6 +1552,7 @@ class EchoPlaybackService : MediaLibraryService() {
         mediaSession = session
         addSession(session)
         colorOsLyricsPublisher = ColorOsLyricsPublisher(session)
+        externalLyricsBridge = ExternalLyricsBridge(applicationContext)
         refreshCustomNotificationButtons()
 
         isScreenOn = isScreenInteractive()
@@ -1636,7 +1742,9 @@ class EchoPlaybackService : MediaLibraryService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (deckIdx != activeDeckIndex) return
                 val buffering = player.playbackState == Player.STATE_BUFFERING
-                bridgeListener?.onStateChange(effectiveIsPlaying(), buffering, false, currentTrackSeq)
+                val effPlaying = effectiveIsPlaying()
+                bridgeListener?.onStateChange(effPlaying, buffering, false, currentTrackSeq)
+                externalLyricsBridge?.onPlaybackStateChanged(effPlaying)
                 syncWidgetState()
             }
 
@@ -2127,6 +2235,8 @@ class EchoPlaybackService : MediaLibraryService() {
         DesktopLyricsOverlayManager.detach()
         colorOsLyricsPublisher?.release()
         colorOsLyricsPublisher = null
+        externalLyricsBridge?.release()
+        externalLyricsBridge = null
         if (activeService === this) activeService = null
         mediaSession?.release()
         mediaSession = null
@@ -2663,6 +2773,8 @@ class EchoPlaybackService : MediaLibraryService() {
         val curEntry = queuedTracks.firstOrNull()
         val curIdx = curEntry?.queueIndex?.takeIf { it in nativeQueueCatalog.indices } ?: nativeQueueCursor
         val catalogSnapshot = nativeQueueCatalog.toList()
+        acquireBriefTransitionWakeLock()
+        acquireContinuousPlaybackLocks()
 
         nativeAutonomousJob?.cancel()
         nativeAutonomousJob = serviceScope.launch {
@@ -2675,7 +2787,15 @@ class EchoPlaybackService : MediaLibraryService() {
                 sessionSnap.hasValidDeviceIdentity()
             ) {
                 val lastTrack = workingCatalog.lastOrNull()
-                val fetched = NativeTrackResolver.fetchNextFmBatch(okHttpClient, sessionSnap, lastTrack)
+                var fetched = NativeTrackResolver.fetchNextFmBatch(okHttpClient, sessionSnap, lastTrack)
+                if (fetched.isEmpty()) {
+                    // Single transient Doze/network hiccup retry before giving up on continuous marathon playback
+                    try {
+                        kotlinx.coroutines.delay(900L)
+                    } catch (_: Exception) {
+                    }
+                    fetched = NativeTrackResolver.fetchNextFmBatch(okHttpClient, sessionSnap, lastTrack)
+                }
                 if (fetched.isNotEmpty()) {
                     val existingIds = workingCatalog.map { it.id }.toHashSet()
                     val deduped = fetched.filter { it.id.isNotBlank() && existingIds.add(it.id) }
@@ -2952,6 +3072,20 @@ class EchoPlaybackService : MediaLibraryService() {
         }
     }
 
+    fun syncCarBrowseCollections(
+        favorites: List<NativeCatalogTrack>,
+        localTracks: List<NativeCatalogTrack>,
+    ) {
+        mainHandler.post {
+            nativeFavoritesCatalog.clear()
+            nativeFavoritesCatalog.addAll(favorites.take(300))
+            nativeLocalCatalog.clear()
+            nativeLocalCatalog.addAll(localTracks.take(300))
+            mediaSession?.notifyChildrenChanged(LIBRARY_FAVORITES_ID, nativeFavoritesCatalog.size, null)
+            mediaSession?.notifyChildrenChanged(LIBRARY_LOCAL_ID, nativeLocalCatalog.size, null)
+        }
+    }
+
     fun drainNativeAppendedFmTracks(): List<NativeCatalogTrack> {
         val out = ArrayList<NativeCatalogTrack>(nativeAppendedFmTracks.size)
         out.addAll(nativeAppendedFmTracks)
@@ -3159,6 +3293,14 @@ class EchoPlaybackService : MediaLibraryService() {
         desktopLyricTranslation = ""
         desktopLyricTimeline = emptyList()
         lastLiveLyricUpdatedAt = 0L
+        colorOsLyricsPublisher?.onTrackChanged(
+            title = incomingEntry.metadata.title,
+            artist = incomingEntry.metadata.artist,
+            album = incomingEntry.metadata.album,
+            songId = newSeq.toString(),
+            durationMs = incomingEntry.metadata.durationMs,
+        )
+        externalLyricsBridge?.onTrackChanged()
         val cachedBytes = seedArtworkFromMemoryCache(incomingEntry.metadata.coverUrl)
 
         val outVol = activeDeckRawVol.coerceIn(0f, 1f)
@@ -3245,6 +3387,14 @@ class EchoPlaybackService : MediaLibraryService() {
         desktopLyricTranslation = ""
         desktopLyricTimeline = emptyList()
         lastLiveLyricUpdatedAt = 0L
+        colorOsLyricsPublisher?.onTrackChanged(
+            title = matched.metadata.title,
+            artist = matched.metadata.artist,
+            album = matched.metadata.album,
+            songId = newSeq.toString(),
+            durationMs = matched.metadata.durationMs,
+        )
+        externalLyricsBridge?.onTrackChanged()
         val cachedBytes = seedArtworkFromMemoryCache(matched.metadata.coverUrl)
 
         if (idx > 0 && idx < queuedTracks.size) {
@@ -3395,6 +3545,14 @@ class EchoPlaybackService : MediaLibraryService() {
                 desktopLyricTranslation = ""
                 desktopLyricTimeline = emptyList()
                 lastLiveLyricUpdatedAt = 0L
+                colorOsLyricsPublisher?.onTrackChanged(
+                    title = metadata.title,
+                    artist = metadata.artist,
+                    album = metadata.album,
+                    songId = trackSeq.toString(),
+                    durationMs = metadata.durationMs,
+                )
+                externalLyricsBridge?.onTrackChanged()
                 val cachedBytes = seedArtworkFromMemoryCache(metadata.coverUrl)
 
                 val mediaId = makeUniqueMediaId(trackSeq, queueIndex, metadata)
@@ -3571,6 +3729,14 @@ class EchoPlaybackService : MediaLibraryService() {
                 desktopLyricTranslation = ""
                 desktopLyricTimeline = emptyList()
                 lastLiveLyricUpdatedAt = 0L
+                colorOsLyricsPublisher?.onTrackChanged(
+                    title = metadata.title,
+                    artist = metadata.artist,
+                    album = metadata.album,
+                    songId = trackSeq.toString(),
+                    durationMs = metadata.durationMs,
+                )
+                externalLyricsBridge?.onTrackChanged()
                 val cachedBytes = seedArtworkFromMemoryCache(metadata.coverUrl)
 
                 val mediaId = makeUniqueMediaId(trackSeq, queueIndex, metadata)
@@ -4634,13 +4800,25 @@ class EchoPlaybackService : MediaLibraryService() {
         val pos = if (isPlayerReady()) exoPlayer.currentPosition.coerceAtLeast(0L) else lastPlayingPositionMs
         syncDesktopLyricFromTimeline(pos, forceNotify = true)
         currentMetadata?.let { meta ->
+            val effectiveDur = if (isPlayerReady() && exoPlayer.duration > 0L) exoPlayer.duration else meta.durationMs
+            val activeSongId = queuedTracks.firstOrNull()?.songId?.takeIf { it.isNotBlank() } ?: currentTrackSeq.toString()
             applyMetadataToActiveItem(meta, currentArtworkBytes)
             colorOsLyricsPublisher?.updateLyrics(
                 title = meta.title,
                 artist = meta.artist,
                 album = meta.album,
                 lines = desktopLyricTimeline,
-                durationMs = if (isPlayerReady() && exoPlayer.duration > 0L) exoPlayer.duration else meta.durationMs,
+                durationMs = effectiveDur,
+                songId = currentTrackSeq.toString(),
+            )
+            externalLyricsBridge?.onLyricsTimelineUpdated(
+                songId = activeSongId,
+                title = meta.title,
+                artist = meta.artist,
+                album = meta.album,
+                durationMs = effectiveDur,
+                lines = desktopLyricTimeline,
+                offsetMs = desktopLyricOffsetMs,
             )
         }
     }
@@ -4667,6 +4845,16 @@ class EchoPlaybackService : MediaLibraryService() {
         if (isScreenOn) {
             notifyDesktopLyricsListeners()
         }
+        val activeLineDurationMs = ExternalLyricsBridge.resolveActiveLineDurationMs(
+            lines = timeline,
+            positionMs = posMs,
+            offsetMs = desktopLyricOffsetMs,
+        )
+        externalLyricsBridge?.onActiveLyricLineChanged(
+            lineText = c,
+            lineDurationMs = activeLineDurationMs,
+            isPlaying = effectiveIsPlaying(),
+        )
         if (lockScreenLyricsEnabled && c.isNotBlank() && c != currentLiveLyric) {
             val now = System.currentTimeMillis()
             if (forceNotify || (now - lastTrackChangedAt >= 1400L && now - lastLiveLyricUpdatedAt >= 1500L)) {
@@ -4897,6 +5085,14 @@ class EchoPlaybackService : MediaLibraryService() {
         desktopLyricTranslation = ""
         desktopLyricTimeline = emptyList()
         lastLiveLyricUpdatedAt = 0L
+        colorOsLyricsPublisher?.onTrackChanged(
+            title = targetEntry.metadata.title,
+            artist = targetEntry.metadata.artist,
+            album = targetEntry.metadata.album,
+            songId = newSeq.toString(),
+            durationMs = targetEntry.metadata.durationMs,
+        )
+        externalLyricsBridge?.onTrackChanged()
         val cachedBytes = seedArtworkFromMemoryCache(targetEntry.metadata.coverUrl)
 
         val freshMediaId = makeUniqueMediaId(newSeq, targetEntry.queueIndex, targetEntry.metadata)
@@ -5057,19 +5253,25 @@ class EchoPlaybackService : MediaLibraryService() {
                 if (artworkBytes != null && artworkBytes.isNotEmpty()) {
                     setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                 }
-                if (lrcWhole.isNotBlank()) {
+                if (lrcWhole.isNotBlank() || currentLiveLyric.isNotBlank()) {
                     val extras = Bundle().apply {
-                        putString("android.media.metadata.LYRIC", lrcWhole)
-                        putString("ucar.media.metadata.LYRICS_WHOLE", lrcWhole)
-                        val lyricJson = org.json.JSONObject()
-                            .put("songName", meta.title)
-                            .put("artist", meta.artist)
-                            .put("songId", currentTrackSeq.toString())
-                            .put("lyricType", 0)
-                            .put("lyric", lrcWhole)
-                            .put("noLyric", false)
-                            .toString()
-                        putString("lyricInfo", lyricJson)
+                        if (currentLiveLyric.isNotBlank()) {
+                            putString("ucar.media.metadata.LYRIC_LINE", currentLiveLyric)
+                            putString("com.android.bluetooth.avrcp.LYRIC", currentLiveLyric)
+                        }
+                        if (lrcWhole.isNotBlank()) {
+                            putString("android.media.metadata.LYRIC", lrcWhole)
+                            putString("ucar.media.metadata.LYRICS_WHOLE", lrcWhole)
+                            val lyricJson = org.json.JSONObject()
+                                .put("songName", meta.title)
+                                .put("artist", meta.artist)
+                                .put("songId", currentTrackSeq.toString())
+                                .put("lyricType", 0)
+                                .put("lyric", lrcWhole)
+                                .put("noLyric", false)
+                                .toString()
+                            putString("lyricInfo", lyricJson)
+                        }
                     }
                     setExtras(extras)
                 }
@@ -5374,8 +5576,13 @@ class EchoPlaybackService : MediaLibraryService() {
         const val MAX_PRECACHE_TRACK_BYTES = 32L * 1024L * 1024L
         const val LIBRARY_ROOT_ID = "melune_root"
         const val LIBRARY_QUEUE_ID = "melune_queue"
+        const val LIBRARY_FAVORITES_ID = "melune_favorites"
+        const val LIBRARY_LOCAL_ID = "melune_local"
+        const val LIBRARY_FM_ID = "melune_fm"
         const val LIBRARY_HISTORY_ID = "melune_history"
         const val LIBRARY_QUEUE_ITEM_PREFIX = "melune_q_"
+        const val LIBRARY_FAV_ITEM_PREFIX = "melune_fav_"
+        const val LIBRARY_LOCAL_ITEM_PREFIX = "melune_loc_"
         const val LIBRARY_HISTORY_ITEM_PREFIX = "melune_h_"
 
         fun isQueuedEntryStale(

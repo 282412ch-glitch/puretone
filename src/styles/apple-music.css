@@ -388,12 +388,23 @@ textarea::placeholder {
   transform: translateZ(0);
 }
 
-/* iOS 26 5-Layer Optical Liquid Glass Capsule (Floating Tab Bar, MiniPlayer, Batch Dock, Toast) */
-.lg-capsule,
-.lg-surface {
+/* iOS 26 5-Layer Optical Liquid Glass — 3-Tier Blur Hierarchy (SmallControl vs Panel) + Prismatic Rim */
+.lg-capsule {
   background: var(--lg-capsule-bg);
-  backdrop-filter: blur(var(--lg-blur, 16px)) saturate(var(--lg-sat, 245%)) brightness(var(--lg-bright, 1.07)) contrast(var(--lg-contrast, 1.06));
-  -webkit-backdrop-filter: blur(var(--lg-blur, 16px)) saturate(var(--lg-sat, 245%)) brightness(var(--lg-bright, 1.07)) contrast(var(--lg-contrast, 1.06));
+  backdrop-filter: blur(var(--lg-blur-control, var(--lg-blur, 24px))) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.03)) contrast(var(--lg-contrast, 1.02));
+  -webkit-backdrop-filter: blur(var(--lg-blur-control, var(--lg-blur, 24px))) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.03)) contrast(var(--lg-contrast, 1.02));
+  box-shadow: var(--lg-specular), var(--lg-outer-ring, 0 0 0 0.5px rgba(15, 23, 42, 0.12)), var(--pill-shadow);
+  border: var(--lg-border-width, 1px) solid var(--glass-border);
+  transition:
+    background 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.lg-surface {
+  background: var(--lg-surface-bg);
+  backdrop-filter: blur(var(--lg-blur-panel, var(--lg-blur, 30px))) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.03)) contrast(var(--lg-contrast, 1.02));
+  -webkit-backdrop-filter: blur(var(--lg-blur-panel, var(--lg-blur, 30px))) saturate(var(--lg-sat, 195%)) brightness(var(--lg-bright, 1.03)) contrast(var(--lg-contrast, 1.02));
   box-shadow: var(--lg-specular), var(--lg-outer-ring, 0 0 0 0.5px rgba(15, 23, 42, 0.12)), var(--pill-shadow);
   border: var(--lg-border-width, 1px) solid var(--glass-border);
   transition:

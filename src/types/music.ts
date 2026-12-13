@@ -101,6 +101,7 @@ export interface AccountProfile {
   userid: string;
   token: string;
   t1?: string;
+  vipToken?: string;
   nickname: string;
   avatar: string;
   vipType?: number;

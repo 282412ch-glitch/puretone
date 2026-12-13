@@ -207,6 +207,7 @@ export const usePlaylistsStore = defineStore('playlists', () => {
   const playlists = ref<PlaylistSummary[]>([]);
   const loading = ref(false);
   const loadedUserId = ref('');
+  const lastSyncError = ref('');
   const playlistMutationSeq = ref(0);
 
   const guards: PendingPlaylistGuards = {
@@ -296,6 +297,7 @@ export const usePlaylistsStore = defineStore('playlists', () => {
     guards.deleted = [];
     playlists.value = [];
     loadedUserId.value = '';
+    lastSyncError.value = '';
   }
 
   function findById(globalOrListId: string): PlaylistSummary | null {
@@ -347,6 +349,7 @@ export const usePlaylistsStore = defineStore('playlists', () => {
 
     const hadLocal = playlists.value.length > 0;
     if (!hadLocal) loading.value = true;
+    lastSyncError.value = '';
     try {
       const list = await kugouApi.getUserPlaylists();
       if (list.length > 0 || !hadLocal) {
@@ -359,7 +362,8 @@ export const usePlaylistsStore = defineStore('playlists', () => {
         void backfillMissingPlaylistCovers(merged);
       }
       return playlists.value;
-    } catch {
+    } catch (err: any) {
+      lastSyncError.value = String(err?.message || '').trim() || '云端歌单同步失败，请稍后重试';
       // Offline / weak network: gracefully keep cached playlist list
       return playlists.value;
     } finally {
@@ -645,6 +649,7 @@ export const usePlaylistsStore = defineStore('playlists', () => {
   return {
     playlists,
     loading,
+    lastSyncError,
     playlistMutationSeq,
     favoritePlaylist,
     createdPlaylists,

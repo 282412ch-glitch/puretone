@@ -91,8 +91,8 @@ watch(
   },
 );
 
-const splashDone = ref(false);
-const skipInitialSplash = ref(false);
+const splashDone = ref(true);
+const skipInitialSplash = ref(true);
 const complianceReady = ref(false);
 const pendingCompliancePrompt = ref(false);
 const pendingAutoUpdate = ref<ReleaseUpdateInfo | null>(null);
@@ -699,6 +699,11 @@ onMounted(async () => {
     stats.hydrate(),
     hydratePlaylistCoverCache(),
   ]);
+
+  // Instant 0ms cold launch by default! Only play brand splash when explicitly enabled in Settings.
+  if (settings.enableSplashAnimation && !launchFlags.playbackServiceActive && !launchFlags.openNowPlaying) {
+    ui.replaySplash();
+  }
 
   await echoSystem.onHardwareBack(() => {
     if (plugins.pendingReview) {

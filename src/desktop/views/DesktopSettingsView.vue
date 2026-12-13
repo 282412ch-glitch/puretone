@@ -61,6 +61,7 @@ import {
 import {
   APP_REPO_URL,
   checkForAppUpdate,
+  FALLBACK_APP_VERSION,
   getCurrentAppVersion,
   type ReleaseUpdateInfo,
 } from '@/services/update/updateService';
@@ -115,7 +116,7 @@ const searchQuery = ref('');
 const deviceMenuOpen = ref(false);
 const importInputRef = ref<HTMLInputElement | null>(null);
 
-const appVersion = ref('2.8.0');
+const appVersion = ref(FALLBACK_APP_VERSION);
 const audioCacheStats = ref<AudioCacheStats>({
   usedBytes: 0,
   maxBytes: 2048 * 1024 * 1024,
@@ -158,7 +159,7 @@ watch(
 onMounted(async () => {
   void refreshCacheStats();
   void desktop.refreshOutputDevices();
-  appVersion.value = await getCurrentAppVersion().catch(() => '2.8.0');
+  appVersion.value = await getCurrentAppVersion().catch(() => FALLBACK_APP_VERSION);
 });
 
 async function refreshCacheStats() {

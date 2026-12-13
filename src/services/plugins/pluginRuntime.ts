@@ -1,3 +1,4 @@
+import CryptoJS from 'crypto-js';
 import type { AudioQuality, ParsedLyrics, PinnedSource, Song, UnblockCandidate } from '@/types/music';
 import { nativeHttpRequest, type NativeHttpRequestOptions } from '@/native/echoHttp';
 import { echoPlayer, type TrackVariantStatus, type VocalRemovalConfigPayload } from '@/native/echoPlayer';
@@ -141,7 +142,10 @@ const DEFAULT_HOST_BRIDGE: PluginHostBridge = {
   },
   resolveTrackDownload: async (song: Song, preferredQuality: AudioQuality = '320', enablePluginFallback = true) => {
     const { resolvePlayableStream } = await import('@/services/playback/urlResolver');
-    const resolved = await resolvePlayableStream(song, preferredQuality, { enableUnblock: enablePluginFallback });
+    const resolved = await resolvePlayableStream(song, preferredQuality, {
+      enableUnblock: enablePluginFallback,
+      bypassCache: true,
+    });
     if (!resolved?.url || resolved.sourceTag === '试听片段') {
       throw new Error('仅返回试听片段或暂无完整音源，已跳过下载');
     }
@@ -537,7 +541,11 @@ class MelunePluginRuntime {
           this.assertPermission(id, granted, 'kugou.api');
           return kugouApi.searchSongs(keyword, page, pagesize);
         },
-        getSongUrl: async (hash: string, quality = '320', opts?: { albumId?: string; albumAudioId?: number }) => {
+        getSongUrl: async (
+          hash: string,
+          quality = '320',
+          opts?: { albumId?: string; albumAudioId?: number; ppageId?: string },
+        ) => {
           this.assertPermission(id, granted, 'kugou.api');
           const res = await kugouApi.getSongUrl(hash, quality, opts);
           return { status: res.status, body: res.body || {} };
@@ -602,6 +610,20 @@ class MelunePluginRuntime {
           this.assertPermission(id, granted, 'kugou.api');
           const fn = this.host.fetchFormattedLyrics || DEFAULT_HOST_BRIDGE.fetchFormattedLyrics!;
           return fn(song, preferBilingual);
+        },
+      },
+      crypto: {
+        md5Hex: (text: string) => CryptoJS.MD5(String(text || '')).toString(),
+        aes128EcbHex: (plaintext: string, keyUtf8: string) => {
+          const encrypted = CryptoJS.AES.encrypt(
+            CryptoJS.enc.Utf8.parse(String(plaintext || '')),
+            CryptoJS.enc.Utf8.parse(String(keyUtf8 || '')),
+            {
+              mode: CryptoJS.mode.ECB,
+              padding: CryptoJS.pad.Pkcs7,
+            },
+          );
+          return encrypted.ciphertext.toString(CryptoJS.enc.Hex).toUpperCase();
         },
       },
       ui: {

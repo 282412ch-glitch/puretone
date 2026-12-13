@@ -24,6 +24,7 @@ import iconLockOpen from '@iconify/icons-tabler/lock-open';
 import iconMessageQuote from '@iconify/icons-tabler/blockquote';
 import iconPalette from '@iconify/icons-tabler/palette';
 import iconRefresh from '@iconify/icons-tabler/refresh';
+import iconSearch from '@iconify/icons-tabler/search';
 import iconShieldCheck from '@iconify/icons-tabler/shield-check';
 import iconSparkles from '@iconify/icons-tabler/sparkles';
 import iconSun from '@iconify/icons-tabler/sun';
@@ -831,6 +832,52 @@ async function handleCopyDiagnostics() {
         </div>
         <input v-model="settings.hapticsEnabled" type="checkbox" class="ios-switch shrink-0" data-haptics-toggle />
       </label>
+
+      <!-- Instant Cold Launch vs Brand Splash Animation -->
+      <label class="px-4 py-3 flex items-center justify-between gap-3 cursor-pointer" data-splash-animation-setting>
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="st-badge st-tone-indigo">
+            <Icon :icon="iconSparkles" class="w-4 h-4" />
+          </span>
+          <div class="min-w-0">
+            <div class="text-[14px] font-medium text-[var(--text-primary)] leading-snug">
+              启动品牌动画
+            </div>
+            <div class="text-[11px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+              默认关闭以实现冷启动秒进主界面
+            </div>
+          </div>
+        </div>
+        <input
+          v-model="settings.enableSplashAnimation"
+          type="checkbox"
+          class="ios-switch shrink-0"
+          data-splash-animation-toggle
+        />
+      </label>
+
+      <!-- Optional Quick Search Icon in Home Header (preserves fixed 3-tab Apple bottom bar!) -->
+      <label class="px-4 py-3 flex items-center justify-between gap-3 cursor-pointer" data-home-quick-search-setting>
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="st-badge st-tone-blue">
+            <Icon :icon="iconSearch" class="w-4 h-4" />
+          </span>
+          <div class="min-w-0">
+            <div class="text-[14px] font-medium text-[var(--text-primary)] leading-snug">
+              主页顶栏快捷搜索
+            </div>
+            <div class="text-[11px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+              在主页右上角显示搜索按钮，底部三栏导航保持完整常驻
+            </div>
+          </div>
+        </div>
+        <input
+          v-model="settings.homeShowQuickSearch"
+          type="checkbox"
+          class="ios-switch shrink-0"
+          data-home-quick-search-toggle
+        />
+      </label>
     </div>
   </section>
 
@@ -1628,6 +1675,31 @@ async function handleCopyDiagnostics() {
                 </button>
               </div>
             </div>
+
+            <!-- Tasteful Non-Intrusive GitHub Star Support Card (zero popups!) -->
+            <button
+              type="button"
+              class="w-full px-3.5 py-3 rounded-[18px] bg-[var(--bg-subtle)] border border-[var(--hairline)] flex items-center justify-between gap-3 text-left am-tap"
+              data-about-github-star-cta
+              @click="openGithubRepo"
+            >
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-8 h-8 rounded-[10px] bg-[#f59e0b]/14 text-[#d97706] inline-flex items-center justify-center shrink-0 text-[15px]">
+                  ★
+                </span>
+                <div class="min-w-0">
+                  <div class="text-[13px] font-bold text-[var(--text-primary)] truncate">
+                    喜欢弥音？去 GitHub 点颗 Star 支持开源
+                  </div>
+                  <div class="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                    完全免费无广告，你的 Star 是持续迭代的最大动力
+                  </div>
+                </div>
+              </div>
+              <span class="px-2.5 h-7 rounded-full am-accent-bg text-[var(--accent-fg)] text-[11.5px] font-semibold inline-flex items-center shrink-0">
+                去点亮 ↗
+              </span>
+            </button>
 
             <!-- Repo / Compliance / Copy Diagnostics -->
             <div class="rounded-[20px] bg-[var(--bg-subtle)] overflow-hidden divide-y divide-[var(--hairline)]">

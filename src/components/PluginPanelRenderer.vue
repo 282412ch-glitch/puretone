@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import QRCode from 'qrcode';
 import { Icon } from '@iconify/vue';
 import iconCopy from '@iconify/icons-tabler/copy';
 import iconCheck from '@iconify/icons-tabler/check';
@@ -31,6 +32,21 @@ const actingKey = ref('');
 const inputDrafts = reactive<Record<string, string>>({});
 const lastServerInputValues = reactive<Record<string, string>>({});
 const collapsibleOpen = reactive<Record<string, boolean>>({});
+const qrDataUrls = reactive<Record<string, string>>({});
+
+function ensureQrRendered(rawValue: string) {
+  const val = String(rawValue || '').trim();
+  if (!val || qrDataUrls[val]) return;
+  void QRCode.toDataURL(val, {
+    width: 240,
+    margin: 2,
+    color: { dark: '#111114', light: '#ffffff' },
+  })
+    .then((url) => {
+      qrDataUrls[val] = url;
+    })
+    .catch(() => {});
+}
 
 function syncBlocksState(blocks: MelunePanelBlock[]) {
   for (const blk of blocks) {
@@ -40,6 +56,8 @@ function syncBlocksState(blocks: MelunePanelBlock[]) {
         inputDrafts[blk.id] = incoming;
         lastServerInputValues[blk.id] = incoming;
       }
+    } else if (blk.type === 'qr-card') {
+      ensureQrRendered(blk.value);
     } else if (blk.type === 'collapsible') {
       if (!(blk.id in collapsibleOpen)) {
         collapsibleOpen[blk.id] = Boolean(blk.defaultOpen);
@@ -968,6 +986,40 @@ onUnmounted(() => {
                   </div>
                 </div>
               </div>
+            </div>
+
+            <!-- QR Code Login Card Block -->
+            <div
+              v-else-if="blk.type === 'qr-card'"
+              class="rounded-2xl bg-[var(--bg-subtle)]/55 p-4 flex flex-col items-center text-center gap-2.5"
+              data-plugin-qr-card
+            >
+              <div v-if="blk.title" class="text-[14px] font-semibold text-[var(--text-primary)]">
+                {{ blk.title }}
+              </div>
+              <div class="w-[176px] h-[176px] rounded-2xl bg-white p-2.5 shadow-sm flex items-center justify-center overflow-hidden">
+                <img
+                  v-if="qrDataUrls[blk.value]"
+                  :src="qrDataUrls[blk.value]"
+                  alt="QR Code"
+                  class="w-full h-full object-contain"
+                />
+                <span v-else class="text-[11px] text-[#666]">生成二维码中…</span>
+              </div>
+              <div v-if="blk.statusText" class="text-[12.5px] font-semibold am-accent-text">
+                {{ blk.statusText }}
+              </div>
+              <div v-if="blk.subtitle" class="text-[11.5px] text-[var(--text-secondary)] leading-relaxed max-w-[260px]">
+                {{ blk.subtitle }}
+              </div>
+              <button
+                v-if="blk.action && blk.actionLabel"
+                type="button"
+                class="mt-1 h-8 px-4 rounded-full bg-[var(--bg-card)] text-[var(--text-primary)] text-[12px] font-semibold border border-[var(--hairline)] am-tap"
+                @click="runAction(blk.action, blk.payload, `qr:${blk.id}`, true)"
+              >
+                {{ blk.actionLabel }}
+              </button>
             </div>
 
             <!-- Action List Block (clean action cards with title, subtitle, badge & optional secondary action) -->

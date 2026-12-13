@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router';
 import { Icon } from '@iconify/vue';
 import iconHeartFilled from '@iconify/icons-tabler/heart-filled';
 import iconClock from '@iconify/icons-tabler/clock';
+import iconCloud from '@iconify/icons-tabler/cloud';
+import iconChevronRight from '@iconify/icons-tabler/chevron-right';
 import iconPlayerPlayFilled from '@iconify/icons-tabler/player-play-filled';
 import iconPlus from '@iconify/icons-tabler/plus';
 import iconDots from '@iconify/icons-tabler/dots';
@@ -56,6 +58,13 @@ function pluginBadgeClass(tone?: 'muted' | 'accent' | 'success' | 'warning'): st
 async function handleFavoriteCardClick() {
   echoSystem.haptic('light');
   if (!accounts.isLoggedIn || accounts.sessionExpired) {
+    if (player.localFavorites.length > 0) {
+      void router.push({
+        path: '/playlist/local-favorites',
+        query: { name: t('library.favorites'), favorite: '1', owner: '1' },
+      });
+      return;
+    }
     ui.loginModalOpen = true;
     return;
   }
@@ -70,8 +79,13 @@ async function handleFavoriteCardClick() {
   } else if (accounts.sessionExpired) {
     ui.showToast('登录状态已过期，请重新登录');
     ui.loginModalOpen = true;
+  } else if (player.localFavorites.length > 0) {
+    void router.push({
+      path: '/playlist/local-favorites',
+      query: { name: t('library.favorites'), favorite: '1', owner: '1' },
+    });
   } else {
-    ui.showToast('正在同步“我喜欢”歌单，请稍后重试');
+    ui.showToast(playlistsStore.lastSyncError || '云端“我喜欢”暂未同步成功，请下拉重试或重新登录', 3200);
   }
 }
 
@@ -301,14 +315,18 @@ watch(() => accounts.activeAccount?.userid, () => void playlistsStore.fetchPlayl
                   <div class="text-[11.5px] text-white/80 tabular-nums mt-0.5 truncate">
                     {{
                       favoritePlaylist
-                        ? t('common.songsCount', { count: favoritePlaylist.trackCount })
-                        : accounts.sessionExpired
-                          ? '登录已过期，点击重登'
-                          : accounts.isLoggedIn
-                            ? playlistsStore.loading
-                              ? '正在同步歌单…'
-                              : '点击同步我喜欢'
-                            : t('home.loginNow')
+                        ? t('common.songsCount', { count: favoritePlaylist.trackCount + player.localFavorites.length })
+                        : player.localFavorites.length > 0
+                          ? `本地喜欢 ${player.localFavorites.length} 首`
+                          : accounts.sessionExpired
+                            ? '登录已过期，点击重登'
+                            : accounts.isLoggedIn
+                              ? playlistsStore.loading
+                                ? '正在同步歌单…'
+                                : playlistsStore.lastSyncError
+                                  ? '同步失败，点击重试'
+                                  : '点击同步我喜欢'
+                              : t('home.loginNow')
                     }}
                   </div>
                 </div>
@@ -363,6 +381,29 @@ watch(() => accounts.activeAccount?.userid, () => void playlistsStore.fetchPlayl
             </div>
           </div>
         </div>
+
+        <!-- Apple Music Hairline Grouped Entry: Cloud Disk (Android & Mobile!) -->
+        <button
+          type="button"
+          class="mt-3 w-full rounded-[18px] bg-[var(--bg-card)] border border-[var(--hairline)] px-4 py-3 flex items-center justify-between gap-3 text-left shadow-xs am-tap"
+          data-library-cloud-entry
+          @click="echoSystem.haptic('light'); router.push('/cloud')"
+        >
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="w-9 h-9 rounded-xl bg-[#007aff]/12 text-[#007aff] dark:bg-[#0a84ff]/16 dark:text-[#0a84ff] flex items-center justify-center shrink-0">
+              <Icon :icon="iconCloud" class="w-5 h-5" />
+            </span>
+            <div class="min-w-0">
+              <div class="text-[15px] font-semibold text-[var(--text-primary)] leading-tight truncate">
+                我的音乐云盘
+              </div>
+              <div class="text-[12px] text-[var(--text-secondary)] mt-0.5 truncate">
+                {{ accounts.isLoggedIn ? '酷狗私有云曲库 · 跨端同步流式播放' : '登录后同步你的酷狗云盘曲目' }}
+              </div>
+            </div>
+          </div>
+          <Icon :icon="iconChevronRight" class="w-4.5 h-4.5 text-[var(--text-tertiary)] shrink-0" />
+        </button>
       </section>
 
       <!-- Unified On-Demand Liquid Glass Extension Capsules (0px when none active/pinned) -->
@@ -394,6 +435,29 @@ watch(() => accounts.activeAccount?.userid, () => void playlistsStore.fetchPlayl
             </span>
           </button>
         </div>
+
+        <!-- Apple Music Hairline Grouped Entry: Cloud Disk (Android & Mobile!) -->
+        <button
+          type="button"
+          class="mt-3 w-full rounded-[18px] bg-[var(--bg-card)] border border-[var(--hairline)] px-4 py-3 flex items-center justify-between gap-3 text-left shadow-xs am-tap"
+          data-library-cloud-entry
+          @click="echoSystem.haptic('light'); router.push('/cloud')"
+        >
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="w-9 h-9 rounded-xl bg-[#007aff]/12 text-[#007aff] dark:bg-[#0a84ff]/16 dark:text-[#0a84ff] flex items-center justify-center shrink-0">
+              <Icon :icon="iconCloud" class="w-5 h-5" />
+            </span>
+            <div class="min-w-0">
+              <div class="text-[15px] font-semibold text-[var(--text-primary)] leading-tight truncate">
+                我的音乐云盘
+              </div>
+              <div class="text-[12px] text-[var(--text-secondary)] mt-0.5 truncate">
+                {{ accounts.isLoggedIn ? '酷狗私有云曲库 · 跨端同步流式播放' : '登录后同步你的酷狗云盘曲目' }}
+              </div>
+            </div>
+          </div>
+          <Icon :icon="iconChevronRight" class="w-4.5 h-4.5 text-[var(--text-tertiary)] shrink-0" />
+        </button>
       </section>
 
       <div v-if="!accounts.isLoggedIn" class="px-5 py-12 text-center">

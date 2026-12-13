@@ -72,6 +72,7 @@ export interface MediaCommandEvent {
     | 'seek'
     | 'toggleFavorite'
     | 'cyclePlayMode'
+    | 'startPersonalFm'
     | `playIndex:${number}`;
   positionMs?: number;
 }
@@ -117,6 +118,7 @@ export interface NativePlaybackContextPayload {
   mid: string;
   userid?: string;
   token?: string;
+  vipToken?: string;
   vipType?: number;
   quality?: string;
   fmMode?: string;
@@ -294,6 +296,10 @@ export interface EchoPlayerPluginInterface {
   syncUpcomingTracks(options: { tracks: UpcomingNativeTrack[] }): Promise<void>;
   syncNativePlaybackContext(options: NativePlaybackContextPayload): Promise<void>;
   syncFullQueueCatalog(options: { tracks: NativeCatalogTrackPayload[]; currentIndex: number }): Promise<void>;
+  syncCarBrowseCollections(options: {
+    favorites: NativeCatalogTrackPayload[];
+    localTracks: NativeCatalogTrackPayload[];
+  }): Promise<void>;
   drainNativeAppendedFmTracks(): Promise<{ tracks: NativeCatalogTrackPayload[] }>;
   prepareNext(options: {
     url: string;
@@ -320,7 +326,14 @@ export interface EchoPlayerPluginInterface {
   setNativeLiveLyricSyncEnabled(options: { enabled: boolean }): Promise<void>;
   setDesktopLyricsLines(options: { current: string; next: string; translation?: string }): Promise<void>;
   setDesktopLyricsTimeline(options: {
-    lines: Array<{ startMs: number; text: string; translation?: string }>;
+    lines: Array<{
+      startMs: number;
+      endMs?: number;
+      text: string;
+      translation?: string;
+      phonetic?: string;
+      words?: Array<{ startMs: number; endMs: number; text: string }>;
+    }>;
     offsetMs?: number;
     showTranslation?: boolean;
   }): Promise<void>;
@@ -625,6 +638,14 @@ export const echoPlayer = {
       return EchoPlayerNative.syncFullQueueCatalog({ tracks, currentIndex }).catch(() => {});
     }
   },
+  async syncCarBrowseCollections(
+    favorites: NativeCatalogTrackPayload[],
+    localTracks: NativeCatalogTrackPayload[],
+  ) {
+    if (Capacitor.isNativePlatform()) {
+      return EchoPlayerNative.syncCarBrowseCollections({ favorites, localTracks }).catch(() => {});
+    }
+  },
   async drainNativeAppendedFmTracks(): Promise<NativeCatalogTrackPayload[]> {
     if (Capacitor.isNativePlatform()) {
       const res = await EchoPlayerNative.drainNativeAppendedFmTracks().catch(() => ({ tracks: [] }));
@@ -715,7 +736,14 @@ export const echoPlayer = {
     }
   },
   async setDesktopLyricsTimeline(
-    lines: Array<{ startMs: number; text: string; translation?: string }>,
+    lines: Array<{
+      startMs: number;
+      endMs?: number;
+      text: string;
+      translation?: string;
+      phonetic?: string;
+      words?: Array<{ startMs: number; endMs: number; text: string }>;
+    }>,
     offsetMs = 0,
     showTranslation = true,
   ) {

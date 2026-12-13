@@ -7,12 +7,16 @@ import com.xhd2005.puretone.player.ColorOsLyricsPublisher
 import com.xhd2005.puretone.player.DeviceRom
 import com.xhd2005.puretone.player.DeviceRomDetector
 import com.xhd2005.puretone.player.EchoPlaybackService
+import com.xhd2005.puretone.player.ExternalLyricsBridge
 import com.xhd2005.puretone.player.FlightEvent
+import com.xhd2005.puretone.player.LyricGetterSink
 import com.xhd2005.puretone.player.NativeCatalogTrack
 import com.xhd2005.puretone.player.NativeLyricLine
+import com.xhd2005.puretone.player.NativeLyricWord
 import com.xhd2005.puretone.player.NativeTrackResolver
 import com.xhd2005.puretone.player.PlaybackFlightRecorder
 import com.xhd2005.puretone.player.ProcessExitSummary
+import com.xhd2005.puretone.player.SuperLyricV4Bridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -134,8 +138,19 @@ class NativePlaybackAndIslandTest {
         assertTrue(body.contains("\"songName\":\"Lemon\""))
         assertTrue(body.contains("\"artist\":\"米津玄師\""))
         assertTrue(body.contains("\"album\":\"Lemon\""))
+        assertTrue(body.contains("\"lyricType\":0,\"noLyric\":false"))
         assertTrue(body.contains("[00:01.250]夢ならばどれほどよかったでしょう\\n[01:05.005]未だにあなたのことを夢にみる"))
         assertTrue(body.contains("\"translation\":\"[00:01.250]如果这是一场梦该有多好\\n[01:05.005]至今仍会梦见你的身影\""))
+
+        // Issue #20 regression guard: title mismatch prevents Song 1 lyrics from sticking on Song 2
+        assertTrue(ColorOsLyricsPublisher.shouldAttachLyricsToMetadata("晴天", "晴天"))
+        assertFalse(ColorOsLyricsPublisher.shouldAttachLyricsToMetadata("如愿", "晴天"))
+        assertFalse(ColorOsLyricsPublisher.shouldAttachLyricsToMetadata("如愿", ""))
+
+        val noLyric = ColorOsLyricsPublisher.buildNoLyricInfoJson("如愿", "王菲", "如愿", songId = "42")
+        assertTrue(noLyric.contains("\"songName\":\"如愿\""))
+        assertTrue(noLyric.contains("\"songId\":\"42\""))
+        assertTrue(noLyric.contains("\"noLyric\":true"))
     }
 
     @Test
@@ -327,5 +342,117 @@ class NativePlaybackAndIslandTest {
         assertTrue(report.contains("系统进程历史退出记录"))
         assertTrue(report.contains("EXCESSIVE_RESOURCE"))
         assertTrue(report.contains("EOF_AUTO: triggering native advance"))
+    }
+
+    @Test
+    fun superLyricV4Bridge_normalizesDirtyTimelineWordsOffsetAndRejectsBlankTracks() {
+        assertNull(SuperLyricV4Bridge.buildDocument("", "晴天", "周杰伦", "", 200_000L, listOf(NativeLyricLine(0L, "故事的小黄花"))))
+        assertNull(SuperLyricV4Bridge.buildDocument("id_1", "   ", "周杰伦", "", 200_000L, listOf(NativeLyricLine(0L, "故事的小黄花"))))
+        assertNull(SuperLyricV4Bridge.buildDocument("id_1", "晴天", "周杰伦", "", 200_000L, emptyList()))
+
+        val doc = SuperLyricV4Bridge.buildDocument(
+            songId = "kg_42",
+            title = "梦的点滴",
+            artist = "松たか子",
+            album = "いつかの桜",
+            durationMs = 280_000L,
+            offsetMs = 500L,
+            lines = listOf(
+                // Intentionally unsorted + inverted endMs + blank line + KRC word timing
+                NativeLyricLine(
+                    startMs = 5_000L,
+                    endMs = 0L,
+                    text = "愛される度に 私になってゆくの",
+                    translation = "每当被爱之时 我便愈发成为自己",
+                    phonetic = "aisareru tabi ni",
+                    words = listOf(
+                        NativeLyricWord(startMs = 6_000L, endMs = 6_800L, text = "私に"),
+                        NativeLyricWord(startMs = 5_000L, endMs = 5_900L, text = "愛される度に"),
+                    ),
+                ),
+                NativeLyricLine(startMs = 300L, endMs = 200L, text = "前奏开始"),
+                NativeLyricLine(startMs = 9_000L, endMs = 12_000L, text = "   "),
+            ),
+        )
+        assertNotNull(doc)
+        val lyric = doc!!
+        assertEquals("kg_42", lyric.id)
+        assertEquals("梦的点滴", lyric.title)
+        assertEquals(2, lyric.lineCount)
+
+        // Line 0: sorted first, negative offset clamped to 0, end inferred from next line start (4500ms)
+        val first = lyric.lines[0]
+        assertEquals("前奏开始", first.text)
+        assertEquals(0L, first.start)
+        assertEquals(4_500L, first.end)
+
+        // Line 1: offset applied (-500ms), words sorted ascending, translation + phonetic preserved
+        val second = lyric.lines[1]
+        assertEquals(4_500L, second.start)
+        assertEquals(280_000L, second.end)
+        assertEquals("每当被爱之时 我便愈发成为自己", second.translation)
+        assertEquals("aisareru tabi ni", second.phonetic)
+        assertEquals(2, second.words?.size)
+        assertEquals("愛される度に", second.words!![0].text)
+        assertEquals(4_500L, second.words!![0].start)
+        assertEquals(5_400L, second.words!![0].end)
+        assertEquals("私に", second.words!![1].text)
+    }
+
+    @Test
+    fun externalLyricsBridge_lyricGetterDedupesClearsOnPauseAndRestoresOnResume() {
+        val events = mutableListOf<String>()
+        var getterEnabled = true
+        val fakeSink = object : LyricGetterSink {
+            override fun isEnabled(): Boolean = getterEnabled
+            override fun sendLyric(lyric: String, packageName: String, delayMs: Int) {
+                events.add("SEND:$packageName:$delayMs:$lyric")
+            }
+            override fun clearLyric() {
+                events.add("CLEAR")
+            }
+        }
+        val bridge = ExternalLyricsBridge(
+            packageName = "com.xhd2005.puretone",
+            lyricGetterSink = fakeSink,
+            enableSuperLyric = false,
+        )
+
+        assertTrue(bridge.isLyricGetterActive())
+        bridge.onActiveLyricLineChanged("如果说 你曾苦过我的甜", 4200L, isPlaying = true)
+        // Duplicate same line should be deduplicated
+        bridge.onActiveLyricLineChanged("如果说 你曾苦过我的甜", 4200L, isPlaying = true)
+        // Pause clears immediately
+        bridge.onPlaybackStateChanged(isPlaying = false)
+        // Resume restores the cached active line immediately
+        bridge.onPlaybackStateChanged(isPlaying = true)
+        // Track switch clears immediately
+        bridge.onTrackChanged()
+
+        assertEquals(
+            listOf(
+                "SEND:com.xhd2005.puretone:4200:如果说 你曾苦过我的甜",
+                "CLEAR",
+                "SEND:com.xhd2005.puretone:4200:如果说 你曾苦过我的甜",
+                "CLEAR",
+            ),
+            events,
+        )
+
+        // When module is disabled, bridge is a complete zero-work no-op
+        events.clear()
+        getterEnabled = false
+        assertFalse(bridge.isLyricGetterActive())
+        bridge.onActiveLyricLineChanged("不会推送", 3000L, isPlaying = true)
+        assertTrue(events.isEmpty())
+
+        // Active line duration helper uses explicit endMs or falls back to next line delta
+        val durLines = listOf(
+            NativeLyricLine(startMs = 1_000L, endMs = 4_500L, text = "L1"),
+            NativeLyricLine(startMs = 5_000L, endMs = 0L, text = "L2"),
+            NativeLyricLine(startMs = 9_200L, endMs = 0L, text = "L3"),
+        )
+        assertEquals(3_500L, ExternalLyricsBridge.resolveActiveLineDurationMs(durLines, positionMs = 2_000L))
+        assertEquals(4_200L, ExternalLyricsBridge.resolveActiveLineDurationMs(durLines, positionMs = 6_000L))
     }
 }

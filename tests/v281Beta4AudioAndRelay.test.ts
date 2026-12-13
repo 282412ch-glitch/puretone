@@ -27,7 +27,7 @@ describe('MELUNE v2.8.1-beta.4 — Audio Stability, Dynamic FM, Tray Console, Ha
   it('1. Migrates all GitHub URLs to HaydenXue while preserving permanent Android/Tauri package identities', () => {
     expect(APP_REPO).toBe('HaydenXue/puretone');
     expect(DEFAULT_PLUGIN_REGISTRY_URL).toContain('HaydenXue/melune-plugins');
-    expect(FALLBACK_APP_VERSION).toBe('2.8.2');
+    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.1');
 
     const manifests = buildManifestCandidateUrls('auto', '', 'beta', 'android');
     expect(manifests.some((m) => m.url.includes('HaydenXue/puretone'))).toBe(true);
@@ -43,12 +43,12 @@ describe('MELUNE v2.8.1-beta.4 — Audio Stability, Dynamic FM, Tray Console, Ha
     // Permanent immutable identities MUST NOT change (breaks overwrite installs & Windows Keyring!)
     const gradle = read('android/app/build.gradle');
     expect(gradle).toContain('applicationId "com.xhd2005.puretone"');
-    expect(gradle).toContain('versionCode 71');
-    expect(gradle).toContain('versionName "2.8.2"');
+    expect(gradle).toContain('versionCode 72');
+    expect(gradle).toContain('versionName "2.8.3-beta.1"');
 
     const tauriConf = JSON.parse(read('src-tauri/tauri.conf.json'));
     expect(tauriConf.identifier).toBe('com.xhd2005.puretone');
-    expect(tauriConf.version).toBe('2.8.1');
+    expect(tauriConf.version).toBe('2.8.3-beta.1');
   });
 
   it('2. Hardens PC audio engine against crackling, weak-network stutter, and adds Bluetooth A2DP auto-routing', () => {

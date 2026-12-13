@@ -27,6 +27,7 @@ class ColorOsLyricsPublisher(
     private val controller: MediaController? = platformSession?.controller
 
     private var trackTitle: String = ""
+    private var trackSongId: String = ""
     private var trackDurationMs: Long = 0L
     private var lyricJson: String? = null
     private var plainLrc: String? = null
@@ -35,7 +36,7 @@ class ColorOsLyricsPublisher(
 
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
-            publishMetadata()
+            publishMetadata(force = false)
         }
     }
 
@@ -48,12 +49,37 @@ class ColorOsLyricsPublisher(
         }
     }
 
+    /**
+     * Must be called immediately on EVERY track switch (before or as the new MediaItem/Deck activates)
+     * so ColorOS 15/16/17 Fluid Cloud (灵动岛) never retains the previous song's `songName` or lyrics.
+     */
+    fun onTrackChanged(
+        title: String,
+        artist: String,
+        album: String = "",
+        songId: String = "",
+        durationMs: Long = 0L,
+    ) {
+        if (released || platformSession == null) return
+        trackTitle = title.trim()
+        trackSongId = songId.trim()
+        trackDurationMs = durationMs.coerceAtLeast(0L)
+        plainLrc = null
+        lyricJson = if (trackTitle.isNotEmpty()) {
+            buildNoLyricInfoJson(trackTitle, artist.trim(), album.trim(), trackSongId)
+        } else {
+            null
+        }
+        lastPublishedSignature = null
+        publishMetadata(force = true)
+    }
+
     fun updateTrackDuration(durationMs: Long) {
         if (released || platformSession == null) return
         val safe = durationMs.coerceAtLeast(0L)
         if (safe == trackDurationMs) return
         trackDurationMs = safe
-        publishMetadata()
+        publishMetadata(force = false)
     }
 
     fun updateLyrics(
@@ -62,21 +88,32 @@ class ColorOsLyricsPublisher(
         album: String,
         lines: List<NativeLyricLine>,
         durationMs: Long = 0L,
+        songId: String = "",
     ) {
         if (released || platformSession == null) return
-        trackTitle = title.trim()
+        val cleanTitle = title.trim()
+        trackTitle = cleanTitle
+        if (songId.isNotBlank()) trackSongId = songId.trim()
         if (durationMs > 0L) trackDurationMs = durationMs
-        lyricJson = buildLyricInfoJson(title, artist, album, lines)
+        val builtJson = buildLyricInfoJson(cleanTitle, artist, album, lines, trackSongId)
+        lyricJson = builtJson ?: if (cleanTitle.isNotEmpty()) {
+            buildNoLyricInfoJson(cleanTitle, artist.trim(), album.trim(), trackSongId)
+        } else {
+            null
+        }
         plainLrc = buildPlainLrcText(lines)
-        publishMetadata()
+        publishMetadata(force = true)
     }
 
     fun clear() {
         if (released || platformSession == null) return
         trackTitle = ""
+        trackSongId = ""
+        trackDurationMs = 0L
         lyricJson = null
         plainLrc = null
-        publishMetadata()
+        lastPublishedSignature = null
+        publishMetadata(force = true)
     }
 
     fun release() {
@@ -87,21 +124,23 @@ class ColorOsLyricsPublisher(
         plainLrc = null
     }
 
-    private fun publishMetadata() {
+    private fun publishMetadata(force: Boolean = false) {
         if (released) return
         val session = platformSession ?: return
         val ctrl = controller ?: return
         runCatching {
             val original = ctrl.metadata ?: return
+            val metaTitle = original.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
+            val titleMatches = shouldAttachLyricsToMetadata(metaTitle, trackTitle)
             val existingDuration = original.getLong(MediaMetadata.METADATA_KEY_DURATION)
-            val needDurationFix = existingDuration <= 0L && trackDurationMs > 0L
+            val needDurationFix = titleMatches && existingDuration <= 0L && trackDurationMs > 0L
             val currentJson = original.getString(LYRIC_INFO_KEY)
             val currentLrc = original.getString(ANDROID_LYRIC_KEY)
-            val desiredJson = lyricJson
-            val desiredLrc = plainLrc
-            val sig = "${desiredJson.orEmpty()}|${desiredLrc.orEmpty()}|${if (needDurationFix) trackDurationMs else existingDuration}"
-            if (currentJson == desiredJson && currentLrc == desiredLrc && !needDurationFix) return
-            if (desiredJson == null && desiredLrc == null && !needDurationFix && lastPublishedSignature == null) return
+            val desiredJson = if (titleMatches) lyricJson else null
+            val desiredLrc = if (titleMatches) plainLrc else null
+            val sig = "$metaTitle|$trackSongId|${desiredJson.orEmpty()}|${desiredLrc.orEmpty()}|${if (needDurationFix) trackDurationMs else existingDuration}"
+            if (!force && currentJson == desiredJson && currentLrc == desiredLrc && !needDurationFix) return
+            if (desiredJson == null && desiredLrc == null && currentJson == null && currentLrc == null && !needDurationFix) return
 
             val candidate = copyMetadata(original).apply {
                 if (needDurationFix) {
@@ -183,14 +222,51 @@ class ColorOsLyricsPublisher(
         }
 
         /**
+         * Guards against cross-track lyric bleed (Issue #20): never stamp cached Song A `lyricInfo`
+         * onto Song B's platform `MediaMetadata` if the titles disagree.
+         */
+        fun shouldAttachLyricsToMetadata(metaTitle: String?, expectedTitle: String): Boolean {
+            val cleanExpected = expectedTitle.trim()
+            if (cleanExpected.isEmpty()) return false
+            val cleanMeta = metaTitle?.trim().orEmpty()
+            if (cleanMeta.isEmpty()) return true
+            return cleanMeta.equals(cleanExpected, ignoreCase = true)
+        }
+
+        /**
+         * Builds a clean no-lyric placeholder JSON immediately on track change so ColorOS 15/16/17
+         * Fluid Cloud updates the island song title & `songId` right away without waiting for network lyrics.
+         */
+        fun buildNoLyricInfoJson(
+            title: String,
+            artist: String,
+            album: String = "",
+            songId: String = "",
+        ): String {
+            val sb = StringBuilder(160)
+            sb.append('{')
+            sb.append("\"songName\":\"").append(escapeJson(title.trim())).append('"')
+            sb.append(",\"artist\":\"").append(escapeJson(artist.trim())).append('"')
+            if (album.isNotBlank()) {
+                sb.append(",\"album\":\"").append(escapeJson(album.trim())).append('"')
+            }
+            if (songId.isNotBlank()) {
+                sb.append(",\"songId\":\"").append(escapeJson(songId.trim())).append('"')
+            }
+            sb.append(",\"lyricType\":0,\"lyric\":\"\",\"noLyric\":true}")
+            return sb.toString()
+        }
+
+        /**
          * Pure JVM-testable ColorOS `lyricInfo` JSON encoder producing standard line-timed LRC
-         * (`[mm:ss.SSS]text`) + optional translation lane.
+         * (`[mm:ss.SSS]text`) + optional translation lane + `songId` for ColorOS 17 Fluid Cloud sync.
          */
         fun buildLyricInfoJson(
             title: String,
             artist: String,
             album: String,
             lines: List<NativeLyricLine>,
+            songId: String = "",
         ): String? {
             val validLines = lines.filter { it.text.isNotBlank() }
             if (validLines.isEmpty()) return null
@@ -207,13 +283,17 @@ class ColorOsLyricsPublisher(
                 }
             }
             if (lyricSb.isEmpty()) return null
-            val sb = StringBuilder(lyricSb.length + transSb.length + 128)
+            val sb = StringBuilder(lyricSb.length + transSb.length + 160)
             sb.append('{')
             sb.append("\"songName\":\"").append(escapeJson(title.trim())).append('"')
             sb.append(",\"artist\":\"").append(escapeJson(artist.trim())).append('"')
             if (album.isNotBlank()) {
                 sb.append(",\"album\":\"").append(escapeJson(album.trim())).append('"')
             }
+            if (songId.isNotBlank()) {
+                sb.append(",\"songId\":\"").append(escapeJson(songId.trim())).append('"')
+            }
+            sb.append(",\"lyricType\":0,\"noLyric\":false")
             sb.append(",\"lyric\":\"").append(escapeJson(lyricSb.toString())).append('"')
             if (transSb.isNotEmpty()) {
                 sb.append(",\"translation\":\"").append(escapeJson(transSb.toString())).append('"')

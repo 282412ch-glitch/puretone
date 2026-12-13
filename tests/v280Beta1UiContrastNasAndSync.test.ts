@@ -33,7 +33,7 @@ describe('v2.8.0-beta.1 — OLED Dark Contrast, Liquid Glass 4-Tier Activation, 
     try {
       applyLiquidGlassToDocument('crystal', true);
       expect(attrs.get('data-liquid-glass')).toBe('crystal');
-      expect(styles.get('--lg-blur')).toBe('16px');
+      expect(styles.get('--lg-blur')).toBe('30px');
 
       applyLiquidGlassToDocument('off', false);
       expect(attrs.get('data-liquid-glass')).toBe('off');

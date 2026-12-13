@@ -84,14 +84,15 @@ describe('MELUNE v2.8.1-rc.1 Flagship Stabilization & 3-Platform Self-Consistenc
     expect(pluginsStore).toContain('isPluginDesktopCompatible(item.manifest)');
 
     const trayWin = readText('src/desktop/DesktopTrayMenuWindow.vue');
-    expect(trayWin).toContain("document.documentElement.classList.add('is-transparent-window')");
-    expect(trayWin).toContain('background: #f5f7fb;');
+    expect(trayWin).toContain('syncDocumentBg(');
+    expect(trayWin).toContain('padding: 0;');
 
     const mainTs = readText('src/main.ts');
     expect(mainTs).toContain("windowRole === 'desktop-lyrics' || windowRole === 'tray-menu'");
 
     const libRs = readText('src-tauri/src/lib.rs');
-    expect(libRs).toContain('tauri::window::Color(0, 0, 0, 0)');
+    expect(libRs).toContain('apply_windows_borderless_popup');
+    expect(libRs).toContain('DWMWA_BORDER_COLOR');
     expect(libRs).toContain('echo_player_delete_local_spatial_effect');
   });
 

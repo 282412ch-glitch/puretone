@@ -38,7 +38,7 @@ const loadingMore = ref(false);
 const hasMore = computed(() => songs.value.length < total.value);
 
 async function fetchPage(targetPage: number) {
-  const res = await kugouApi.getRankSongs(rankId.value, targetPage, 30);
+  const res = await kugouApi.getRankSongs(rankId.value, targetPage, 100);
   if (targetPage === 1) {
     songs.value = res.songs;
   } else {
@@ -161,7 +161,7 @@ onMounted(async () => {
         @play="(_, idx) => player.playQueue(songs, idx)"
       />
 
-      <div v-else class="divide-y divide-[var(--hairline)] px-2">
+      <div v-else data-rank-song-list>
         <SongRow
           v-for="(song, idx) in songs"
           :key="song.id"

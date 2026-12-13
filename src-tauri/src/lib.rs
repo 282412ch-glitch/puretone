@@ -556,6 +556,45 @@ fn apply_windows_rounded_corners(win: &tauri::WebviewWindow, rounded: bool) {
     }
 }
 
+/// Applies native Windows 11 rounded corners WITHOUT the default 1px DWM accent/gray ring,
+/// eliminating outer borders/halos on frameless popup windows such as the tray menu.
+#[cfg(target_os = "windows")]
+fn apply_windows_borderless_popup(win: &tauri::WebviewWindow) {
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWCP_ROUND: u32 = 2;
+    const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            dw_attribute: u32,
+            pv_attribute: *const std::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+
+    if let Ok(hwnd) = win.hwnd() {
+        let pref: u32 = DWMWCP_ROUND;
+        let border_none: u32 = DWMWA_COLOR_NONE;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd.0 as isize,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&pref as *const u32).cast(),
+                std::mem::size_of::<u32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd.0 as isize,
+                DWMWA_BORDER_COLOR,
+                (&border_none as *const u32).cast(),
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+}
+
 fn normalize_local_fs_path(raw: &str) -> String {
     let trimmed = raw.trim();
     if let Some(stripped) = trimmed.strip_prefix("file:///") {
@@ -780,8 +819,8 @@ fn echo_sys_set_theme(app: AppHandle, dark: bool) {
     }
 }
 
-const TRAY_MENU_LOGICAL_W: f64 = 312.0;
-const TRAY_MENU_LOGICAL_H: f64 = 414.0;
+const TRAY_MENU_LOGICAL_W: f64 = 288.0;
+const TRAY_MENU_LOGICAL_H: f64 = 384.0;
 
 fn now_unix_ms() -> u64 {
     SystemTime::now()
@@ -855,6 +894,16 @@ fn ensure_tray_menu_window(app: &AppHandle, show_at: Option<(f64, f64)>) {
         }
     }
 
+    let initial_dark = app
+        .try_state::<DesktopAppState>()
+        .and_then(|ds| ds.tray_state.lock().ok().map(|s| s.dark))
+        .unwrap_or(true);
+    let initial_bg = if initial_dark {
+        tauri::window::Color(24, 27, 36, 255)
+    } else {
+        tauri::window::Color(248, 249, 252, 255)
+    };
+
     let builder = WebviewWindowBuilder::new(
         app,
         "tray-menu",
@@ -864,9 +913,9 @@ fn ensure_tray_menu_window(app: &AppHandle, show_at: Option<(f64, f64)>) {
     .inner_size(TRAY_MENU_LOGICAL_W, TRAY_MENU_LOGICAL_H)
     .position(pos_x, pos_y)
     .decorations(false)
-    .transparent(true)
-    .background_color(tauri::window::Color(0, 0, 0, 0))
-    .shadow(false)
+    .transparent(false)
+    .background_color(initial_bg)
+    .shadow(true)
     .always_on_top(true)
     .skip_taskbar(true)
     .resizable(false)
@@ -879,7 +928,7 @@ fn ensure_tray_menu_window(app: &AppHandle, show_at: Option<(f64, f64)>) {
 
     if let Ok(win) = builder.build() {
         #[cfg(target_os = "windows")]
-        apply_windows_rounded_corners(&win, false);
+        apply_windows_borderless_popup(&win);
         let app_ev = app.clone();
         win.on_window_event(move |ev| match ev {
             WindowEvent::Focused(false) => {
@@ -962,8 +1011,17 @@ fn echo_sys_sync_tray_state(
     desktop: State<'_, DesktopAppState>,
     payload: TrayMenuSyncPayload,
 ) {
+    let dark = payload.dark;
     if let Ok(mut g) = desktop.tray_state.lock() {
         *g = payload.clone();
+    }
+    if let Some(win) = app.get_webview_window("tray-menu") {
+        let bg = if dark {
+            tauri::window::Color(24, 27, 36, 255)
+        } else {
+            tauri::window::Color(248, 249, 252, 255)
+        };
+        let _ = win.set_background_color(Some(bg));
     }
     let _ = app.emit("echo-sys://tray-menu-state", payload);
 }

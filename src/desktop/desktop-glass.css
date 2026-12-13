@@ -23,7 +23,7 @@
   --dt-canvas-solid: #ffffff;
   --dt-sidebar-bg: rgba(255, 255, 255, 0.72);
   --dt-inspector-bg: rgba(255, 255, 255, 0.78);
-  --dt-dock-bg: var(--lg-capsule-bg, rgba(255, 255, 255, 0.78));
+  --dt-dock-bg: var(--lg-capsule-bg, rgba(255, 255, 255, 0.88));
   --dt-titlebar-bg: transparent;
   --dt-hairline: var(--hairline, rgba(60, 60, 67, 0.095));
   --dt-glass-sidebar-bg: var(--dt-sidebar-bg);
@@ -61,7 +61,7 @@
   --dt-canvas-solid: #16171c;
   --dt-sidebar-bg: rgba(20, 22, 30, 0.72);
   --dt-inspector-bg: rgba(20, 22, 30, 0.76);
-  --dt-dock-bg: var(--lg-capsule-bg, rgba(26, 29, 40, 0.74));
+  --dt-dock-bg: var(--lg-capsule-bg, rgba(24, 26, 34, 0.88));
   --dt-titlebar-bg: transparent;
   --dt-hairline: var(--hairline, rgba(255, 255, 255, 0.105));
   --dt-glass-sidebar-bg: var(--dt-sidebar-bg);
@@ -362,13 +362,47 @@ html.dark[data-liquid-glass="crystal"] {
 }
 
 .dt-player-dock {
+  position: relative;
   background: var(--dt-dock-bg);
   border: 0.5px solid var(--dt-glass-border);
   border-radius: 22px;
-  box-shadow: var(--dt-glass-specular), var(--dt-dock-shadow);
-  backdrop-filter: blur(var(--lg-blur, 22px)) saturate(var(--lg-sat, 205%));
-  -webkit-backdrop-filter: blur(var(--lg-blur, 22px)) saturate(var(--lg-sat, 205%));
+  box-shadow: var(--lg-prism-rim, var(--dt-glass-specular)), var(--dt-dock-shadow);
+  backdrop-filter: blur(max(var(--lg-blur-control, 24px), 22px)) saturate(var(--lg-sat, 195%));
+  -webkit-backdrop-filter: blur(max(var(--lg-blur-control, 24px), 22px)) saturate(var(--lg-sat, 195%));
   transition: background 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
+}
+
+/* Dedicated optical curved-bevel refraction sheen layer on Desktop WebView2 (never affects text!) */
+html[data-glass-lens-ready="1"][data-liquid-glass="crystal"] .dt-player-dock::before,
+html[data-glass-lens-ready="1"][data-liquid-glass="liquid"] .dt-player-dock::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  backdrop-filter: url(#ml-glass-refract) blur(max(var(--lg-blur-control, 24px), 20px)) saturate(var(--lg-sat, 195%));
+  -webkit-backdrop-filter: url(#ml-glass-refract) blur(max(var(--lg-blur-control, 24px), 20px)) saturate(var(--lg-sat, 195%));
+}
+
+.dt-player-dock > * {
+  position: relative;
+  z-index: 1;
+}
+
+.dt-dock-bottom-veil {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 108px;
+  pointer-events: none;
+  z-index: 25;
+  background: linear-gradient(
+    to top,
+    var(--dt-canvas-solid) 0%,
+    color-mix(in srgb, var(--dt-canvas-solid) 72%, transparent) 48%,
+    transparent 100%
+  );
 }
 
 /* macOS 26 Tahoe Liquid Active Pill for Sidebar & Master-Detail Lists */
@@ -498,6 +532,19 @@ html.dark[data-liquid-glass="crystal"] {
 
 .dt-ambient-layer.is-disabled {
   opacity: 0;
+}
+
+/* TPDF micro-dither layer eliminates OLED/dark-mode concentric gradient banding */
+.dark .dt-ambient-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: var(--ml-tpdf-dither, none);
+  background-repeat: repeat;
+  background-size: 64px 64px;
+  opacity: 0.022;
+  mix-blend-mode: overlay;
 }
 
 /* ============================================================================

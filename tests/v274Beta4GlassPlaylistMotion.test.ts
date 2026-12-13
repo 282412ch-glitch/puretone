@@ -48,21 +48,21 @@ describe('MELUNE v2.7.4-beta.4 — 4-Tier Optical Liquid Glass, Ergonomic Playli
       const liquid = computeLiquidGlassVars('liquid', isDark);
       const crystal = computeLiquidGlassVars('crystal', isDark);
 
-      // Distinct 5-layer iOS 26 optical blur, saturation & veil progression
+      // Distinct 5-layer iOS 26 optical blur, saturation & veil progression (recalibrated for zero ghosting)
       expect(off['--lg-blur']).toBe('0px');
-      expect(frosted['--lg-blur']).toBe('28px');
-      expect(liquid['--lg-blur']).toBe('24px');
-      expect(crystal['--lg-blur']).toBe('16px');
+      expect(frosted['--lg-blur']).toBe('32px');
+      expect(liquid['--lg-blur']).toBe('26px');
+      expect(crystal['--lg-blur']).toBe('30px');
 
       expect(off['--lg-sat']).toBe('100%');
       expect(parseInt(frosted['--lg-sat'], 10)).toBeGreaterThanOrEqual(155);
-      expect(parseInt(liquid['--lg-sat'], 10)).toBeGreaterThanOrEqual(210);
-      expect(parseInt(crystal['--lg-sat'], 10)).toBeGreaterThanOrEqual(240);
+      expect(parseInt(liquid['--lg-sat'], 10)).toBeGreaterThanOrEqual(190);
+      expect(parseInt(crystal['--lg-sat'], 10)).toBeGreaterThanOrEqual(185);
 
       expect(off['--lg-veil-opacity']).toBe('1');
-      expect(Number(frosted['--lg-veil-opacity'])).toBeGreaterThan(0.4);
-      expect(Number(liquid['--lg-veil-opacity'])).toBeLessThan(0.3);
-      expect(Number(crystal['--lg-veil-opacity'])).toBeLessThanOrEqual(0.1);
+      expect(Number(frosted['--lg-veil-opacity'])).toBeGreaterThanOrEqual(0.85);
+      expect(Number(liquid['--lg-veil-opacity'])).toBeGreaterThanOrEqual(0.65);
+      expect(Number(crystal['--lg-veil-opacity'])).toBeGreaterThanOrEqual(0.75);
 
       expect(off['--lg-specular']).toBe('none');
 
@@ -168,10 +168,10 @@ describe('MELUNE v2.7.4-beta.4 — 4-Tier Optical Liquid Glass, Ergonomic Playli
   it('aligns v2.7.4-beta.5 metadata & App Store structured CHANGELOG cleanly', () => {
     const pkg = JSON.parse(read('package.json'));
     const gradle = read('android/app/build.gradle');
-    expect(pkg.version).toBe('2.8.2');
-    expect(FALLBACK_APP_VERSION).toBe('2.8.2');
-    expect(gradle).toContain('versionCode 71');
-    expect(gradle).toContain('versionName "2.8.2"');
+    expect(pkg.version).toBe('2.8.3-beta.1');
+    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.1');
+    expect(gradle).toContain('versionCode 72');
+    expect(gradle).toContain('versionName "2.8.3-beta.1"');
 
     const changelog = read('CHANGELOG.md');
     for (const ver of ['2.7.4-beta.4', '2.7.4-beta.5']) {

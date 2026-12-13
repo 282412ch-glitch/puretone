@@ -12,6 +12,7 @@ import iconClock from '@iconify/icons-tabler/clock';
 import iconPuzzle from '@iconify/icons-tabler/puzzle';
 import iconSettings from '@iconify/icons-tabler/settings';
 import { useUiStore } from '@/stores/ui';
+import { useSettingsStore } from '@/stores/settings';
 import { useI18n } from '@/i18n';
 import { echoSystem } from '@/native/echoSystem';
 import MiniPlayerPill from '@/components/MiniPlayerPill.vue';
@@ -22,6 +23,7 @@ import { useEdgeSwipeBack } from '@/composables/useEdgeSwipeBack';
 const route = useRoute();
 const router = useRouter();
 const ui = useUiStore();
+const settings = useSettingsStore();
 const { t } = useI18n();
 
 const mainViewportRef = ref<HTMLElement | null>(null);
@@ -190,12 +192,23 @@ function openAccountSection(section: 'plugins' | 'settings') {
         </div>
 
         <!-- Floating iOS 26 Liquid Glass Capsule Tab Bar (< 768px) -->
-        <div class="tabbar-holder md:hidden" :class="{ 'is-dock-hidden': ui.batchDockActive }">
-          <nav class="lg-tabbar lg-capsule" aria-label="Main Navigation">
+        <div
+          v-if="tabs.length > 1"
+          class="tabbar-holder md:hidden"
+          :class="{ 'is-dock-hidden': ui.batchDockActive }"
+        >
+          <nav
+            class="lg-tabbar lg-capsule"
+            :style="{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }"
+            aria-label="Main Navigation"
+          >
             <!-- Animated Sliding Liquid Glass Lens Indicator -->
             <div
               class="lg-tab-indicator"
-              :style="{ transform: `translate3d(${activeTabIndex * 100}%, 0, 0)` }"
+              :style="{
+                width: `calc((100% - 8px) / ${tabs.length})`,
+                transform: `translate3d(${activeTabIndex * 100}%, 0, 0)`,
+              }"
             >
               <div class="lg-tab-indicator-inner" />
             </div>
@@ -256,12 +269,13 @@ function openAccountSection(section: 'plugins' | 'settings') {
   left: 0;
   right: 0;
   bottom: 0;
-  height: calc(var(--tabbar-height) + var(--safe-bottom) + 92px);
+  height: calc(var(--tabbar-height) + var(--safe-bottom) + 114px);
   z-index: 24;
-  opacity: var(--lg-veil-opacity, 0.18);
+  opacity: var(--lg-veil-opacity, 0.80);
   background: linear-gradient(
     to top,
     var(--bg-canvas) 0%,
+    var(--bg-canvas) 46%,
     transparent 100%
   );
   transition: opacity 280ms ease;

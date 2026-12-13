@@ -60,7 +60,8 @@ const queryName = computed(() => String(route.query.name || t('playlist.defaultN
 const cover = computed(() => String(route.query.cover || ''));
 const queryListId = computed(() => String(route.query.listId || ''));
 const expectedCount = computed(() => Math.max(0, Number(route.query.count || 0)));
-const isFavorite = computed(() => route.query.favorite === '1');
+const isLocalFavoritesOnly = computed(() => id.value === 'local-favorites');
+const isFavorite = computed(() => route.query.favorite === '1' || isLocalFavoritesOnly.value);
 const queryIntro = computed(() => String(route.query.intro || ''));
 const createUserId = computed(() => String(route.query.createUserId || ''));
 const createListId = computed(() => String(route.query.createListId || ''));
@@ -184,7 +185,19 @@ function songKey(s: Song): string {
   return s.fileId ? `f:${s.fileId}` : s.hash ? `h:${s.hash.toLowerCase()}` : `id:${s.id}`;
 }
 
-const sortedSongs = computed(() => sortPlaylistSongs(songs.value, sortMode.value));
+const combinedSongs = computed<Song[]>(() => {
+  if (!isFavorite.value || !player.localFavorites.length) {
+    return songs.value;
+  }
+  if (isLocalFavoritesOnly.value) {
+    return player.localFavorites;
+  }
+  const seen = new Set(songs.value.map((s) => songKey(s)));
+  const extras = player.localFavorites.filter((s) => !seen.has(songKey(s)));
+  return [...extras, ...songs.value];
+});
+
+const sortedSongs = computed(() => sortPlaylistSongs(combinedSongs.value, sortMode.value));
 
 const filteredSongs = computed(() => {
   const kw = searchQuery.value.trim().toLowerCase();
@@ -213,11 +226,13 @@ const currentSongMatchKey = computed(() => {
 
 const fallbackCovers = computed(() => extractDistinctCoversFromSongs(songs.value, 4));
 const displayTotal = computed(() => {
+  if (isLocalFavoritesOnly.value) return player.localFavorites.length;
+  const localExtra = isFavorite.value ? player.localFavorites.length : 0;
   const storeCount = storePlaylist.value?.trackCount;
   if (typeof storeCount === 'number') {
-    return Math.max(songs.value.length, storeCount);
+    return Math.max(combinedSongs.value.length, storeCount + localExtra);
   }
-  return Math.max(songs.value.length, totalCount.value, expectedCount.value);
+  return Math.max(combinedSongs.value.length, totalCount.value + localExtra, expectedCount.value);
 });
 
 watch(
@@ -486,6 +501,11 @@ function locateCurrentSong() {
 }
 
 async function syncFromCloud(manual = false) {
+  if (isLocalFavoritesOnly.value) {
+    loading.value = false;
+    syncing.value = false;
+    return;
+  }
   if (syncing.value) return;
   const key = cacheKey.value;
   const hadLocal = songs.value.length > 0;
