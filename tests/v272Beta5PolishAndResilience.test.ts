@@ -245,6 +245,7 @@ describe('MELUNE v2.7.2-beta.5 Flicker Fix, Audio Layout, Orb 3-Tier Return, Wea
     vi.spyOn(echoPlayer, 'restoreOriginalTrackStream').mockResolvedValue(false);
     vi.spyOn(echoPlayer, 'swapTrackVariantStream').mockResolvedValue({ ok: true });
     vi.spyOn(kugouApi, 'getSongPrivilegeLite').mockResolvedValue({ body: { data: [] } } as any);
+    vi.spyOn(kugouApi, 'getSongUrlNew').mockResolvedValue({ status: 200, body: { status: 0, data: [] } } as any);
     vi.spyOn(kugouApi, 'resolveSongEffectUrl').mockResolvedValue({
       kind: 'magic_mkv',
       label: '伴奏',
