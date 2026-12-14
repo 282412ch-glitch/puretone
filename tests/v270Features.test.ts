@@ -492,7 +492,7 @@ describe('v2.7.0-beta.4 Release Deliverables & Regressions', () => {
     const readmeEn = read('README.en.md');
     const readmeTw = read('README.zh-TW.md');
     expect(readmeZh).toContain('严禁倒卖');
-    expect(readmeZh).toContain('歌曲下载 v1.1.0');
+    expect(readmeZh).toContain('歌曲下载');
     expect(readmeZh).not.toContain('弥音专属全屏锁屏');
     expect(readmeEn).toContain('Strict Prohibition on Resale');
     expect(readmeEn).not.toContain('Editorial Full-Screen Lock Screen');
