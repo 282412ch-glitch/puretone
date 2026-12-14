@@ -36,6 +36,17 @@ object DeviceFormFactorDetector {
         "xyauto",
         "fyt",
         "topway",
+        "ts10",
+        "ts18",
+        "uis7862",
+        "uis8581",
+        "t507",
+        "mt8666",
+        "mt8675",
+        "allwinner_car",
+        "rockchip_car",
+        "hangsheng",
+        "pateo",
         "tsinghua_car",
         "carplay",
         "carlife",
@@ -43,11 +54,42 @@ object DeviceFormFactorDetector {
         "zeekr",
         "liauto",
         "xpeng",
+        "deepal",
+        "avatr",
+        "lynkco",
+        "galaxy_auto",
+        "harmony_car",
+        "qnx_android",
+        "nio_car",
         "geely_auto",
         "changan_auto",
         "automotive",
         "car_emulator",
         "sdk_car",
+    )
+
+    private val TV_HARDWARE_TOKENS = listOf(
+        "xgimi",
+        "jmgo",
+        "dangbei",
+        "zidoo",
+        "hisense_tv",
+        "skyworth_tv",
+        "tcl_tv",
+        "ffalcon",
+        "mi_tv",
+        "mitv",
+        "mibox",
+        "firetv",
+        "shield_tv",
+        "onn_tv",
+        "chromecast",
+        "amlogic",
+        "s905",
+        "s922",
+        "rk3588_tv",
+        "atv_box",
+        "ott_box",
     )
 
     data class FormFactorSignals(
@@ -96,15 +138,6 @@ object DeviceFormFactorDetector {
             return FormFactorResult(FORM_TV, "no_touchscreen_large_display", isUltraWide)
         }
 
-        // 2. Android Automotive OS (AAOS) & Car Dock Mode
-        if (s.uiModeType == Configuration.UI_MODE_TYPE_CAR) {
-            return FormFactorResult(FORM_CAR, "ui_mode_car", isUltraWide)
-        }
-        if (s.hasAutomotiveFeature) {
-            return FormFactorResult(FORM_CAR, "feature_automotive", isUltraWide)
-        }
-
-        // 3. Chinese Android Car Head-Unit Heuristics (BYD DiLink, 8155/8295, ECARX, DesaySV, FYT...)
         val fingerprint = listOf(
             s.manufacturer,
             s.brand,
@@ -114,6 +147,23 @@ object DeviceFormFactorDetector {
             s.hardware,
             s.product,
         ).joinToString(" ").lowercase()
+
+        if (!s.hasTelephony && maxDim >= 720) {
+            val matchedTvToken = TV_HARDWARE_TOKENS.firstOrNull { token -> fingerprint.contains(token) }
+            if (matchedTvToken != null) {
+                return FormFactorResult(FORM_TV, "tv_hardware_signature:$matchedTvToken", isUltraWide)
+            }
+        }
+
+        // 2. Android Automotive OS (AAOS) & Car Dock Mode
+        if (s.uiModeType == Configuration.UI_MODE_TYPE_CAR) {
+            return FormFactorResult(FORM_CAR, "ui_mode_car", isUltraWide)
+        }
+        if (s.hasAutomotiveFeature) {
+            return FormFactorResult(FORM_CAR, "feature_automotive", isUltraWide)
+        }
+
+        // 3. Chinese Android Car Head-Unit Heuristics (BYD DiLink, 8155/8295, ECARX, DesaySV, FYT, UIS7862...)
         val matchedToken = CAR_HARDWARE_TOKENS.firstOrNull { token -> fingerprint.contains(token) }
         if (matchedToken != null) {
             return FormFactorResult(FORM_CAR, "car_hardware_signature:$matchedToken", isUltraWide)

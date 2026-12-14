@@ -286,11 +286,11 @@ describe('MELUNE v2.7.2-beta.4 Honest Quality Truth, Built-in Song Effects, 4-Ta
     }
 
     const pkg = JSON.parse(read('package.json')) as { version: string };
-    expect(pkg.version).toBe('2.8.3-beta.7');
-    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.7');
+    expect(pkg.version).toBe('2.8.3-beta.8');
+    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.8');
     const gradle = read('android/app/build.gradle');
-    expect(gradle).toContain('versionCode 78');
-    expect(gradle).toContain('versionName "2.8.3-beta.7"');
+    expect(gradle).toContain('versionCode 79');
+    expect(gradle).toContain('versionName "2.8.3-beta.8"');
     const notes = extractVersionChangelog(read('CHANGELOG.md'), '2.7.2-beta.4');
     expect(notes).toContain('AudioMatchOrbManager.kt');
     expect(notes).toContain('melune-audio-match@2.0.0');

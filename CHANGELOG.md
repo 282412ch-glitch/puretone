@@ -1,5 +1,17 @@
 # MELUNE 更新日志
 
+## v2.8.3-beta.8
+
+### 安卓端系统级零闪烁根治 · 大屏识别扩充与悬浮出口智能隐藏 · 车机开关裁切修复
+
+- **系统级根治安卓端展开折叠与弹窗闪烁**：
+  - 新建纯高度测量折叠组件 `SmoothCollapse.vue`，彻底替换设置页 10 处折叠项、`AudioSourcePriorityCard` 多音源优先级及 `LoginDevicesSheet` 同名设备折叠子列表，移除会引发 Android WebView 圆角容器 GPU 图层反复升降级的 `scaleY / translate3d` 过渡，并将折叠触发行按压 feedback 改为 iOS 原生纯底色高亮（`.am-row-press`）。
+  - 预热 `UpdateModal` 更新弹窗分包并统一包入标准 `.lg-sheet-slide` 抽屉容器，同时为全站 `.lg-sheet-panel` 与 `.pt-pane.is-active` 加固持久 `translate3d(0, 0, 0)` + `backface-visibility: hidden` GPU 合成层，消除更新提示弹出首帧及切页/关闭末帧闪烁。
+- **国产车机/投影/盒子识别扩充与「返回手机模式」智能隐藏**：
+  - 扩充 `DeviceFormFactorDetector` 硬件特征库，覆盖极米/坚果/当贝/芝杜/海信/创维/TCL/小米电视盒/晶晨芯片及 UIS7862/TS10/TS18/深蓝/阿维塔/领克/鸿蒙座舱等改装与原厂车机，真机开箱即自动识别。
+  - 新增 `shouldShowFormFactorEscapePill` 智能隐藏逻辑：在横屏宽屏设备（`≥ 840dp`）上点击「保留」后自动隐藏右下角「× 返回手机模式」悬浮胶囊，杜绝遮挡界面；仅在竖屏小屏手机误切时保留安全出口。
+- **修复车机设置页开关按钮右侧被裁切**：移除 `CarShell` 开关上的 `scale-110` 越界缩放，改用原生 `54×32px` 无缩放 `.car-switch` 开关并补齐右侧安全边距，彻底解决圆角显示不全。
+
 ## v2.8.3-beta.7
 
 ### 车机与 TV 全量歌单/云盘/榜单加载重构 · 共享 0ms SQLite 快照 · 大歌单渐进切片渲染

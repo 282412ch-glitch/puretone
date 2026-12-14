@@ -70,6 +70,25 @@ export function isManualFormFactorPreview(options: {
   return options.override === options.activeShell && options.detected !== options.activeShell;
 }
 
+/**
+ * Shows the floating "× 返回手机模式" escape pill ONLY when a portrait / narrow handheld manually
+ * stays in Car or TV preview after confirming keep. On wide landscape screens (>= 840dp, e.g.
+ * aftermarket car head units, projectors, TV boxes, or landscape tablets whose ROM impersonates
+ * a tablet), hides the floating pill so it never obstructs the UI (Settings remains available).
+ */
+export function shouldShowFormFactorEscapePill(options: {
+  override: UiFormFactorOverride;
+  detected: DeviceFormFactor;
+  activeShell: ActiveShellMode;
+  viewportWidth: number;
+  viewportHeight: number;
+}): boolean {
+  if (!isManualFormFactorPreview(options)) return false;
+  const isWideLandscape =
+    options.viewportWidth >= 840 && options.viewportWidth > options.viewportHeight;
+  return !isWideLandscape;
+}
+
 export interface TauriRuntimeHooks {
   invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
   listen: <T>(event: string, handler: (payload: T) => void) => Promise<() => void>;

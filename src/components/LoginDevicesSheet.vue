@@ -15,6 +15,7 @@ import {
   type KugouLoginDeviceItem,
 } from '@/services/kugou/kugouEngine';
 import { useUiStore } from '@/stores/ui';
+import SmoothCollapse from './SmoothCollapse.vue';
 import { echoSystem } from '@/native/echoSystem';
 
 const props = defineProps<{
@@ -351,9 +352,8 @@ watch(
                 </div>
 
                 <!-- Collapsible Child Sessions for Folded Same-Name Devices -->
-                <Transition name="am-fold">
+                <SmoothCollapse :open="group.sessions.length > 1 && expandedGroups.has(group.key)">
                   <div
-                    v-if="group.sessions.length > 1 && expandedGroups.has(group.key)"
                     class="bg-[var(--bg-subtle)]/55 border-t border-[var(--hairline)] divide-y divide-[var(--hairline)]"
                     data-login-device-sublist
                   >
@@ -386,7 +386,7 @@ watch(
                       </button>
                     </div>
                   </div>
-                </Transition>
+                </SmoothCollapse>
               </div>
             </TransitionGroup>
           </div>

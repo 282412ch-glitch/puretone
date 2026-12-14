@@ -10,6 +10,7 @@ import iconChevronDown from '@iconify/icons-tabler/chevron-down';
 import { usePluginsStore } from '@/stores/plugins';
 import { useSettingsStore } from '@/stores/settings';
 import { echoSystem } from '@/native/echoSystem';
+import SmoothCollapse from './SmoothCollapse.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -114,8 +115,8 @@ function reset() {
   <div v-else data-audio-source-priority-card>
     <button
       type="button"
-      class="w-full text-left flex items-center justify-between gap-2.5 bg-transparent border-0 cursor-pointer am-tap"
-      :class="props.variant === 'desktop' ? 'dt-settings-row' : 'px-4 py-3'"
+      class="w-full text-left flex items-center justify-between gap-2.5 bg-transparent border-0 cursor-pointer"
+      :class="props.variant === 'desktop' ? 'dt-settings-row am-tap' : 'px-4 py-3 am-row-press'"
       :aria-expanded="expanded"
       data-audio-source-priority-toggle
       @click="toggleExpanded"
@@ -155,9 +156,8 @@ function reset() {
       </div>
     </button>
 
-    <Transition name="as-fold">
+    <SmoothCollapse :open="expanded">
       <div
-        v-if="expanded"
         :class="props.variant === 'desktop' ? 'px-4 pb-3.5 pt-0.5 space-y-2' : 'px-4 pb-3.5 pt-0.5 space-y-2'"
         data-audio-source-priority-body
       >
@@ -231,7 +231,7 @@ function reset() {
           </div>
         </div>
       </div>
-    </Transition>
+    </SmoothCollapse>
   </div>
 </template>
 
@@ -250,17 +250,5 @@ function reset() {
 .dark .as-badge-indigo {
   background: rgba(125, 122, 255, 0.2);
   color: #9e9bff;
-}
-
-.as-fold-enter-active,
-.as-fold-leave-active {
-  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-  transform-origin: top center;
-}
-
-.as-fold-enter-from,
-.as-fold-leave-to {
-  opacity: 0;
-  transform: translateY(-4px) scaleY(0.98);
 }
 </style>

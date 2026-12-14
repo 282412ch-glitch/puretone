@@ -1700,22 +1700,22 @@ onUnmounted(() => {
         </div>
 
         <!-- SETTINGS (Complete Cockpit Preferences + Official Brand & Author Card) -->
-        <div v-else-if="activeTab === 'settings'" key="settings" class="pb-6 space-y-4" data-car-settings-page>
+        <div v-else-if="activeTab === 'settings'" key="settings" class="pb-6 pr-1 space-y-4" data-car-settings-page>
           <div class="divide-y divide-[var(--car-hairline)]">
             <div class="py-3.5 flex items-center justify-between gap-4">
-              <div>
+              <div class="min-w-0">
                 <div class="text-[16px] font-bold">启动车机自动续播</div>
                 <div class="text-[12.5px] opacity-60 mt-0.5">上车打开弥音自动恢复上次歌单与播放进度</div>
               </div>
-              <input v-model="settings.carAutoResumeOnLaunch" type="checkbox" class="ios-switch scale-110 shrink-0" />
+              <input v-model="settings.carAutoResumeOnLaunch" type="checkbox" class="car-switch shrink-0" data-car-auto-resume-switch />
             </div>
 
             <div class="py-3.5 flex items-center justify-between gap-4">
-              <div>
+              <div class="min-w-0">
                 <div class="text-[16px] font-bold">驾驶播放屏幕常亮</div>
                 <div class="text-[12.5px] opacity-60 mt-0.5">防止中控息屏中断歌词与播控视图</div>
               </div>
-              <input :checked="keepScreenOn" type="checkbox" class="ios-switch scale-110 shrink-0" @change="toggleKeepScreenOn" />
+              <input :checked="keepScreenOn" type="checkbox" class="car-switch shrink-0" data-car-keep-screen-switch @change="toggleKeepScreenOn" />
             </div>
 
             <div class="py-3.5 space-y-2">

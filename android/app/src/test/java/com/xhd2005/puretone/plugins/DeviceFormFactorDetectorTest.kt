@@ -116,4 +116,47 @@ class DeviceFormFactorDetectorTest {
             TabletOrientationPolicy.defaultOrientationFor(411, phone.formFactor),
         )
     }
+
+    @Test
+    fun detectsChineseProjectorsOttBoxesAndAftermarketCarHeadUnits() {
+        val xgimiProjector = DeviceFormFactorDetector.detectFromSignals(
+            baseSignals().copy(
+                hasTelephony = false,
+                screenWidthDp = 960,
+                screenHeightDp = 540,
+                smallestScreenWidthDp = 540,
+                manufacturer = "XGIMI",
+                brand = "XGIMI",
+                model = "RS 10 Pro",
+            ),
+        )
+        assertEquals(DeviceFormFactorDetector.FORM_TV, xgimiProjector.formFactor)
+        assertTrue(xgimiProjector.reason.contains("xgimi"))
+
+        val dangbeiBox = DeviceFormFactorDetector.detectFromSignals(
+            baseSignals().copy(
+                hasTelephony = false,
+                screenWidthDp = 1280,
+                screenHeightDp = 720,
+                smallestScreenWidthDp = 720,
+                manufacturer = "Dangbei",
+                model = "H3S",
+                hardware = "amlogic",
+            ),
+        )
+        assertEquals(DeviceFormFactorDetector.FORM_TV, dangbeiBox.formFactor)
+
+        val aftermarketUis7862 = DeviceFormFactorDetector.detectFromSignals(
+            baseSignals().copy(
+                hasTelephony = false,
+                screenWidthDp = 1280,
+                screenHeightDp = 720,
+                smallestScreenWidthDp = 720,
+                manufacturer = "Topway",
+                model = "TS10_UIS7862",
+                board = "uis7862",
+            ),
+        )
+        assertEquals(DeviceFormFactorDetector.FORM_CAR, aftermarketUis7862.formFactor)
+    }
 }

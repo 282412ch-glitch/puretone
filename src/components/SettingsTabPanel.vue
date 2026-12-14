@@ -70,6 +70,7 @@ import PureToneMark from './PureToneMark.vue';
 import SegmentedControl from './SegmentedControl.vue';
 import AudioSourcePriorityCard from './AudioSourcePriorityCard.vue';
 import ChangelogCardView from './ChangelogCardView.vue';
+import SmoothCollapse from './SmoothCollapse.vue';
 import { getSongEffectLabel } from '@/constants/songEffects';
 
 const props = defineProps<{
@@ -810,7 +811,7 @@ async function handleCopyDiagnostics() {
       <div data-language-fold>
         <button
           type="button"
-          class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-tap"
+          class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-row-press"
           @click="echoSystem.haptic('selection'); showLanguagePanel = !showLanguagePanel"
         >
           <div class="flex items-center gap-2.5 min-w-0">
@@ -830,11 +831,11 @@ async function handleCopyDiagnostics() {
             />
           </div>
         </button>
-        <Transition name="am-fold">
-          <div v-if="showLanguagePanel" class="px-4 pb-3.5 pt-0.5">
+        <SmoothCollapse :open="showLanguagePanel">
+          <div class="px-4 pb-3.5 pt-0.5">
             <SegmentedControl v-model="settings.locale" :options="langOptions" />
           </div>
-        </Transition>
+        </SmoothCollapse>
       </div>
 
       <!-- Haptics Row -->
@@ -990,7 +991,7 @@ async function handleCopyDiagnostics() {
       <div data-lyrics-display-fold>
         <button
           type="button"
-          class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-tap"
+          class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-row-press"
           @click="echoSystem.haptic('selection'); showLyricsDisplayPanel = !showLyricsDisplayPanel"
         >
           <div class="flex items-center gap-2.5 min-w-0">
@@ -1018,8 +1019,8 @@ async function handleCopyDiagnostics() {
           </div>
         </button>
 
-        <Transition name="am-fold">
-          <div v-if="showLyricsDisplayPanel" class="px-4 pb-3.5 pt-0.5">
+        <SmoothCollapse :open="showLyricsDisplayPanel">
+          <div class="px-4 pb-3.5 pt-0.5">
             <div class="st-inset-box divide-y divide-[var(--hairline)]">
               <div class="p-3 space-y-2">
                 <div class="text-[12.5px] font-semibold text-[var(--text-secondary)]">{{ t('settings.lyricSize') }}</div>
@@ -1081,7 +1082,7 @@ async function handleCopyDiagnostics() {
               </div>
             </div>
           </div>
-        </Transition>
+        </SmoothCollapse>
       </div>
 
       <!-- Native Desktop Floating Lyrics -->
@@ -1113,8 +1114,8 @@ async function handleCopyDiagnostics() {
           />
         </label>
 
-        <Transition name="am-fold">
-          <div v-if="settings.desktopLyricsEnabled" class="st-inset-box p-3 space-y-3" data-desktop-lyrics-controls>
+        <SmoothCollapse :open="settings.desktopLyricsEnabled">
+          <div class="st-inset-box p-3 space-y-3" data-desktop-lyrics-controls>
             <div class="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -1167,7 +1168,7 @@ async function handleCopyDiagnostics() {
               <SegmentedControl v-model="settings.desktopLyricsColor" :options="desktopLyricsColorOptions" />
             </div>
           </div>
-        </Transition>
+        </SmoothCollapse>
       </div>
     </div>
   </section>
@@ -1243,7 +1244,7 @@ async function handleCopyDiagnostics() {
       <div>
         <button
           type="button"
-          class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-tap"
+          class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-row-press"
           @click="echoSystem.haptic('selection'); showSystemPermPanel = !showSystemPermPanel"
         >
           <div class="flex items-center gap-2.5 min-w-0">
@@ -1274,8 +1275,8 @@ async function handleCopyDiagnostics() {
             />
           </div>
         </button>
-        <Transition name="am-fold">
-          <div v-if="showSystemPermPanel" class="px-4 pb-3.5 pt-0.5 space-y-2.5">
+        <SmoothCollapse :open="showSystemPermPanel">
+          <div class="px-4 pb-3.5 pt-0.5 space-y-2.5">
             <div class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
               {{ notifGranted ? t('settings.mediaControlSubGranted') : t('settings.mediaControlSubDenied') }}
             </div>
@@ -1316,7 +1317,7 @@ async function handleCopyDiagnostics() {
             <div class="pt-1 space-y-2" data-bg-diag-section>
               <button
                 type="button"
-                class="w-full h-8.5 px-3 rounded-xl bg-[var(--bg-subtle)] border-0 flex items-center justify-between gap-2 text-[12px] font-semibold text-[var(--text-primary)] am-tap"
+                class="w-full h-8.5 px-3 rounded-xl bg-[var(--bg-subtle)] border-0 flex items-center justify-between gap-2 text-[12px] font-semibold text-[var(--text-primary)] am-row-press"
                 data-bg-diag-toggle
                 @click="toggleBgDiagPanel"
               >
@@ -1331,8 +1332,8 @@ async function handleCopyDiagnostics() {
                 />
               </button>
 
-              <Transition name="am-fold">
-                <div v-if="showBgDiagPanel" class="st-inset-box p-3 space-y-2.5" data-bg-diag-panel>
+              <SmoothCollapse :open="showBgDiagPanel">
+                <div class="st-inset-box p-3 space-y-2.5" data-bg-diag-panel>
                   <p class="m-0 text-[10.5px] text-[var(--text-secondary)] leading-relaxed">
                     {{ t('settings.bgDiagHint') }}
                   </p>
@@ -1382,17 +1383,17 @@ async function handleCopyDiagnostics() {
                     </button>
                   </div>
                 </div>
-              </Transition>
+              </SmoothCollapse>
             </div>
           </div>
-        </Transition>
+        </SmoothCollapse>
       </div>
 
       <!-- Folded Subpanel 2: JSON Backup & Restore -->
       <div>
         <button
           type="button"
-          class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-tap"
+          class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-row-press"
           @click="echoSystem.haptic('selection'); showBackupPanel = !showBackupPanel"
         >
           <div class="flex items-center gap-2.5 min-w-0">
@@ -1407,8 +1408,8 @@ async function handleCopyDiagnostics() {
             :class="{ 'rotate-180': showBackupPanel }"
           />
         </button>
-        <Transition name="am-fold">
-          <div v-if="showBackupPanel" class="px-4 pb-3.5 pt-0.5 space-y-2.5">
+        <SmoothCollapse :open="showBackupPanel">
+          <div class="px-4 pb-3.5 pt-0.5 space-y-2.5">
             <div class="text-[11px] text-[var(--text-secondary)] leading-snug">{{ t('settings.backupSub') }}</div>
             <div class="grid grid-cols-2 gap-2">
               <button
@@ -1436,7 +1437,7 @@ async function handleCopyDiagnostics() {
               class="w-full rounded-xl bg-[var(--bg-subtle)] p-2.5 text-[12px] text-[var(--text-primary)] border-0 outline-none resize-none"
             />
           </div>
-        </Transition>
+        </SmoothCollapse>
       </div>
     </div>
   </section>
@@ -1497,7 +1498,7 @@ async function handleCopyDiagnostics() {
 
         <button
           type="button"
-          class="w-full h-8.5 px-3 rounded-xl bg-[var(--bg-subtle)] border-0 flex items-center justify-between gap-2 text-[12px] font-semibold text-[var(--text-primary)] am-tap"
+          class="w-full h-8.5 px-3 rounded-xl bg-[var(--bg-subtle)] border-0 flex items-center justify-between gap-2 text-[12px] font-semibold text-[var(--text-primary)] am-row-press"
           data-current-changelog-toggle
           @click="echoSystem.haptic('selection'); showCurrentChangelog = !showCurrentChangelog"
         >
@@ -1508,15 +1509,14 @@ async function handleCopyDiagnostics() {
           <Icon :icon="iconChevronDown" class="w-3.5 h-3.5 shrink-0 transition-transform opacity-70" :class="{ 'rotate-180': showCurrentChangelog }" />
         </button>
 
-        <Transition name="am-fold">
+        <SmoothCollapse :open="showCurrentChangelog">
           <div
-            v-if="showCurrentChangelog"
             class="rounded-2xl bg-[var(--bg-subtle)] p-2.5 max-h-72 overflow-y-auto"
             data-current-changelog-body
           >
             <ChangelogCardView :markdown="currentChangelogBody || `v${appVersion}`" compact />
           </div>
-        </Transition>
+        </SmoothCollapse>
       </div>
 
       <!-- Auto-check Update Toggle -->
@@ -1537,7 +1537,7 @@ async function handleCopyDiagnostics() {
       <div data-update-channel-fold>
         <button
           type="button"
-          class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-tap"
+          class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-row-press"
           @click="echoSystem.haptic('selection'); showUpdateRoutePanel = !showUpdateRoutePanel"
         >
           <div class="flex items-center gap-2.5 min-w-0">
@@ -1555,8 +1555,8 @@ async function handleCopyDiagnostics() {
           </div>
         </button>
 
-        <Transition name="am-fold">
-          <div v-if="showUpdateRoutePanel" class="px-4 pb-3.5 pt-0.5 space-y-2.5">
+        <SmoothCollapse :open="showUpdateRoutePanel">
+          <div class="px-4 pb-3.5 pt-0.5 space-y-2.5">
             <div class="space-y-1.5">
               <div class="text-[11.5px] font-medium text-[var(--text-secondary)]">{{ t('update.releaseChannelLabel') }}</div>
               <SegmentedControl v-model="settings.updateChannel" :options="releaseChannelOptions" />
@@ -1577,14 +1577,14 @@ async function handleCopyDiagnostics() {
             />
             <p class="text-[11px] text-[var(--text-tertiary)] leading-relaxed m-0">{{ t('update.customMirrorHint') }}</p>
           </div>
-        </Transition>
+        </SmoothCollapse>
       </div>
 
       <!-- Folded About / Brand / Author / Diagnostics Row -->
       <div>
         <button
           type="button"
-          class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-tap"
+          class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-row-press"
           @click="echoSystem.haptic('selection'); showUpdateMorePanel = !showUpdateMorePanel"
         >
           <div class="flex items-center gap-2.5 min-w-0">
@@ -1599,8 +1599,8 @@ async function handleCopyDiagnostics() {
           </div>
         </button>
 
-        <Transition name="am-fold">
-          <div v-if="showUpdateMorePanel" class="px-4 pb-4 pt-1 space-y-3" data-settings-about>
+        <SmoothCollapse :open="showUpdateMorePanel">
+          <div class="px-4 pb-4 pt-1 space-y-3" data-settings-about>
             <!-- Compact Brand Card -->
             <div class="ml-about-hero relative rounded-[20px] px-4 py-3.5 overflow-hidden" data-brand-philosophy>
               <div class="ml-about-glow pointer-events-none absolute -top-12 -right-10 w-44 h-44 rounded-full" />
@@ -1637,8 +1637,8 @@ async function handleCopyDiagnostics() {
                   </button>
                 </div>
 
-                <Transition name="am-fold">
-                  <div v-if="showPhilosophy" class="mt-2.5 pt-2.5 ml-about-divider space-y-2">
+                <SmoothCollapse :open="showPhilosophy">
+                  <div class="mt-2.5 pt-2.5 ml-about-divider space-y-2">
                     <p class="m-0 flex items-start gap-2">
                       <span class="ml-about-char w-[18px] h-[18px] rounded-[5px] text-[10px] font-bold inline-flex items-center justify-center shrink-0 mt-[2px]">
                         {{ t('about.miChar') }}
@@ -1653,7 +1653,7 @@ async function handleCopyDiagnostics() {
                     </p>
                     <p class="m-0 pt-0.5 text-[11.5px] font-semibold ml-about-title">{{ t('about.closing') }}</p>
                   </div>
-                </Transition>
+                </SmoothCollapse>
               </div>
             </div>
 
@@ -1769,7 +1769,7 @@ async function handleCopyDiagnostics() {
               {{ t('about.thanks') }}
             </p>
           </div>
-        </Transition>
+        </SmoothCollapse>
       </div>
     </div>
   </section>

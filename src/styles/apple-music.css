@@ -453,11 +453,14 @@ textarea::placeholder {
     box-shadow 220ms ease;
 }
 
-/* iOS 26 Liquid Glass Sheet Panel (isolated clean hairline edge — never inherits capsule specular!) */
+/* iOS 26 Liquid Glass Sheet Panel (isolated clean hairline edge + persistent GPU layer — zero end-of-slide demotion flash on Android WebView) */
 .lg-sheet-panel {
   background: var(--lg-sheet-bg);
   box-shadow: 0 -10px 36px rgba(15, 23, 42, 0.14);
   border-top: 0.5px solid var(--hairline);
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .dark .lg-sheet-panel {
@@ -716,24 +719,23 @@ textarea::placeholder {
   bottom: 0;
   left: 0;
   opacity: 0;
-  transform: translate3d(0, 6px, 0);
+  transform: none;
   pointer-events: none;
   visibility: hidden;
   contain: layout style;
   transition:
-    transform 240ms var(--spring-ease),
-    opacity 200ms ease,
-    visibility 0s linear 220ms;
+    opacity 180ms ease,
+    visibility 0s linear 180ms;
 }
 
 .pt-pane.is-before {
-  transform: translate3d(0, -4px, 0);
+  transform: none;
   opacity: 0;
   z-index: 2;
 }
 
 .pt-pane.is-after {
-  transform: translate3d(0, 6px, 0);
+  transform: none;
   opacity: 0;
   z-index: 2;
 }
@@ -747,14 +749,13 @@ textarea::placeholder {
 
 .pt-pane.is-leaving {
   opacity: 0;
-  transform: translate3d(0, -4px, 0);
+  transform: none;
   visibility: visible;
   pointer-events: none;
   z-index: 3;
   transition:
-    transform 170ms ease,
-    opacity 150ms ease,
-    visibility 0s linear 170ms;
+    opacity 140ms ease,
+    visibility 0s linear 140ms;
 }
 
 .pt-pane.is-active {
@@ -764,8 +765,7 @@ textarea::placeholder {
   transform: none;
   z-index: 4;
   transition:
-    transform 260ms var(--spring-ease),
-    opacity 210ms ease,
+    opacity 190ms ease,
     visibility 0s linear 0s;
 }
 
@@ -838,7 +838,7 @@ textarea::placeholder {
 .am-expand-enter-from,
 .am-expand-leave-to {
   opacity: 0;
-  transform: translate3d(0, -8px, 0) scaleY(0.94);
+  transform: translate3d(0, -6px, 0);
 }
 
 /* Zero-Reflow Smooth Fold Reveal for Settings Subpanels (pure GPU opacity + translate3d, zero max-height flicker) */

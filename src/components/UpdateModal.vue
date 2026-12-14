@@ -176,13 +176,13 @@ async function handleSkip() {
   <Transition name="lg-modal" appear>
     <div
       v-if="info"
-      class="fixed inset-0 z-[95] flex flex-col justify-end sm:items-center sm:justify-center lg-scrim"
+      class="fixed inset-0 z-[95] flex flex-col justify-end lg-scrim"
       @click="close"
     >
-      <div
-        class="lg-sheet-panel rounded-t-[28px] sm:rounded-[28px] sm:max-w-md w-full px-5 pt-4 pb-[calc(var(--safe-bottom)+20px)] max-h-[84vh] flex flex-col"
-        @click.stop
-      >
+      <div class="lg-sheet-slide" @click.stop>
+        <div
+          class="lg-sheet-panel rounded-t-[28px] w-full px-5 pt-4 pb-[calc(var(--safe-bottom)+20px)] max-h-[84vh] flex flex-col"
+        >
         <div class="flex items-start justify-between pb-3.5 am-hairline-b shrink-0">
           <div class="flex items-center min-w-0 mr-3">
             <PureToneMark :size="44" />
@@ -309,6 +309,7 @@ async function handleSkip() {
           >
             {{ t('update.ignoreVersion', { ver: info.latestVersion }) }}
           </button>
+        </div>
         </div>
       </div>
     </div>

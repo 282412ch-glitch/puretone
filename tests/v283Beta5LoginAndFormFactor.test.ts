@@ -358,7 +358,7 @@ describe('v2.8.3-beta.6 QQ/Qishui Protocol Fixes, Collapsible Source Settings, 3
     expect(priorityCard).toContain('const expanded = ref(false);');
     expect(priorityCard).toContain('data-audio-source-priority-toggle');
     expect(priorityCard).toContain('data-audio-source-priority-summary');
-    expect(priorityCard).toContain('<Transition name="as-fold">');
+    expect(priorityCard).toContain('<SmoothCollapse :open="expanded">');
 
     const renderer = readApp('src/components/PluginPanelRenderer.vue');
     expect(renderer).toContain('data-plugin-editorial-hero');
@@ -394,16 +394,16 @@ describe('v2.8.3-beta.6 QQ/Qishui Protocol Fixes, Collapsible Source Settings, 3
     expect(tvCss).not.toMatch(/oklch\(|oklab\(|color-mix\(|@layer|:where\(/);
   });
 
-  it('6. Registry & app metadata align cleanly on v2.8.3-beta.6 (versionCode 78) and plugin versions 1.5.0 / 1.2.0 / 1.2.0', () => {
+  it('6. Registry & app metadata align cleanly on v2.8.3-beta.6 (versionCode 79) and plugin versions 1.5.0 / 1.2.0 / 1.2.0', () => {
     const pkg = JSON.parse(readApp('package.json'));
     const tauri = JSON.parse(readApp('src-tauri/tauri.conf.json'));
     const gradle = readApp('android/app/build.gradle');
     const cargo = readApp('src-tauri/Cargo.toml');
-    expect(pkg.version).toBe('2.8.3-beta.7');
-    expect(tauri.version).toBe('2.8.3-beta.7');
-    expect(gradle).toContain('versionCode 78');
-    expect(gradle).toContain('versionName "2.8.3-beta.7"');
-    expect(cargo).toContain('version = "2.8.3-beta.7"');
+    expect(pkg.version).toBe('2.8.3-beta.8');
+    expect(tauri.version).toBe('2.8.3-beta.8');
+    expect(gradle).toContain('versionCode 79');
+    expect(gradle).toContain('versionName "2.8.3-beta.8"');
+    expect(cargo).toContain('version = "2.8.3-beta.8"');
 
     if (fs.existsSync(PLUGINS_ROOT)) {
       const reg = JSON.parse(fs.readFileSync(path.join(PLUGINS_ROOT, 'melune-registry.json'), 'utf8'));

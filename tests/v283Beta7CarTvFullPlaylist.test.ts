@@ -323,12 +323,12 @@ describe('v2.8.3-beta.7 — Car & TV Full Playlist / Cloud / Chart Loading & Pro
     const gradle = readApp('android/app/build.gradle');
     const cargo = readApp('src-tauri/Cargo.toml');
     const changelog = readApp('CHANGELOG.md');
-    expect(pkg.version).toBe('2.8.3-beta.7');
-    expect(tauri.version).toBe('2.8.3-beta.7');
-    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.7');
-    expect(gradle).toContain('versionCode 78');
-    expect(gradle).toContain('versionName "2.8.3-beta.7"');
-    expect(cargo).toContain('version = "2.8.3-beta.7"');
+    expect(pkg.version).toBe('2.8.3-beta.8');
+    expect(tauri.version).toBe('2.8.3-beta.8');
+    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.8');
+    expect(gradle).toContain('versionCode 79');
+    expect(gradle).toContain('versionName "2.8.3-beta.8"');
+    expect(cargo).toContain('version = "2.8.3-beta.8"');
     expect(changelog).toContain('## v2.8.3-beta.7');
   });
 });

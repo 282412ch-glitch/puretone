@@ -8,8 +8,8 @@ import iconPlayerPlayFilled from '@iconify/icons-tabler/player-play-filled';
 import { echoSystem } from '@/native/echoSystem';
 import {
   isDesktopUiMode,
-  isManualFormFactorPreview,
   resolveActiveShellMode,
+  shouldShowFormFactorEscapePill,
   type DeviceFormFactor,
   type UiFormFactorOverride,
 } from '@/platform/runtime';
@@ -98,11 +98,20 @@ const activeShellMode = computed(() =>
 const desktopMode = computed(() => activeShellMode.value === 'desktop');
 const tvMode = computed(() => activeShellMode.value === 'tv');
 const carMode = computed(() => activeShellMode.value === 'car');
-const manualPreviewMode = computed(() =>
-  isManualFormFactorPreview({
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 412);
+const viewportHeight = ref(typeof window !== 'undefined' ? window.innerHeight : 915);
+function syncViewportMetrics() {
+  if (typeof window === 'undefined') return;
+  viewportWidth.value = window.innerWidth;
+  viewportHeight.value = window.innerHeight;
+}
+const showFormFactorEscapePill = computed(() =>
+  shouldShowFormFactorEscapePill({
     override: settings.uiFormFactorMode,
     detected: detectedFormFactor.value,
     activeShell: activeShellMode.value,
+    viewportWidth: viewportWidth.value,
+    viewportHeight: viewportHeight.value,
   }),
 );
 
@@ -513,6 +522,8 @@ function startOnlineServicesOnce() {
 
   // Automatic cold-start update check (queues gracefully behind Splash & Compliance modal)
   setTimeout(async () => {
+    // Pre-warm UpdateModal chunk ahead of time so manual or auto update prompt never cold-flashes on Android WebView
+    mountedOverlays.update = true;
     if (!settings.autoCheckUpdate) return;
     try {
       const update = await checkForAppUpdate({
@@ -709,6 +720,10 @@ function handleMobileConnectVisibility() {
 }
 
 onUnmounted(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', syncViewportMetrics);
+    window.removeEventListener('orientationchange', syncViewportMetrics);
+  }
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', handleMobileConnectVisibility);
   }
@@ -742,6 +757,11 @@ function onSplashDone() {
 }
 
 onMounted(async () => {
+  syncViewportMetrics();
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', syncViewportMetrics, { passive: true });
+    window.addEventListener('orientationchange', syncViewportMetrics, { passive: true });
+  }
   network.init();
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', handleMobileConnectVisibility);
@@ -977,9 +997,9 @@ onMounted(async () => {
     </div>
   </Transition>
 
-  <!-- Always-Reachable Safe-Area Escape Pill whenever Phone/Tablet manually stays in Car or TV preview -->
+  <!-- Always-Reachable Safe-Area Escape Pill whenever Portrait/Narrow Phone manually stays in Car or TV preview -->
   <button
-    v-if="manualPreviewMode && ui.formFactorRevertSeconds <= 0 && complianceReady"
+    v-if="showFormFactorEscapePill && ui.formFactorRevertSeconds <= 0 && complianceReady"
     type="button"
     data-form-factor-escape-pill
     class="fixed z-[111] h-9 px-3.5 rounded-full border border-white/22 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 shadow-xl am-tap"
