@@ -522,6 +522,68 @@
   color: #ffffff;
 }
 
+.car-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--car-surface-soft);
+  color: var(--car-text-secondary);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.car-count-pill.is-syncing {
+  color: #fa2d48;
+  background: var(--car-row-active);
+}
+
+.car-sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fa2d48;
+  animation: carSyncPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes carSyncPulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+.car-load-more-btn {
+  margin: 14px auto 18px;
+  height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: 1px solid var(--car-hairline);
+  background: var(--car-surface-soft);
+  color: var(--car-text-primary);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.14s ease, background-color 0.15s ease;
+}
+
+.car-load-more-btn:active {
+  transform: scale(0.96);
+}
+
 .car-feed-scroll {
   flex: 1;
   min-height: 0;

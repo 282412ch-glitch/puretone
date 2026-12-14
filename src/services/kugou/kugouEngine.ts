@@ -1908,6 +1908,52 @@ export const kugouApi = {
     return { songs, total };
   },
 
+  async fetchTopRankSongs(
+    rankId: number | string,
+    options?: {
+      targetCount?: number;
+      pageSize?: number;
+      maxPages?: number;
+      signal?: { aborted: boolean };
+      onProgress?: (accumulated: Song[], total: number, done: boolean) => void;
+    },
+  ): Promise<{ songs: Song[]; total: number }> {
+    const targetCount = Math.max(1, options?.targetCount ?? 100);
+    const pageSize = Math.max(20, Math.min(100, options?.pageSize ?? targetCount));
+    const maxPages = Math.max(1, options?.maxPages ?? 4);
+    const accumulated: Song[] = [];
+    const seen = new Set<string>();
+    let total = 0;
+
+    for (let page = 1; page <= maxPages; page += 1) {
+      if (options?.signal?.aborted) break;
+      const res = await this.getRankSongs(rankId, page, pageSize);
+      if (options?.signal?.aborted) break;
+
+      if (res.total > total) total = res.total;
+      let addedInPage = 0;
+      for (const s of res.songs) {
+        const key = s.hash ? `h:${s.hash.toLowerCase()}` : `i:${s.id}:${s.title}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        accumulated.push(s);
+        addedInPage += 1;
+        if (accumulated.length >= targetCount) break;
+      }
+
+      const reachedTarget = accumulated.length >= targetCount || (total > 0 && accumulated.length >= total);
+      const isDone = res.songs.length === 0 || addedInPage === 0 || reachedTarget || page === maxPages;
+      const effectiveTotal = total > 0 ? Math.min(total, Math.max(targetCount, accumulated.length)) : accumulated.length;
+      options?.onProgress?.([...accumulated], effectiveTotal, isDone);
+      if (isDone) break;
+    }
+
+    return {
+      songs: accumulated,
+      total: Math.max(total, accumulated.length),
+    };
+  },
+
   async getNewSongs(page = 1, pagesize = 30, type = 21608): Promise<Song[]> {
     const res = await callKugouRoute('/top/song', { type, page, pagesize }, { skipAuth: true });
     const raw = Array.isArray(res?.body?.data)
@@ -2761,7 +2807,7 @@ export const kugouApi = {
     },
   ): Promise<{ songs: Song[]; total: number }> {
     const pageSize = 200;
-    const maxPages = options.maxPages ?? 25; // up to 5,000 tracks safely
+    const maxPages = options.maxPages ?? 40; // up to 5,000+ tracks safely even if server caps 100/page
     const accumulated: Song[] = [];
     const seenKeys = new Set<string>();
     let total = Math.max(0, options.expectedCount ?? 0);
@@ -3374,6 +3420,73 @@ export const kugouApi = {
       listVer,
       maxSizeBytes: Number(data.max_size ?? rawBody?.max_size ?? 0) || undefined,
       usedSizeBytes: Number(data.used_size ?? data.size ?? rawBody?.used_size ?? 0) || undefined,
+    };
+  },
+
+  async fetchAllCloudSongs(options?: {
+    pageSize?: number;
+    maxPages?: number;
+    signal?: { aborted: boolean };
+    onProgress?: (accumulated: CloudSongItem[], total: number, done: boolean) => void;
+  }): Promise<{
+    songs: CloudSongItem[];
+    total: number;
+    listVer: number;
+    maxSizeBytes?: number;
+    usedSizeBytes?: number;
+  }> {
+    const pageSize = Math.max(20, Math.min(100, options?.pageSize ?? 100));
+    const maxPages = Math.max(1, options?.maxPages ?? 25);
+    const accumulated: CloudSongItem[] = [];
+    const seen = new Set<string>();
+    let total = 0;
+    let listVer = 0;
+    let maxSizeBytes: number | undefined;
+    let usedSizeBytes: number | undefined;
+
+    for (let page = 1; page <= maxPages; page += 1) {
+      if (options?.signal?.aborted) break;
+      const res = await this.getCloudSongs(page, pageSize);
+      if (options?.signal?.aborted) break;
+
+      if (res.total > total) total = res.total;
+      if (res.listVer > 0) listVer = res.listVer;
+      if (res.maxSizeBytes) maxSizeBytes = res.maxSizeBytes;
+      if (res.usedSizeBytes) usedSizeBytes = res.usedSizeBytes;
+
+      let addedInPage = 0;
+      for (const s of res.songs) {
+        const key = s.kvId
+          ? `kv:${s.kvId}`
+          : s.cloudFileId
+            ? `cf:${s.cloudFileId}`
+            : s.hash
+              ? `h:${s.hash.toLowerCase()}`
+              : `id:${s.id}:${s.title}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        accumulated.push(s);
+        addedInPage += 1;
+      }
+
+      const reachedTotal = total > 0 && accumulated.length >= total;
+      const isDone =
+        res.songs.length === 0 ||
+        addedInPage === 0 ||
+        reachedTotal ||
+        (!res.hasMore && (total === 0 || accumulated.length >= total)) ||
+        page === maxPages;
+
+      options?.onProgress?.([...accumulated], Math.max(total, accumulated.length), isDone);
+      if (isDone) break;
+    }
+
+    return {
+      songs: accumulated,
+      total: Math.max(total, accumulated.length),
+      listVer,
+      maxSizeBytes,
+      usedSizeBytes,
     };
   },
 

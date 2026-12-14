@@ -308,18 +308,18 @@ describe('v2.8.3-beta.6 — Issue #22 Honest Quality Ceiling, Media3 audioSpec &
     expect(byId.get('melune-qq-music')?.version).toBe('1.4.0');
   });
 
-  it('6. Dual-platform metadata & CHANGELOG align cleanly on v2.8.3-beta.6 (versionCode 77)', () => {
+  it('6. Dual-platform metadata & CHANGELOG align cleanly on v2.8.3-beta.6 (versionCode 78)', () => {
     const pkg = JSON.parse(readApp('package.json'));
     const tauri = JSON.parse(readApp('src-tauri/tauri.conf.json'));
     const gradle = readApp('android/app/build.gradle');
     const cargo = readApp('src-tauri/Cargo.toml');
     const changelog = readApp('CHANGELOG.md');
-    expect(pkg.version).toBe('2.8.3-beta.6');
-    expect(tauri.version).toBe('2.8.3-beta.6');
-    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.6');
-    expect(gradle).toContain('versionCode 77');
-    expect(gradle).toContain('versionName "2.8.3-beta.6"');
-    expect(cargo).toContain('version = "2.8.3-beta.6"');
+    expect(pkg.version).toBe('2.8.3-beta.7');
+    expect(tauri.version).toBe('2.8.3-beta.7');
+    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.7');
+    expect(gradle).toContain('versionCode 78');
+    expect(gradle).toContain('versionName "2.8.3-beta.7"');
+    expect(cargo).toContain('version = "2.8.3-beta.7"');
     expect(changelog).toContain('## v2.8.3-beta.6');
   });
 });

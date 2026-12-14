@@ -35,9 +35,12 @@ import type { CloudSongItem, LyricWord, PlaylistSummary, SleepTimerMode, Song } 
 import { kugouApi, type PersonalFmMode, type RankChartSummary } from '@/services/kugou/kugouEngine';
 import { useAccountsStore } from '@/stores/accounts';
 import { usePlayerStore } from '@/stores/player';
+import { usePlaylistsStore } from '@/stores/playlists';
 import { usePluginsStore } from '@/stores/plugins';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
+import { loadFullPlaylistWithSnapshot } from '@/services/playback/fullTrackLoader';
+import { useProgressiveRenderLimit } from '@/composables/useProgressiveRenderLimit';
 import { echoSystem } from '@/native/echoSystem';
 import type { UiFormFactorOverride } from '@/platform/runtime';
 import PureToneMark from '@/components/PureToneMark.vue';
@@ -49,6 +52,7 @@ type DiscoverFeedSub = 'recommend' | 'charts' | 'queue' | 'recent';
 
 const accounts = useAccountsStore();
 const player = usePlayerStore();
+const playlistsStore = usePlaylistsStore();
 const plugins = usePluginsStore();
 const settings = useSettingsStore();
 const ui = useUiStore();
@@ -79,11 +83,26 @@ const dailySongs = ref<Song[]>([]);
 const rankCharts = ref<RankChartSummary[]>([]);
 const openedChart = ref<RankChartSummary | null>(null);
 const openedChartSongs = ref<Song[]>([]);
+const openedChartTotal = ref(0);
+const openedChartLoading = ref(false);
 const favoriteSongs = ref<Song[]>([]);
-const playlists = ref<PlaylistSummary[]>([]);
-const openedPlaylistName = ref('');
+const favoriteTotal = ref(0);
+const favoriteLoadedCount = ref(0);
+const favoriteLoading = ref(false);
+const favoriteSyncing = ref(false);
+const playlists = computed(() => playlistsStore.playlists);
+const openedPlaylist = ref<PlaylistSummary | null>(null);
+const openedPlaylistName = computed(() => openedPlaylist.value?.name || '');
 const openedPlaylistSongs = ref<Song[]>([]);
+const openedPlaylistTotal = ref(0);
+const openedPlaylistLoadedCount = ref(0);
+const openedPlaylistLoading = ref(false);
+const openedPlaylistSyncing = ref(false);
 const cloudSongs = ref<CloudSongItem[]>([]);
+const cloudTotal = ref(0);
+const cloudLoadedCount = ref(0);
+const cloudLoading = ref(false);
+const cloudSyncing = ref(false);
 const localSongs = ref<Array<Song & { folderName?: string }>>([]);
 const selectedLocalFolder = ref('');
 const searchQuery = ref('');
@@ -91,6 +110,11 @@ const searchSourceId = ref('kugou');
 const searching = ref(false);
 const searchResults = ref<Song[]>([]);
 const hotWords = ref<string[]>(['周杰伦', '王菲', '陈奕迅', '林俊杰', '开车嗨歌', '怀旧粤语', '民谣', '纯音乐']);
+
+let chartAbortSignal = { aborted: false };
+let favoriteAbortSignal = { aborted: false };
+let playlistAbortSignal = { aborted: false };
+let cloudAbortSignal = { aborted: false };
 
 const carDrivingScenes: Array<{ id: PersonalFmMode; label: string; tag: string }> = [
   { id: 'peak', label: '通勤提神', tag: '动感节拍' },
@@ -228,6 +252,103 @@ const filteredLocalSongs = computed(() => {
   return localSongs.value.filter((s) => s.folderName === selectedLocalFolder.value);
 });
 
+const discoverSlice = useProgressiveRenderLimit(() => discoverTrackList.value.length, {
+  initial: 120,
+  batchSize: 120,
+});
+const favoriteSlice = useProgressiveRenderLimit(() => favoriteSongs.value.length, {
+  initial: 120,
+  batchSize: 120,
+});
+const openedPlaylistSlice = useProgressiveRenderLimit(() => openedPlaylistSongs.value.length, {
+  initial: 120,
+  batchSize: 120,
+});
+const cloudSlice = useProgressiveRenderLimit(() => cloudSongs.value.length, {
+  initial: 120,
+  batchSize: 120,
+});
+const localSlice = useProgressiveRenderLimit(() => filteredLocalSongs.value.length, {
+  initial: 120,
+  batchSize: 120,
+});
+
+const visibleDiscoverSongs = computed(() =>
+  discoverTrackList.value.slice(0, discoverSlice.visibleCount.value),
+);
+const visibleFavoriteSongs = computed(() =>
+  favoriteSongs.value.slice(0, favoriteSlice.visibleCount.value),
+);
+const visibleOpenedPlaylistSongs = computed(() =>
+  openedPlaylistSongs.value.slice(0, openedPlaylistSlice.visibleCount.value),
+);
+const visibleCloudSongs = computed(() =>
+  cloudSongs.value.slice(0, cloudSlice.visibleCount.value),
+);
+const visibleLocalSongs = computed(() =>
+  filteredLocalSongs.value.slice(0, localSlice.visibleCount.value),
+);
+
+const activeListProgressBadge = computed(() => {
+  if (activeTab.value === 'favorites') {
+    const total = Math.max(favoriteTotal.value, favoriteSongs.value.length);
+    if (favoriteSyncing.value && total > 0) {
+      return `同步中 ${Math.min(favoriteLoadedCount.value || favoriteSongs.value.length, total)} / ${total} 首`;
+    }
+    return total > 0 ? `共 ${total} 首` : '';
+  }
+  if (activeTab.value === 'playlists' && openedPlaylist.value) {
+    const total = Math.max(openedPlaylistTotal.value, openedPlaylistSongs.value.length, openedPlaylist.value.trackCount || 0);
+    if (openedPlaylistSyncing.value && total > 0) {
+      return `同步中 ${Math.min(openedPlaylistLoadedCount.value || openedPlaylistSongs.value.length, total)} / ${total} 首`;
+    }
+    return total > 0 ? `共 ${total} 首` : '';
+  }
+  if (activeTab.value === 'cloud') {
+    const total = Math.max(cloudTotal.value, cloudSongs.value.length);
+    if (cloudSyncing.value && total > 0) {
+      return `同步中 ${Math.min(cloudLoadedCount.value || cloudSongs.value.length, total)} / ${total} 首`;
+    }
+    return total > 0 ? `共 ${total} 首` : '';
+  }
+  return '';
+});
+
+function playAllTracks(list: Song[]) {
+  if (!list.length) return;
+  echoSystem.haptic('medium');
+  void player.playQueue(list, 0);
+}
+
+function shufflePlayTracks(list: Song[]) {
+  if (!list.length) return;
+  echoSystem.haptic('medium');
+  const idx = Math.floor(Math.random() * list.length);
+  void player.playQueue(list, idx, 'shuffle');
+}
+
+function onCarFeedScroll(ev: Event) {
+  if (activeTab.value === 'favorites') {
+    favoriteSlice.handleScroll(ev);
+  } else if (activeTab.value === 'playlists' && openedPlaylist.value) {
+    openedPlaylistSlice.handleScroll(ev);
+  } else if (activeTab.value === 'cloud') {
+    cloudSlice.handleScroll(ev);
+  } else if (activeTab.value === 'local') {
+    localSlice.handleScroll(ev);
+  } else if (activeTab.value === 'discover') {
+    discoverSlice.handleScroll(ev);
+  }
+}
+
+watch(discoverSub, () => {
+  discoverSlice.reset();
+});
+
+watch(selectedLocalFolder, () => {
+  localSlice.reset();
+});
+
 function getCarWordSweepStyle(w: LyricWord): Record<string, string> {
   const elapsed = nowMs.value - w.startMs;
   const dur = Math.max(60, w.durationMs || 180);
@@ -245,10 +366,42 @@ function selectCarFormFactor(mode: UiFormFactorOverride) {
 
 async function openCarChart(chart: RankChartSummary) {
   echoSystem.haptic('light');
+  chartAbortSignal.aborted = true;
+  const sig = { aborted: false };
+  chartAbortSignal = sig;
   openedChart.value = chart;
   openedChartSongs.value = [];
-  const res = await kugouApi.getRankSongs(chart.rankId, 1, 30).catch(() => ({ songs: [] as Song[] }));
-  openedChartSongs.value = res.songs;
+  openedChartTotal.value = 0;
+  openedChartLoading.value = true;
+  discoverSlice.reset();
+  try {
+    const res = await kugouApi
+      .fetchTopRankSongs(chart.rankId, {
+        targetCount: 100,
+        signal: sig,
+        onProgress(batch, total) {
+          if (sig.aborted) return;
+          openedChartSongs.value = batch;
+          openedChartTotal.value = Math.max(total, batch.length);
+          if (batch.length > 0) openedChartLoading.value = false;
+        },
+      })
+      .catch(() => ({ songs: [] as Song[], total: 0 }));
+    if (!sig.aborted) {
+      openedChartSongs.value = res.songs;
+      openedChartTotal.value = Math.max(res.total, res.songs.length);
+    }
+  } finally {
+    if (!sig.aborted) openedChartLoading.value = false;
+  }
+}
+
+function closeCarChart() {
+  chartAbortSignal.aborted = true;
+  openedChart.value = null;
+  openedChartSongs.value = [];
+  openedChartTotal.value = 0;
+  openedChartLoading.value = false;
 }
 
 watch(
@@ -411,34 +564,156 @@ async function loadDiscover() {
   if (daily.length) {
     dailySongs.value = daily;
   } else if (ranks.length) {
-    const top = await kugouApi.getRankSongs(ranks[0].rankId, 1, 30).catch(() => ({ songs: [] }));
+    const top = await kugouApi.fetchTopRankSongs(ranks[0].rankId, { targetCount: 50 }).catch(() => ({ songs: [] }));
     dailySongs.value = top.songs;
   }
 }
 
-async function loadPlaylistsAndFavorites() {
-  if (!accounts.isLoggedIn) return;
-  const pls = await kugouApi.getUserPlaylists().catch(() => []);
-  playlists.value = pls;
-  const fav = pls.find((p) => p.isFavorite) || pls[0];
-  if (fav && !favoriteSongs.value.length) {
-    favoriteSongs.value = await kugouApi.getPlaylistTracks(fav.globalCollectionId, 1, 60).catch(() => []);
+async function loadFavoriteTracks(fav: PlaylistSummary, force = false) {
+  favoriteAbortSignal.aborted = true;
+  const sig = { aborted: false };
+  favoriteAbortSignal = sig;
+  if (!favoriteSongs.value.length) {
+    favoriteLoading.value = true;
+  }
+  favoriteSyncing.value = true;
+  favoriteTotal.value = Math.max(favoriteTotal.value, fav.trackCount || 0);
+  try {
+    await loadFullPlaylistWithSnapshot(fav, {
+      forceRefresh: force,
+      defaultSort: settings.defaultPlaylistSort,
+      signal: sig,
+      onUpdate(update) {
+        if (sig.aborted) return;
+        favoriteSongs.value = update.songs;
+        favoriteTotal.value = update.total;
+        favoriteLoadedCount.value = update.loadedCount;
+        favoriteSyncing.value = update.syncing;
+        if (update.songs.length > 0 || update.done) {
+          favoriteLoading.value = false;
+        }
+      },
+      onFavoritesSynced(listId, songs, globalCollectionId) {
+        void player.syncFavoritesFromPlaylist(listId, songs, globalCollectionId);
+      },
+    });
+  } finally {
+    if (!sig.aborted) {
+      favoriteLoading.value = false;
+      favoriteSyncing.value = false;
+    }
   }
 }
 
-async function openPlaylist(pl: PlaylistSummary) {
-  const tracks = await kugouApi.getPlaylistTracks(pl.globalCollectionId, 1, 80).catch(() => []);
-  openedPlaylistName.value = pl.name;
-  openedPlaylistSongs.value = tracks;
+async function loadPlaylistsAndFavorites(force = false) {
+  if (!accounts.isLoggedIn) return;
+  await playlistsStore.fetchPlaylists(force).catch(() => {});
+  const pls = playlistsStore.playlists;
+  const fav = pls.find((p) => p.isFavorite) || pls[0];
+  if (fav && (force || !favoriteSongs.value.length)) {
+    void loadFavoriteTracks(fav, force);
+  }
 }
 
-async function loadCloud() {
+async function openPlaylist(pl: PlaylistSummary, force = false) {
+  echoSystem.haptic('light');
+  playlistAbortSignal.aborted = true;
+  const sig = { aborted: false };
+  playlistAbortSignal = sig;
+  const samePlaylist =
+    openedPlaylist.value &&
+    (openedPlaylist.value.globalCollectionId === pl.globalCollectionId ||
+      (pl.listId && openedPlaylist.value.listId === pl.listId));
+  openedPlaylist.value = pl;
+  if (!samePlaylist) {
+    openedPlaylistSongs.value = [];
+    openedPlaylistSlice.reset();
+  }
+  openedPlaylistTotal.value = Math.max(pl.trackCount || 0, openedPlaylistSongs.value.length);
+  openedPlaylistLoadedCount.value = openedPlaylistSongs.value.length;
+  openedPlaylistLoading.value = openedPlaylistSongs.value.length === 0;
+  openedPlaylistSyncing.value = true;
+  try {
+    await loadFullPlaylistWithSnapshot(pl, {
+      forceRefresh: force,
+      defaultSort: settings.defaultPlaylistSort,
+      signal: sig,
+      onUpdate(update) {
+        if (sig.aborted) return;
+        openedPlaylistSongs.value = update.songs;
+        openedPlaylistTotal.value = update.total;
+        openedPlaylistLoadedCount.value = update.loadedCount;
+        openedPlaylistSyncing.value = update.syncing;
+        if (update.songs.length > 0 || update.done) {
+          openedPlaylistLoading.value = false;
+        }
+      },
+      onFavoritesSynced(listId, songs, globalCollectionId) {
+        void player.syncFavoritesFromPlaylist(listId, songs, globalCollectionId);
+      },
+    });
+  } finally {
+    if (!sig.aborted) {
+      openedPlaylistLoading.value = false;
+      openedPlaylistSyncing.value = false;
+    }
+  }
+}
+
+function closeOpenedPlaylist() {
+  playlistAbortSignal.aborted = true;
+  openedPlaylist.value = null;
+  openedPlaylistSongs.value = [];
+  openedPlaylistTotal.value = 0;
+  openedPlaylistLoadedCount.value = 0;
+  openedPlaylistLoading.value = false;
+  openedPlaylistSyncing.value = false;
+  openedPlaylistSlice.reset();
+}
+
+async function loadCloud(force = false) {
+  cloudAbortSignal.aborted = true;
   if (!accounts.isLoggedIn) {
     cloudSongs.value = [];
+    cloudTotal.value = 0;
+    cloudLoadedCount.value = 0;
+    cloudLoading.value = false;
+    cloudSyncing.value = false;
     return;
   }
-  const res = await kugouApi.getCloudSongs(1, 100).catch(() => ({ songs: [] as CloudSongItem[] }));
-  cloudSongs.value = res.songs;
+  if (!force && cloudSongs.value.length > 0 && !cloudSyncing.value) return;
+  const sig = { aborted: false };
+  cloudAbortSignal = sig;
+  if (!cloudSongs.value.length) cloudLoading.value = true;
+  cloudSyncing.value = true;
+  cloudSlice.reset();
+  try {
+    const res = await kugouApi
+      .fetchAllCloudSongs({
+        pageSize: 100,
+        maxPages: 25,
+        signal: sig,
+        onProgress(batch, total, done) {
+          if (sig.aborted) return;
+          cloudSongs.value = batch;
+          cloudTotal.value = Math.max(total, batch.length);
+          cloudLoadedCount.value = batch.length;
+          cloudSyncing.value = !done;
+          if (batch.length > 0 || done) cloudLoading.value = false;
+        },
+      })
+      .catch(() => ({ songs: cloudSongs.value, total: cloudTotal.value }));
+    if (!sig.aborted) {
+      cloudSongs.value = res.songs;
+      cloudTotal.value = Math.max(res.total, res.songs.length);
+      cloudLoadedCount.value = res.songs.length;
+    }
+  } finally {
+    if (!sig.aborted) {
+      cloudLoading.value = false;
+      cloudSyncing.value = false;
+    }
+  }
 }
 
 async function loadLocalMusic() {
@@ -528,17 +803,28 @@ function onCarHardwareKey(ev: KeyboardEvent) {
     if (qrModalOpen.value) closeCarQrLogin();
     else if (eqModalOpen.value) eqModalOpen.value = false;
     else if (lyricsModalOpen.value) lyricsModalOpen.value = false;
+    else if (openedPlaylist.value) closeOpenedPlaylist();
+    else if (openedChart.value) closeCarChart();
   }
 }
 
 function selectTab(id: CarTabId) {
   echoSystem.haptic('selection');
   activeTab.value = id;
-  openedPlaylistSongs.value = [];
-  openedPlaylistName.value = '';
-  if (id === 'favorites' || id === 'playlists') void loadPlaylistsAndFavorites();
-  else if (id === 'cloud') void loadCloud();
-  else if (id === 'local') void loadLocalMusic();
+  closeOpenedPlaylist();
+  if (id === 'favorites') {
+    favoriteSlice.reset();
+    void loadPlaylistsAndFavorites();
+  } else if (id === 'playlists') {
+    void loadPlaylistsAndFavorites();
+  } else if (id === 'cloud') {
+    void loadCloud();
+  } else if (id === 'local') {
+    localSlice.reset();
+    void loadLocalMusic();
+  } else if (id === 'discover') {
+    discoverSlice.reset();
+  }
 }
 
 onMounted(() => {
@@ -569,6 +855,10 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  chartAbortSignal.aborted = true;
+  favoriteAbortSignal.aborted = true;
+  playlistAbortSignal.aborted = true;
+  cloudAbortSignal.aborted = true;
   if (tickTimer) clearInterval(tickTimer);
   if (autoResumeTimer) clearTimeout(autoResumeTimer);
   window.removeEventListener('keydown', onCarHardwareKey);
@@ -807,7 +1097,7 @@ onUnmounted(() => {
             class="car-seg-btn"
             :class="{ 'is-active': discoverSub === 'charts' }"
             data-car-sub="charts"
-            @click="discoverSub = 'charts'; openedChart = null; openedChartSongs = []"
+            @click="discoverSub = 'charts'; closeCarChart()"
           >
             榜单
           </button>
@@ -830,16 +1120,27 @@ onUnmounted(() => {
             最近
           </button>
         </div>
-        <h2 v-else class="car-feed-title">
-          {{ activeTab === 'playlists' && openedPlaylistName ? openedPlaylistName : tabHeadingMap[activeTab] }}
-        </h2>
+        <div v-else class="flex items-center gap-2.5 min-w-0 flex-1">
+          <h2 class="car-feed-title truncate">
+            {{ activeTab === 'playlists' && openedPlaylistName ? openedPlaylistName : tabHeadingMap[activeTab] }}
+          </h2>
+          <span
+            v-if="activeListProgressBadge"
+            class="car-count-pill"
+            :class="{ 'is-syncing': favoriteSyncing || openedPlaylistSyncing || cloudSyncing }"
+            data-car-progress-badge
+          >
+            <span v-if="favoriteSyncing || openedPlaylistSyncing || cloudSyncing" class="car-sync-dot" aria-hidden="true" />
+            <span>{{ activeListProgressBadge }}</span>
+          </span>
+        </div>
 
         <div class="car-header-actions">
           <template v-if="activeTab === 'discover'">
             <button
               type="button"
               class="car-action-chip is-accent"
-              @click="discoverTrackList.length ? player.playQueue(discoverTrackList, 0) : player.playPersonalFm({ mode: 'normal' })"
+              @click="discoverTrackList.length ? playAllTracks(discoverTrackList) : player.playPersonalFm({ mode: 'normal' })"
             >
               <Icon :icon="iconPlayerPlayFilled" class="w-4 h-4" />
               <span>播放全部</span>
@@ -864,33 +1165,141 @@ onUnmounted(() => {
               <span>私人 FM</span>
             </button>
           </template>
-          <button
-            v-else-if="activeTab === 'playlists' && openedPlaylistSongs.length"
-            type="button"
-            class="car-action-chip"
-            @click="openedPlaylistSongs = []; openedPlaylistName = ''"
-          >
-            返回歌单
-          </button>
+          <template v-else-if="activeTab === 'favorites' && accounts.isLoggedIn">
+            <button
+              v-if="favoriteSongs.length"
+              type="button"
+              class="car-action-chip is-accent"
+              data-car-fav-play-all
+              @click="playAllTracks(favoriteSongs)"
+            >
+              <Icon :icon="iconPlayerPlayFilled" class="w-4 h-4" />
+              <span>播放全部</span>
+            </button>
+            <button
+              v-if="favoriteSongs.length"
+              type="button"
+              class="car-action-chip"
+              data-car-fav-shuffle
+              @click="shufflePlayTracks(favoriteSongs)"
+            >
+              <Icon :icon="iconArrowsShuffle" class="w-4 h-4" />
+              <span>随机</span>
+            </button>
+            <button
+              type="button"
+              class="car-action-chip !px-3"
+              aria-label="刷新喜欢歌单"
+              :disabled="favoriteSyncing"
+              @click="loadPlaylistsAndFavorites(true)"
+            >
+              <Icon :icon="iconRefresh" class="w-4 h-4" :class="{ 'animate-spin': favoriteSyncing }" />
+            </button>
+          </template>
+          <template v-else-if="activeTab === 'playlists' && openedPlaylist">
+            <button
+              v-if="openedPlaylistSongs.length"
+              type="button"
+              class="car-action-chip is-accent"
+              data-car-playlist-play-all
+              @click="playAllTracks(openedPlaylistSongs)"
+            >
+              <Icon :icon="iconPlayerPlayFilled" class="w-4 h-4" />
+              <span>播放全部</span>
+            </button>
+            <button
+              v-if="openedPlaylistSongs.length"
+              type="button"
+              class="car-action-chip"
+              data-car-playlist-shuffle
+              @click="shufflePlayTracks(openedPlaylistSongs)"
+            >
+              <Icon :icon="iconArrowsShuffle" class="w-4 h-4" />
+              <span>随机</span>
+            </button>
+            <button
+              type="button"
+              class="car-action-chip !px-3"
+              aria-label="刷新歌单"
+              :disabled="openedPlaylistSyncing"
+              @click="openedPlaylist && openPlaylist(openedPlaylist, true)"
+            >
+              <Icon :icon="iconRefresh" class="w-4 h-4" :class="{ 'animate-spin': openedPlaylistSyncing }" />
+            </button>
+            <button
+              type="button"
+              class="car-action-chip"
+              data-car-playlist-back
+              @click="closeOpenedPlaylist"
+            >
+              返回歌单
+            </button>
+          </template>
+          <template v-else-if="activeTab === 'cloud' && accounts.isLoggedIn">
+            <button
+              v-if="cloudSongs.length"
+              type="button"
+              class="car-action-chip is-accent"
+              data-car-cloud-play-all
+              @click="playAllTracks(cloudSongs)"
+            >
+              <Icon :icon="iconPlayerPlayFilled" class="w-4 h-4" />
+              <span>播放全部</span>
+            </button>
+            <button
+              v-if="cloudSongs.length"
+              type="button"
+              class="car-action-chip"
+              data-car-cloud-shuffle
+              @click="shufflePlayTracks(cloudSongs)"
+            >
+              <Icon :icon="iconArrowsShuffle" class="w-4 h-4" />
+              <span>随机</span>
+            </button>
+            <button
+              type="button"
+              class="car-action-chip !px-3"
+              aria-label="刷新音乐云盘"
+              :disabled="cloudSyncing"
+              @click="loadCloud(true)"
+            >
+              <Icon :icon="iconRefresh" class="w-4 h-4" :class="{ 'animate-spin': cloudSyncing }" />
+            </button>
+          </template>
         </div>
       </header>
 
-      <div class="car-feed-scroll">
+      <div class="car-feed-scroll" @scroll.passive="onCarFeedScroll">
         <Transition name="car-feed-swap" mode="out-in">
         <!-- DISCOVER / CHARTS / QUEUE / RECENT -->
         <div v-if="activeTab === 'discover'" :key="`discover-${discoverSub}-${openedChart?.rankId || ''}`">
           <template v-if="discoverSub === 'charts'">
             <div v-if="openedChart" class="space-y-2">
               <div class="flex items-center justify-between gap-2 pb-2 border-b border-[var(--car-hairline)]">
-                <span class="text-[16px] font-bold truncate">{{ openedChart.name }}</span>
-                <button type="button" class="car-action-chip" @click="openedChart = null; openedChartSongs = []">
-                  返回榜单
-                </button>
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-[16px] font-bold truncate">{{ openedChart.name }}</span>
+                  <span v-if="openedChartSongs.length" class="car-count-pill">共 {{ openedChartSongs.length }} 首</span>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button
+                    v-if="openedChartSongs.length"
+                    type="button"
+                    class="car-action-chip"
+                    @click="shufflePlayTracks(openedChartSongs)"
+                  >
+                    <Icon :icon="iconArrowsShuffle" class="w-4 h-4" />
+                    <span>随机</span>
+                  </button>
+                  <button type="button" class="car-action-chip" @click="closeCarChart">
+                    返回榜单
+                  </button>
+                </div>
               </div>
-              <div v-if="!openedChartSongs.length" class="py-12 text-center text-[15px] opacity-60">正在加载榜单曲目…</div>
+              <div v-if="openedChartLoading && !openedChartSongs.length" class="py-12 text-center text-[15px] opacity-60">正在加载榜单曲目…</div>
+              <div v-else-if="!openedChartSongs.length" class="py-12 text-center text-[15px] opacity-60">暂无可展示榜单歌曲</div>
               <div v-else class="car-track-list">
                 <button
-                  v-for="(s, idx) in openedChartSongs"
+                  v-for="(s, idx) in visibleDiscoverSongs"
                   :key="`${s.hash || s.id}_${idx}`"
                   type="button"
                   class="car-row"
@@ -906,6 +1315,15 @@ onUnmounted(() => {
                     <span class="block car-row-artist">{{ s.artist }}</span>
                   </span>
                   <span class="text-[13px] font-mono tabular-nums opacity-45 shrink-0">{{ formatSongDur(s.duration) }}</span>
+                </button>
+                <button
+                  v-if="discoverSlice.hasMore.value"
+                  type="button"
+                  class="car-load-more-btn"
+                  data-car-load-more
+                  @click="discoverSlice.expandMore()"
+                >
+                  展开更多（已显示 {{ discoverSlice.visibleCount.value }} / {{ openedChartSongs.length }} 首）
                 </button>
               </div>
             </div>
@@ -954,8 +1372,8 @@ onUnmounted(() => {
 
             <div class="car-track-list">
               <button
-                v-for="(s, idx) in discoverTrackList"
-                :key="`${s.hash || s.id}_${idx}`"
+                v-for="(s, idx) in visibleDiscoverSongs"
+                :key="`${s.fileId || s.hash || s.id}_${idx}`"
                 type="button"
                 class="car-row"
                 :class="{ 'is-active': player.currentSong?.id === s.id }"
@@ -971,58 +1389,107 @@ onUnmounted(() => {
                 </span>
                 <span class="text-[13px] font-mono tabular-nums opacity-45 shrink-0">{{ formatSongDur(s.duration) }}</span>
               </button>
+              <button
+                v-if="discoverSlice.hasMore.value"
+                type="button"
+                class="car-load-more-btn"
+                data-car-load-more
+                @click="discoverSlice.expandMore()"
+              >
+                展开更多（已显示 {{ discoverSlice.visibleCount.value }} / {{ discoverTrackList.length }} 首）
+              </button>
             </div>
           </div>
         </div>
 
         <!-- FAVORITES -->
         <div v-else-if="activeTab === 'favorites'" key="favorites">
-          <div v-if="!favoriteSongs.length" class="py-14 text-center space-y-4">
-            <div class="text-[16px] opacity-60">
-              {{ accounts.isLoggedIn ? '正在同步「我喜欢的音乐」…' : '登录酷狗账号同步红心歌单' }}
-            </div>
-            <button v-if="!accounts.isLoggedIn" type="button" class="car-action-chip is-accent" @click="openCarQrLogin">
+          <div v-if="!accounts.isLoggedIn" class="py-14 text-center space-y-4">
+            <div class="text-[16px] opacity-60">登录酷狗账号同步红心歌单</div>
+            <button type="button" class="car-action-chip is-accent" @click="openCarQrLogin">
               <Icon :icon="iconQrcode" class="w-4 h-4" />
               <span>扫码登录</span>
             </button>
           </div>
-          <div v-else class="car-track-list">
+          <div v-else-if="favoriteLoading && !favoriteSongs.length" class="py-14 text-center space-y-2">
+            <div class="text-[16px] opacity-65">正在同步「我喜欢的音乐」全部曲目…</div>
+          </div>
+          <div v-else-if="!favoriteSongs.length" class="py-14 text-center text-[16px] opacity-60">
+            「我喜欢的音乐」暂时为空
+          </div>
+          <div v-else class="car-track-list" data-car-favorites-list>
             <button
-              v-for="(s, idx) in favoriteSongs"
-              :key="s.hash || s.id"
+              v-for="(s, idx) in visibleFavoriteSongs"
+              :key="`${s.fileId || s.hash || s.id}_${idx}`"
               type="button"
               class="car-row"
               :class="{ 'is-active': player.currentSong?.id === s.id }"
               @click="player.playQueue(favoriteSongs, idx)"
             >
               <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="car-row-cover" />
+              <span v-else class="car-row-cover flex items-center justify-center">
+                <Icon :icon="iconMusic" class="w-5 h-5 opacity-45" />
+              </span>
               <span class="flex-1 min-w-0">
                 <span class="block car-row-title">{{ s.title }}</span>
                 <span class="block car-row-artist">{{ s.artist }}</span>
               </span>
               <span class="text-[13px] font-mono tabular-nums opacity-45 shrink-0">{{ formatSongDur(s.duration) }}</span>
             </button>
+            <button
+              v-if="favoriteSlice.hasMore.value"
+              type="button"
+              class="car-load-more-btn"
+              data-car-load-more
+              @click="favoriteSlice.expandMore()"
+            >
+              展开更多（已显示 {{ favoriteSlice.visibleCount.value }} / {{ favoriteSongs.length }} 首）
+            </button>
           </div>
         </div>
 
         <!-- PLAYLISTS (Borderless Square Poster Grid -> Hairline Track List) -->
-        <div v-else-if="activeTab === 'playlists'" :key="openedPlaylistSongs.length ? `pl-${openedPlaylistName}` : 'playlists'">
-          <div v-if="openedPlaylistSongs.length" class="car-track-list">
-            <button
-              v-for="(s, idx) in openedPlaylistSongs"
-              :key="s.hash || s.id"
-              type="button"
-              class="car-row"
-              :class="{ 'is-active': player.currentSong?.id === s.id }"
-              @click="player.playQueue(openedPlaylistSongs, idx)"
-            >
-              <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="car-row-cover" />
-              <span class="flex-1 min-w-0">
-                <span class="block car-row-title">{{ s.title }}</span>
-                <span class="block car-row-artist">{{ s.artist }}</span>
-              </span>
-            </button>
-          </div>
+        <div
+          v-else-if="activeTab === 'playlists'"
+          :key="openedPlaylist ? `pl-${openedPlaylist.globalCollectionId || openedPlaylist.listId || openedPlaylist.id}` : 'playlists'"
+        >
+          <template v-if="openedPlaylist">
+            <div v-if="openedPlaylistLoading && !openedPlaylistSongs.length" class="py-14 text-center space-y-2">
+              <div class="text-[16px] opacity-65">正在全量同步「{{ openedPlaylist.name }}」…</div>
+            </div>
+            <div v-else-if="!openedPlaylistSongs.length" class="py-14 text-center text-[16px] opacity-60">
+              该歌单暂无可播放曲目
+            </div>
+            <div v-else class="car-track-list" data-car-playlist-tracks>
+              <button
+                v-for="(s, idx) in visibleOpenedPlaylistSongs"
+                :key="`${s.fileId || s.hash || s.id}_${idx}`"
+                type="button"
+                class="car-row"
+                :class="{ 'is-active': player.currentSong?.id === s.id }"
+                @click="player.playQueue(openedPlaylistSongs, idx)"
+              >
+                <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="car-row-cover" />
+                <span v-else class="car-row-cover flex items-center justify-center">
+                  <Icon :icon="iconMusic" class="w-5 h-5 opacity-45" />
+                </span>
+                <span class="flex-1 min-w-0">
+                  <span class="block car-row-title">{{ s.title }}</span>
+                  <span class="block car-row-artist">{{ s.artist }}</span>
+                </span>
+                <span class="text-[13px] font-mono tabular-nums opacity-45 shrink-0">{{ formatSongDur(s.duration) }}</span>
+              </button>
+              <button
+                v-if="openedPlaylistSlice.hasMore.value"
+                type="button"
+                class="car-load-more-btn"
+                data-car-load-more
+                @click="openedPlaylistSlice.expandMore()"
+              >
+                展开更多（已显示 {{ openedPlaylistSlice.visibleCount.value }} / {{ openedPlaylistSongs.length }} 首）
+              </button>
+            </div>
+          </template>
           <div v-else-if="!playlists.length" class="py-14 text-center space-y-4">
             <div class="text-[16px] opacity-60">
               {{ accounts.isLoggedIn ? '正在加载歌单…' : '登录酷狗账号同步自建与收藏歌单' }}
@@ -1072,19 +1539,23 @@ onUnmounted(() => {
 
         <!-- CLOUD DISK -->
         <div v-else-if="activeTab === 'cloud'" key="cloud">
-          <div v-if="!cloudSongs.length" class="py-14 text-center space-y-4">
-            <div class="text-[16px] opacity-60">
-              {{ accounts.isLoggedIn ? '云盘暂无歌曲，可在手机或 PC 端上传后同步畅听' : '登录后自动同步酷狗音乐云盘曲库' }}
-            </div>
-            <button v-if="!accounts.isLoggedIn" type="button" class="car-action-chip is-accent" @click="openCarQrLogin">
+          <div v-if="!accounts.isLoggedIn" class="py-14 text-center space-y-4">
+            <div class="text-[16px] opacity-60">登录后自动同步酷狗音乐云盘曲库</div>
+            <button type="button" class="car-action-chip is-accent" @click="openCarQrLogin">
               <Icon :icon="iconQrcode" class="w-4 h-4" />
               <span>扫码登录</span>
             </button>
           </div>
-          <div v-else class="car-track-list">
+          <div v-else-if="cloudLoading && !cloudSongs.length" class="py-14 text-center text-[16px] opacity-65">
+            正在全量同步私人音乐云盘…
+          </div>
+          <div v-else-if="!cloudSongs.length" class="py-14 text-center text-[16px] opacity-60">
+            云盘暂无歌曲，可在手机或 PC 端上传后同步畅听
+          </div>
+          <div v-else class="car-track-list" data-car-cloud-list>
             <button
-              v-for="(s, idx) in cloudSongs"
-              :key="s.kvId || s.hash || s.id"
+              v-for="(s, idx) in visibleCloudSongs"
+              :key="`${s.kvId || s.hash || s.id}_${idx}`"
               type="button"
               class="car-row"
               :class="{ 'is-active': player.currentSong?.id === s.id }"
@@ -1097,6 +1568,16 @@ onUnmounted(() => {
                 <span class="block car-row-title">{{ s.title }}</span>
                 <span class="block car-row-artist">{{ s.artist }} · 音乐云盘</span>
               </span>
+              <span class="text-[13px] font-mono tabular-nums opacity-45 shrink-0">{{ formatSongDur(s.duration) }}</span>
+            </button>
+            <button
+              v-if="cloudSlice.hasMore.value"
+              type="button"
+              class="car-load-more-btn"
+              data-car-load-more
+              @click="cloudSlice.expandMore()"
+            >
+              展开更多（已显示 {{ cloudSlice.visibleCount.value }} / {{ cloudSongs.length }} 首）
             </button>
           </div>
         </div>
@@ -1128,8 +1609,8 @@ onUnmounted(() => {
           </div>
           <div v-else class="car-track-list">
             <button
-              v-for="(s, idx) in filteredLocalSongs"
-              :key="s.id"
+              v-for="(s, idx) in visibleLocalSongs"
+              :key="`${s.id}_${idx}`"
               type="button"
               class="car-row"
               :class="{ 'is-active': player.currentSong?.id === s.id }"
@@ -1142,6 +1623,15 @@ onUnmounted(() => {
                 <span class="block car-row-title">{{ s.title }}</span>
                 <span class="block car-row-artist">{{ s.artist }} · {{ s.folderName || s.sourceTag }}</span>
               </span>
+            </button>
+            <button
+              v-if="localSlice.hasMore.value"
+              type="button"
+              class="car-load-more-btn"
+              data-car-load-more
+              @click="localSlice.expandMore()"
+            >
+              展开更多（已显示 {{ localSlice.visibleCount.value }} / {{ filteredLocalSongs.length }} 首）
             </button>
           </div>
         </div>

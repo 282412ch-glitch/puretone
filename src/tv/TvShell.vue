@@ -17,6 +17,7 @@ import iconPlayerSkipForwardFilled from '@iconify/icons-tabler/player-skip-forwa
 import iconRefresh from '@iconify/icons-tabler/refresh';
 import iconQrcode from '@iconify/icons-tabler/qrcode';
 import iconArrowLeft from '@iconify/icons-tabler/arrow-left';
+import iconArrowsShuffle from '@iconify/icons-tabler/arrows-shuffle';
 import iconUser from '@iconify/icons-tabler/user';
 import iconX from '@iconify/icons-tabler/x';
 import type { EqPresetId } from '@/constants/audioEq';
@@ -24,10 +25,13 @@ import type { CloudSongItem, PlaylistSummary, SleepTimerMode, Song } from '@/typ
 import { kugouApi, type PersonalFmMode, type RankChartSummary } from '@/services/kugou/kugouEngine';
 import { useAccountsStore } from '@/stores/accounts';
 import { usePlayerStore } from '@/stores/player';
+import { usePlaylistsStore } from '@/stores/playlists';
 import { usePluginsStore } from '@/stores/plugins';
 import { useSettingsStore, type LyricFontSize, type TransitionModeId } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 import { useConnectStore } from '@/services/sync/meluneConnectService';
+import { loadFullPlaylistWithSnapshot } from '@/services/playback/fullTrackLoader';
+import { useProgressiveRenderLimit } from '@/composables/useProgressiveRenderLimit';
 import { echoSystem } from '@/native/echoSystem';
 import type { UiFormFactorOverride } from '@/platform/runtime';
 import PureToneMark from '@/components/PureToneMark.vue';
@@ -42,6 +46,7 @@ type TvModalId = '' | 'login' | 'remote';
 
 const accounts = useAccountsStore();
 const player = usePlayerStore();
+const playlistsStore = usePlaylistsStore();
 const plugins = usePluginsStore();
 const settings = useSettingsStore();
 const ui = useUiStore();
@@ -97,12 +102,93 @@ const newSongs = ref<Song[]>([]);
 const rankCharts = ref<RankChartSummary[]>([]);
 const activeChart = ref<RankChartSummary | null>(null);
 const activeChartSongs = ref<Song[]>([]);
+const activeChartTotal = ref(0);
 const activeChartLoading = ref(false);
-const userPlaylists = ref<PlaylistSummary[]>([]);
-const activePlaylistName = ref('');
+const userPlaylists = computed(() => playlistsStore.playlists);
+const activePlaylist = ref<PlaylistSummary | null>(null);
+const activePlaylistName = computed(() => activePlaylist.value?.name || '');
 const activePlaylistSongs = ref<Song[]>([]);
+const activePlaylistTotal = ref(0);
+const activePlaylistLoadedCount = ref(0);
+const activePlaylistLoading = ref(false);
+const activePlaylistSyncing = ref(false);
 const cloudSongs = ref<CloudSongItem[]>([]);
+const cloudTotal = ref(0);
+const cloudLoadedCount = ref(0);
+const cloudLoading = ref(false);
+const cloudSyncing = ref(false);
 const hotKeywords = ref<string[]>(['周杰伦', '王菲', '陈奕迅', '林俊杰', '邓紫棋', '粤语经典', '流行热歌', '纯音乐']);
+
+let chartAbortSignal = { aborted: false };
+let playlistAbortSignal = { aborted: false };
+let cloudAbortSignal = { aborted: false };
+
+const chartSlice = useProgressiveRenderLimit(() => activeChartSongs.value.length, {
+  initial: 120,
+  batchSize: 120,
+  lookahead: 24,
+});
+const playlistSlice = useProgressiveRenderLimit(() => activePlaylistSongs.value.length, {
+  initial: 120,
+  batchSize: 120,
+  lookahead: 24,
+});
+const cloudSlice = useProgressiveRenderLimit(() => cloudSongs.value.length, {
+  initial: 120,
+  batchSize: 120,
+  lookahead: 24,
+});
+
+const visibleChartSongs = computed(() =>
+  activeChartSongs.value.slice(0, chartSlice.visibleCount.value),
+);
+const visiblePlaylistSongs = computed(() =>
+  activePlaylistSongs.value.slice(0, playlistSlice.visibleCount.value),
+);
+const visibleCloudSongs = computed(() =>
+  cloudSongs.value.slice(0, cloudSlice.visibleCount.value),
+);
+
+const activePlaylistStatusText = computed(() => {
+  const total = Math.max(
+    activePlaylistTotal.value,
+    activePlaylistSongs.value.length,
+    activePlaylist.value?.trackCount || 0,
+  );
+  if (activePlaylistLoading.value && !activePlaylistSongs.value.length) {
+    return '正在全量同步歌单曲目…';
+  }
+  if (activePlaylistSyncing.value && total > 0) {
+    const loaded = Math.min(activePlaylistLoadedCount.value || activePlaylistSongs.value.length, total);
+    return `后台全量同步中 ${loaded} / ${total} 首 · 点播放全部即刻收听`;
+  }
+  return `共 ${total} 首歌曲 · 方向键自由挑选`;
+});
+
+const cloudStatusText = computed(() => {
+  const total = Math.max(cloudTotal.value, cloudSongs.value.length);
+  if (cloudSyncing.value && total > 0) {
+    const loaded = Math.min(cloudLoadedCount.value || cloudSongs.value.length, total);
+    return `同步中 ${loaded} / ${total} 首`;
+  }
+  return total > 0 ? `共 ${total} 首` : '';
+});
+
+function shufflePlayTvTracks(list: Song[]) {
+  if (!list.length) return;
+  const idx = Math.floor(Math.random() * list.length);
+  void player.playQueue(list, idx, 'shuffle');
+}
+
+function onTvCanvasScroll(ev: Event) {
+  if (activeSection.value === 'home' && activeChart.value) {
+    chartSlice.handleScroll(ev);
+  } else if (activeSection.value === 'library' && activePlaylist.value) {
+    playlistSlice.handleScroll(ev);
+  } else if (activeSection.value === 'cloud') {
+    cloudSlice.handleScroll(ev);
+  }
+}
 const searchQuery = ref('');
 const searchResults = ref<Song[]>([]);
 const dockNowMs = ref(0);
@@ -272,9 +358,8 @@ const { focusFirstInScope } = useSpatialNav({
       closeChartDrill();
       return;
     }
-    if (activePlaylistSongs.value.length > 0) {
-      activePlaylistSongs.value = [];
-      activePlaylistName.value = '';
+    if (activePlaylist.value) {
+      closePlaylistDrill();
       return;
     }
     if (activeSection.value !== 'home') {
@@ -381,7 +466,7 @@ async function loadHomeData() {
   if (extractedHot.length) hotKeywords.value = extractedHot;
 
   if (accounts.isLoggedIn) {
-    userPlaylists.value = await kugouApi.getUserPlaylists().catch(() => []);
+    await playlistsStore.fetchPlaylists(false).catch(() => {});
   }
 }
 
@@ -395,7 +480,10 @@ async function playHeroAction() {
     return;
   }
   if (rankCharts.value[0]) {
-    const res = await kugouApi.getRankSongs(rankCharts.value[0].rankId, 1, 30).catch(() => ({ songs: [] as Song[] }));
+    const res = await kugouApi.fetchTopRankSongs(rankCharts.value[0].rankId, { targetCount: 50 }).catch(() => ({
+      songs: [] as Song[],
+      total: 0,
+    }));
     if (res.songs.length) {
       void player.playQueue(res.songs, 0);
       ui.showToast(`正在播放 ${rankCharts.value[0].name}`);
@@ -414,37 +502,147 @@ function handleDockPlayToggle() {
 }
 
 async function openRankChart(chart: RankChartSummary) {
+  chartAbortSignal.aborted = true;
+  const sig = { aborted: false };
+  chartAbortSignal = sig;
   activeChart.value = chart;
   activeChartSongs.value = [];
+  activeChartTotal.value = 0;
   activeChartLoading.value = true;
+  chartSlice.reset();
   void nextTick(() => focusFirstInScope('[data-tv-chart-play-all]'));
   try {
-    const res = await kugouApi.getRankSongs(chart.rankId, 1, 40).catch(() => ({ songs: [] as Song[] }));
-    activeChartSongs.value = res.songs;
+    const res = await kugouApi
+      .fetchTopRankSongs(chart.rankId, {
+        targetCount: 100,
+        signal: sig,
+        onProgress(batch, total) {
+          if (sig.aborted) return;
+          activeChartSongs.value = batch;
+          activeChartTotal.value = Math.max(total, batch.length);
+          if (batch.length > 0) activeChartLoading.value = false;
+        },
+      })
+      .catch(() => ({ songs: [] as Song[], total: 0 }));
+    if (!sig.aborted) {
+      activeChartSongs.value = res.songs;
+      activeChartTotal.value = Math.max(res.total, res.songs.length);
+    }
   } finally {
-    activeChartLoading.value = false;
+    if (!sig.aborted) activeChartLoading.value = false;
   }
 }
 
 function closeChartDrill() {
+  chartAbortSignal.aborted = true;
   activeChart.value = null;
   activeChartSongs.value = [];
+  activeChartTotal.value = 0;
+  activeChartLoading.value = false;
+  chartSlice.reset();
   void nextTick(() => focusFirstInScope('[data-tv-hero-play]'));
 }
 
-async function openUserPlaylist(pl: PlaylistSummary) {
-  const tracks = await kugouApi.getPlaylistTracks(pl.globalCollectionId, 1, 50).catch(() => []);
-  activePlaylistName.value = pl.name;
-  activePlaylistSongs.value = tracks;
+async function openUserPlaylist(pl: PlaylistSummary, force = false) {
+  playlistAbortSignal.aborted = true;
+  const sig = { aborted: false };
+  playlistAbortSignal = sig;
+  const samePlaylist =
+    activePlaylist.value &&
+    (activePlaylist.value.globalCollectionId === pl.globalCollectionId ||
+      (pl.listId && activePlaylist.value.listId === pl.listId));
+  activePlaylist.value = pl;
+  if (!samePlaylist) {
+    activePlaylistSongs.value = [];
+    playlistSlice.reset();
+  }
+  activePlaylistTotal.value = Math.max(pl.trackCount || 0, activePlaylistSongs.value.length);
+  activePlaylistLoadedCount.value = activePlaylistSongs.value.length;
+  activePlaylistLoading.value = activePlaylistSongs.value.length === 0;
+  activePlaylistSyncing.value = true;
+  void nextTick(() => focusFirstInScope('[data-tv-playlist-play-all], [data-tv-playlist-back]'));
+  try {
+    await loadFullPlaylistWithSnapshot(pl, {
+      forceRefresh: force,
+      defaultSort: settings.defaultPlaylistSort,
+      signal: sig,
+      onUpdate(update) {
+        if (sig.aborted) return;
+        activePlaylistSongs.value = update.songs;
+        activePlaylistTotal.value = update.total;
+        activePlaylistLoadedCount.value = update.loadedCount;
+        activePlaylistSyncing.value = update.syncing;
+        if (update.songs.length > 0 || update.done) {
+          activePlaylistLoading.value = false;
+        }
+      },
+      onFavoritesSynced(listId, songs, globalCollectionId) {
+        void player.syncFavoritesFromPlaylist(listId, songs, globalCollectionId);
+      },
+    });
+  } finally {
+    if (!sig.aborted) {
+      activePlaylistLoading.value = false;
+      activePlaylistSyncing.value = false;
+    }
+  }
 }
 
-async function loadCloudList() {
+function closePlaylistDrill() {
+  playlistAbortSignal.aborted = true;
+  activePlaylist.value = null;
+  activePlaylistSongs.value = [];
+  activePlaylistTotal.value = 0;
+  activePlaylistLoadedCount.value = 0;
+  activePlaylistLoading.value = false;
+  activePlaylistSyncing.value = false;
+  playlistSlice.reset();
+  void nextTick(() => focusFirstInScope('[data-tv-library-card], [data-tv-nav="library"]'));
+}
+
+async function loadCloudList(force = false) {
+  cloudAbortSignal.aborted = true;
   if (!accounts.isLoggedIn) {
     cloudSongs.value = [];
+    cloudTotal.value = 0;
+    cloudLoadedCount.value = 0;
+    cloudLoading.value = false;
+    cloudSyncing.value = false;
     return;
   }
-  const res = await kugouApi.getCloudSongs(1, 100).catch(() => ({ songs: [] as CloudSongItem[] }));
-  cloudSongs.value = res.songs;
+  if (!force && cloudSongs.value.length > 0 && !cloudSyncing.value) return;
+  const sig = { aborted: false };
+  cloudAbortSignal = sig;
+  if (!cloudSongs.value.length) cloudLoading.value = true;
+  cloudSyncing.value = true;
+  cloudSlice.reset();
+  try {
+    const res = await kugouApi
+      .fetchAllCloudSongs({
+        pageSize: 100,
+        maxPages: 25,
+        signal: sig,
+        onProgress(batch, total, done) {
+          if (sig.aborted) return;
+          cloudSongs.value = batch;
+          cloudTotal.value = Math.max(total, batch.length);
+          cloudLoadedCount.value = batch.length;
+          cloudSyncing.value = !done;
+          if (batch.length > 0 || done) cloudLoading.value = false;
+        },
+      })
+      .catch(() => ({ songs: cloudSongs.value, total: cloudTotal.value }));
+    if (!sig.aborted) {
+      cloudSongs.value = res.songs;
+      cloudTotal.value = Math.max(res.total, res.songs.length);
+      cloudLoadedCount.value = res.songs.length;
+    }
+  } finally {
+    if (!sig.aborted) {
+      cloudLoading.value = false;
+      cloudSyncing.value = false;
+    }
+  }
 }
 
 function selectTvSearchSource(sourceId: string) {
@@ -481,15 +679,23 @@ async function runTvSearch(keyword?: string) {
 
 function switchSection(id: TvSectionId) {
   activeSection.value = id;
+  chartAbortSignal.aborted = true;
+  playlistAbortSignal.aborted = true;
   activeChart.value = null;
   activeChartSongs.value = [];
+  activeChartTotal.value = 0;
+  activeChartLoading.value = false;
+  activePlaylist.value = null;
   activePlaylistSongs.value = [];
-  activePlaylistName.value = '';
+  activePlaylistTotal.value = 0;
+  activePlaylistLoadedCount.value = 0;
+  activePlaylistLoading.value = false;
+  activePlaylistSyncing.value = false;
+  playlistSlice.reset();
+  chartSlice.reset();
   if (id === 'cloud') void loadCloudList();
   else if (id === 'library' && accounts.isLoggedIn && !userPlaylists.value.length) {
-    void kugouApi.getUserPlaylists().then((list) => {
-      userPlaylists.value = list;
-    });
+    void playlistsStore.fetchPlaylists(false);
   }
 }
 
@@ -525,6 +731,9 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  chartAbortSignal.aborted = true;
+  playlistAbortSignal.aborted = true;
+  cloudAbortSignal.aborted = true;
   stopLoginPoll();
   if (dockTickTimer) {
     clearInterval(dockTickTimer);
@@ -609,7 +818,7 @@ onUnmounted(() => {
     </header>
 
     <!-- Main Full-Width Cinema Viewport with tvOS Page & Chart Transitions -->
-    <main class="tv-canvas" data-tv-zone="main">
+    <main class="tv-canvas" data-tv-zone="main" @scroll.passive="onTvCanvasScroll">
       <Transition name="tv-page-swap" mode="out-in">
       <!-- HOME: Chart Drill-In OR Editorial Hero Banner + Dual Borderless Square Poster Shelves -->
       <div v-if="activeSection === 'home'" :key="activeChart ? `chart-${activeChart.rankId}` : 'home-main'">
@@ -626,7 +835,11 @@ onUnmounted(() => {
                 <div class="tv-hero-eyebrow">{{ activeChart.zone || '实时音乐榜单' }} · {{ activeChart.updateFrequency || '实时更新' }}</div>
                 <h1 class="text-[30px] font-extrabold text-white m-0 truncate">{{ activeChart.name }}</h1>
                 <p class="text-[14px] text-white/68 mt-1 mb-0 truncate">
-                  {{ activeChartLoading ? '正在加载榜单曲目…' : `共 ${activeChartSongs.length} 首热门曲目 · 方向键自由挑选` }}
+                  {{
+                    activeChartLoading && !activeChartSongs.length
+                      ? '正在加载榜单曲目…'
+                      : `共 ${Math.max(activeChartTotal, activeChartSongs.length)} 首热门曲目 · 方向键自由挑选`
+                  }}
                 </p>
               </div>
             </div>
@@ -646,6 +859,16 @@ onUnmounted(() => {
                 type="button"
                 class="tv-btn-glass tv-focusable"
                 data-tv-focusable
+                :disabled="!activeChartSongs.length"
+                @click="shufflePlayTvTracks(activeChartSongs)"
+              >
+                <Icon :icon="iconArrowsShuffle" class="w-4.5 h-4.5" />
+                <span>随机播放</span>
+              </button>
+              <button
+                type="button"
+                class="tv-btn-glass tv-focusable"
+                data-tv-focusable
                 @click="closeChartDrill"
               >
                 <Icon :icon="iconArrowLeft" class="w-4.5 h-4.5" />
@@ -654,33 +877,47 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-if="activeChartLoading" class="py-12 text-center text-[17px] text-white/60">
+          <div v-if="activeChartLoading && !activeChartSongs.length" class="py-12 text-center text-[17px] text-white/60">
             正在拉取「{{ activeChart.name }}」曲目列表…
           </div>
           <div v-else-if="!activeChartSongs.length" class="py-12 text-center text-[17px] text-white/60">
             暂无可展示榜单歌曲，请稍后重试
           </div>
-          <div v-else class="tv-track-grid">
-            <button
-              v-for="(s, idx) in activeChartSongs"
-              :key="`${s.hash || s.id}_${idx}`"
-              type="button"
-              class="tv-track-item tv-focusable"
-              :class="{ 'is-playing': player.currentSong?.id === s.id }"
-              data-tv-focusable
-              @click="player.playQueue(activeChartSongs, idx)"
-            >
-              <span class="w-6 text-center text-[13.5px] font-mono tabular-nums text-white/50 shrink-0">{{ idx + 1 }}</span>
-              <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0" />
-              <span v-else class="w-11 h-11 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
-                <Icon :icon="iconMusic" class="w-5 h-5 text-white/45" />
-              </span>
-              <span class="flex-1 min-w-0">
-                <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
-                <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }}</span>
-              </span>
-            </button>
-          </div>
+          <template v-else>
+            <div class="tv-track-grid" data-tv-chart-tracks>
+              <button
+                v-for="(s, idx) in visibleChartSongs"
+                :key="`${s.hash || s.id}_${idx}`"
+                type="button"
+                class="tv-track-item tv-focusable"
+                :class="{ 'is-playing': player.currentSong?.id === s.id }"
+                data-tv-focusable
+                @focus="chartSlice.ensureIndexVisible(idx)"
+                @click="player.playQueue(activeChartSongs, idx)"
+              >
+                <span class="w-7 text-center text-[13.5px] font-mono tabular-nums text-white/50 shrink-0">{{ idx + 1 }}</span>
+                <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0" />
+                <span v-else class="w-11 h-11 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+                  <Icon :icon="iconMusic" class="w-5 h-5 text-white/45" />
+                </span>
+                <span class="flex-1 min-w-0">
+                  <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
+                  <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }}</span>
+                </span>
+              </button>
+            </div>
+            <div v-if="chartSlice.hasMore.value" class="tv-load-more-row">
+              <button
+                type="button"
+                class="tv-btn-glass tv-focusable"
+                data-tv-focusable
+                data-tv-load-more
+                @click="chartSlice.expandMore()"
+              >
+                展开更多（已显示 {{ chartSlice.visibleCount.value }} / {{ activeChartSongs.length }} 首）
+              </button>
+            </div>
+          </template>
         </template>
 
         <template v-else>
@@ -890,100 +1127,260 @@ onUnmounted(() => {
       </div>
 
       <!-- LIBRARY -->
-      <div v-else-if="activeSection === 'library'" :key="activePlaylistSongs.length ? `pl-${activePlaylistName}` : 'library'">
-        <div class="flex items-center justify-between mb-4">
-          <h2 class="tv-shelf-header !mb-0">{{ activePlaylistName || '我的资料库' }}</h2>
-          <button
-            v-if="activePlaylistSongs.length"
-            type="button"
-            class="tv-btn-glass tv-focusable"
-            data-tv-focusable
-            @click="activePlaylistSongs = []; activePlaylistName = ''"
-          >
-            返回歌单列表
-          </button>
-        </div>
-
+      <div
+        v-else-if="activeSection === 'library'"
+        :key="activePlaylist ? `pl-${activePlaylist.globalCollectionId || activePlaylist.listId || activePlaylist.id}` : 'library'"
+      >
         <div v-if="!accounts.isLoggedIn" class="py-12 text-center space-y-4">
+          <h2 class="tv-shelf-header">我的资料库</h2>
           <div class="text-[18px] text-white/75">使用酷狗音乐 App 扫码登录，即刻同步你的全部收藏与歌单</div>
           <button type="button" class="tv-btn-white tv-focusable" data-tv-focusable @click="openLoginModal">
             <Icon :icon="iconQrcode" class="w-5 h-5" />
             <span>打开扫码登录</span>
           </button>
         </div>
-        <div v-else-if="activePlaylistSongs.length" class="tv-track-grid">
-          <button
-            v-for="(s, idx) in activePlaylistSongs"
-            :key="s.hash || s.id"
-            type="button"
-            class="tv-track-item tv-focusable"
-            data-tv-focusable
-            @click="player.playQueue(activePlaylistSongs, idx)"
-          >
-            <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0" />
-            <span class="flex-1 min-w-0">
-              <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
-              <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }}</span>
-            </span>
-          </button>
-        </div>
-        <div v-else class="tv-poster-shelf">
-          <button
-            v-for="pl in userPlaylists"
-            :key="pl.id"
-            type="button"
-            class="tv-poster-btn tv-focusable"
-            data-tv-focusable
-            @click="openUserPlaylist(pl)"
-          >
-            <div class="tv-poster-art-wrap">
-              <img v-if="pl.coverUrl" :src="pl.coverUrl" alt="" class="tv-poster-img" />
-              <div v-else class="w-full h-full flex items-center justify-center">
-                <Icon :icon="iconPlaylist" class="w-10 h-10 text-white/35" />
+
+        <template v-else-if="activePlaylist">
+          <div class="tv-chart-drill-header" data-tv-playlist-drill>
+            <div class="flex items-center gap-5 min-w-0 flex-1">
+              <img
+                v-if="activePlaylist.coverUrl || activePlaylistSongs[0]?.coverUrl"
+                :src="activePlaylist.coverUrl || activePlaylistSongs[0]?.coverUrl"
+                alt=""
+                class="tv-chart-drill-cover"
+              />
+              <div v-else class="tv-chart-drill-cover bg-white/10 flex items-center justify-center">
+                <Icon :icon="iconPlaylist" class="w-10 h-10 text-white/45" />
+              </div>
+              <div class="min-w-0">
+                <div class="tv-hero-eyebrow flex items-center gap-2">
+                  <span>{{ activePlaylist.isFavorite ? '我的红心收藏' : '个人歌单' }}</span>
+                  <span v-if="activePlaylistSyncing" class="tv-sync-pill" data-tv-playlist-sync-badge>
+                    <span class="tv-sync-dot" aria-hidden="true" />
+                    <span>同步中 {{ activePlaylistLoadedCount }} / {{ Math.max(activePlaylistTotal, activePlaylistLoadedCount) }}</span>
+                  </span>
+                </div>
+                <h1 class="text-[30px] font-extrabold text-white m-0 truncate">{{ activePlaylistName }}</h1>
+                <p class="text-[14px] text-white/68 mt-1 mb-0 truncate" data-tv-playlist-status>
+                  {{ activePlaylistStatusText }}
+                </p>
               </div>
             </div>
-            <div class="tv-poster-title">{{ pl.name }}</div>
-            <div class="tv-poster-sub">{{ pl.trackCount }} 首歌曲</div>
-          </button>
-        </div>
+            <div class="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                class="tv-btn-white tv-focusable"
+                data-tv-focusable
+                data-tv-playlist-play-all
+                :disabled="!activePlaylistSongs.length"
+                @click="activePlaylistSongs.length && player.playQueue(activePlaylistSongs, 0)"
+              >
+                <Icon :icon="iconPlayerPlayFilled" class="w-4.5 h-4.5" />
+                <span>播放全部</span>
+              </button>
+              <button
+                type="button"
+                class="tv-btn-glass tv-focusable"
+                data-tv-focusable
+                data-tv-playlist-shuffle
+                :disabled="!activePlaylistSongs.length"
+                @click="shufflePlayTvTracks(activePlaylistSongs)"
+              >
+                <Icon :icon="iconArrowsShuffle" class="w-4.5 h-4.5" />
+                <span>随机播放</span>
+              </button>
+              <button
+                type="button"
+                class="tv-btn-glass tv-focusable !px-3.5"
+                aria-label="刷新歌单"
+                data-tv-focusable
+                :disabled="activePlaylistSyncing"
+                @click="activePlaylist && openUserPlaylist(activePlaylist, true)"
+              >
+                <Icon :icon="iconRefresh" class="w-4.5 h-4.5" :class="{ 'animate-spin': activePlaylistSyncing }" />
+              </button>
+              <button
+                type="button"
+                class="tv-btn-glass tv-focusable"
+                data-tv-focusable
+                data-tv-playlist-back
+                @click="closePlaylistDrill"
+              >
+                <Icon :icon="iconArrowLeft" class="w-4.5 h-4.5" />
+                <span>返回歌单</span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="activePlaylistLoading && !activePlaylistSongs.length" class="py-12 text-center text-[17px] text-white/60">
+            正在全量同步「{{ activePlaylistName }}」曲目列表…
+          </div>
+          <div v-else-if="!activePlaylistSongs.length" class="py-12 text-center text-[17px] text-white/60">
+            该歌单暂时没有歌曲
+          </div>
+          <template v-else>
+            <div class="tv-track-grid" data-tv-playlist-tracks>
+              <button
+                v-for="(s, idx) in visiblePlaylistSongs"
+                :key="`${s.fileId || s.hash || s.id}_${idx}`"
+                type="button"
+                class="tv-track-item tv-focusable"
+                :class="{ 'is-playing': player.currentSong?.id === s.id }"
+                data-tv-focusable
+                @focus="playlistSlice.ensureIndexVisible(idx)"
+                @click="player.playQueue(activePlaylistSongs, idx)"
+              >
+                <span class="w-7 text-center text-[13.5px] font-mono tabular-nums text-white/50 shrink-0">{{ idx + 1 }}</span>
+                <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0" />
+                <span v-else class="w-11 h-11 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+                  <Icon :icon="iconMusic" class="w-5 h-5 text-white/45" />
+                </span>
+                <span class="flex-1 min-w-0">
+                  <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
+                  <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }}</span>
+                </span>
+              </button>
+            </div>
+            <div v-if="playlistSlice.hasMore.value" class="tv-load-more-row">
+              <button
+                type="button"
+                class="tv-btn-glass tv-focusable"
+                data-tv-focusable
+                data-tv-load-more
+                @click="playlistSlice.expandMore()"
+              >
+                展开更多（已显示 {{ playlistSlice.visibleCount.value }} / {{ activePlaylistSongs.length }} 首）
+              </button>
+            </div>
+          </template>
+        </template>
+
+        <template v-else>
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="tv-shelf-header !mb-0">我的资料库</h2>
+            <button
+              type="button"
+              class="tv-btn-glass tv-focusable"
+              data-tv-focusable
+              @click="playlistsStore.fetchPlaylists(true)"
+            >
+              <Icon :icon="iconRefresh" class="w-4 h-4" />
+              <span>刷新歌单</span>
+            </button>
+          </div>
+          <div class="tv-poster-shelf">
+            <button
+              v-for="pl in userPlaylists"
+              :key="pl.id"
+              type="button"
+              class="tv-poster-btn tv-focusable"
+              data-tv-focusable
+              data-tv-library-card
+              @click="openUserPlaylist(pl)"
+            >
+              <div class="tv-poster-art-wrap">
+                <img v-if="pl.coverUrl" :src="pl.coverUrl" alt="" class="tv-poster-img" />
+                <div v-else class="w-full h-full flex items-center justify-center">
+                  <Icon :icon="iconPlaylist" class="w-10 h-10 text-white/35" />
+                </div>
+              </div>
+              <div class="tv-poster-title">{{ pl.name }}</div>
+              <div class="tv-poster-sub">{{ pl.trackCount }} 首歌曲</div>
+            </button>
+          </div>
+        </template>
       </div>
 
       <!-- CLOUD DISK -->
       <div v-else-if="activeSection === 'cloud'" key="cloud">
-        <div class="flex items-center justify-between mb-4">
-          <h2 class="tv-shelf-header !mb-0">私人音乐云盘（{{ cloudSongs.length }}）</h2>
-          <button type="button" class="tv-btn-glass tv-focusable" data-tv-focusable @click="loadCloudList">
-            <Icon :icon="iconRefresh" class="w-4 h-4" />
-            <span>刷新</span>
-          </button>
-        </div>
-        <div v-if="!cloudSongs.length" class="py-12 text-center space-y-4">
-          <div class="text-[17px] text-white/70">
-            {{ accounts.isLoggedIn ? '云盘暂时为空，可在手机或 PC 端上传音频后在此畅听' : '登录后自动同步你的酷狗私人音乐云盘' }}
+        <div class="flex items-center justify-between gap-4 mb-4">
+          <div class="flex items-center gap-3 min-w-0">
+            <h2 class="tv-shelf-header !mb-0">私人音乐云盘</h2>
+            <span v-if="cloudStatusText" class="tv-sync-pill" data-tv-cloud-badge>
+              <span v-if="cloudSyncing" class="tv-sync-dot" aria-hidden="true" />
+              <span>{{ cloudStatusText }}</span>
+            </span>
           </div>
-          <button v-if="!accounts.isLoggedIn" type="button" class="tv-btn-white tv-focusable" data-tv-focusable @click="openLoginModal">
+          <div v-if="accounts.isLoggedIn" class="flex items-center gap-2.5 shrink-0">
+            <button
+              v-if="cloudSongs.length"
+              type="button"
+              class="tv-btn-white tv-focusable"
+              data-tv-focusable
+              data-tv-cloud-play-all
+              @click="player.playQueue(cloudSongs, 0)"
+            >
+              <Icon :icon="iconPlayerPlayFilled" class="w-4.5 h-4.5" />
+              <span>播放全部</span>
+            </button>
+            <button
+              v-if="cloudSongs.length"
+              type="button"
+              class="tv-btn-glass tv-focusable"
+              data-tv-focusable
+              @click="shufflePlayTvTracks(cloudSongs)"
+            >
+              <Icon :icon="iconArrowsShuffle" class="w-4.5 h-4.5" />
+              <span>随机播放</span>
+            </button>
+            <button
+              type="button"
+              class="tv-btn-glass tv-focusable"
+              data-tv-focusable
+              :disabled="cloudSyncing"
+              @click="loadCloudList(true)"
+            >
+              <Icon :icon="iconRefresh" class="w-4 h-4" :class="{ 'animate-spin': cloudSyncing }" />
+              <span>刷新</span>
+            </button>
+          </div>
+        </div>
+        <div v-if="!accounts.isLoggedIn" class="py-12 text-center space-y-4">
+          <div class="text-[17px] text-white/70">登录后自动同步你的酷狗私人音乐云盘</div>
+          <button type="button" class="tv-btn-white tv-focusable" data-tv-focusable @click="openLoginModal">
             扫码登录
           </button>
         </div>
-        <div v-else class="tv-track-grid">
-          <button
-            v-for="(s, idx) in cloudSongs"
-            :key="s.kvId || s.hash || s.id"
-            type="button"
-            class="tv-track-item tv-focusable"
-            :class="{ 'is-playing': player.currentSong?.id === s.id }"
-            data-tv-focusable
-            @click="player.playQueue(cloudSongs, idx)"
-          >
-            <span class="w-11 h-11 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
-              <Icon :icon="iconCloud" class="w-5 h-5" />
-            </span>
-            <span class="flex-1 min-w-0">
-              <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
-              <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }} · 音乐云盘</span>
-            </span>
-          </button>
+        <div v-else-if="cloudLoading && !cloudSongs.length" class="py-12 text-center text-[17px] text-white/60">
+          正在全量同步私人音乐云盘…
         </div>
+        <div v-else-if="!cloudSongs.length" class="py-12 text-center text-[17px] text-white/70">
+          云盘暂时为空，可在手机或 PC 端上传音频后在此畅听
+        </div>
+        <template v-else>
+          <div class="tv-track-grid" data-tv-cloud-tracks>
+            <button
+              v-for="(s, idx) in visibleCloudSongs"
+              :key="`${s.kvId || s.hash || s.id}_${idx}`"
+              type="button"
+              class="tv-track-item tv-focusable"
+              :class="{ 'is-playing': player.currentSong?.id === s.id }"
+              data-tv-focusable
+              @focus="cloudSlice.ensureIndexVisible(idx)"
+              @click="player.playQueue(cloudSongs, idx)"
+            >
+              <span class="w-7 text-center text-[13.5px] font-mono tabular-nums text-white/50 shrink-0">{{ idx + 1 }}</span>
+              <span class="w-11 h-11 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+                <Icon :icon="iconCloud" class="w-5 h-5" />
+              </span>
+              <span class="flex-1 min-w-0">
+                <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
+                <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }} · 音乐云盘</span>
+              </span>
+            </button>
+          </div>
+          <div v-if="cloudSlice.hasMore.value" class="tv-load-more-row">
+            <button
+              type="button"
+              class="tv-btn-glass tv-focusable"
+              data-tv-focusable
+              data-tv-load-more
+              @click="cloudSlice.expandMore()"
+            >
+              展开更多（已显示 {{ cloudSlice.visibleCount.value }} / {{ cloudSongs.length }} 首）
+            </button>
+          </div>
+        </template>
       </div>
 
       <!-- SEARCH -->
