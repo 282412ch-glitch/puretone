@@ -41,7 +41,7 @@ export function isNativePlatform(): boolean {
 }
 
 export async function nativeHttpRequest(options: NativeHttpRequestOptions): Promise<NativeHttpResponse> {
-  const isLongPoll = /long\.open\.weixin\.qq\.com/i.test(options.url || '');
+  const isLongPoll = /(?:long|lp)\.open\.weixin\.qq\.com/i.test(options.url || '');
   const readTimeoutMs = options.readTimeoutMs ?? 15000;
   const callTimeoutMs = Math.max(
     3000,
@@ -131,8 +131,12 @@ export async function nativeHttpRequest(options: NativeHttpRequestOptions): Prom
       headers[k.toLowerCase()] = v;
     });
     const setCookies: string[] = [];
-    const sc = headers['set-cookie'];
-    if (sc) setCookies.push(sc);
+    const headerWithGetSetCookie = res.headers as Headers & { getSetCookie?: () => string[] };
+    if (typeof headerWithGetSetCookie.getSetCookie === 'function') {
+      setCookies.push(...headerWithGetSetCookie.getSetCookie());
+    } else if (headers['set-cookie']) {
+      setCookies.push(headers['set-cookie']);
+    }
 
     if (options.responseType === 'base64') {
       const ab = await res.arrayBuffer();

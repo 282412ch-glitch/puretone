@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { Icon } from '@iconify/vue';
+import iconAdjustments from '@iconify/icons-tabler/adjustments-horizontal';
 import iconArrowLeft from '@iconify/icons-tabler/arrow-left';
 import iconBolt from '@iconify/icons-tabler/bolt';
 import iconClock from '@iconify/icons-tabler/clock';
@@ -11,19 +12,26 @@ import iconLanguage from '@iconify/icons-tabler/language';
 import iconList from '@iconify/icons-tabler/list';
 import iconMicrophone from '@iconify/icons-tabler/microphone-2';
 import iconMusic from '@iconify/icons-tabler/music';
+import iconPhoto from '@iconify/icons-tabler/photo';
 import iconPlayerPauseFilled from '@iconify/icons-tabler/player-pause-filled';
 import iconPlayerPlayFilled from '@iconify/icons-tabler/player-play-filled';
 import iconPlayerSkipBackFilled from '@iconify/icons-tabler/player-skip-back-filled';
 import iconPlayerSkipForwardFilled from '@iconify/icons-tabler/player-skip-forward-filled';
+import iconSwitchHorizontal from '@iconify/icons-tabler/switch-horizontal';
 import iconTypography from '@iconify/icons-tabler/typography';
-import type { LyricWord } from '@/types/music';
+import iconX from '@iconify/icons-tabler/x';
+import type { EqPresetId } from '@/constants/audioEq';
+import type { AudioQuality, LyricWord, UnblockCandidate } from '@/types/music';
+import { pluginRuntime } from '@/services/plugins/pluginRuntime';
 import { usePlayerStore } from '@/stores/player';
+import { usePluginsStore } from '@/stores/plugins';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 import PureToneMark from '@/components/PureToneMark.vue';
 
 const props = defineProps<{
   open: boolean;
+  screensaverIdleMins?: number;
 }>();
 
 const emit = defineEmits<{
@@ -32,13 +40,169 @@ const emit = defineEmits<{
 }>();
 
 const player = usePlayerStore();
+const plugins = usePluginsStore();
 const settings = useSettingsStore();
 const ui = useUiStore();
 
 const lyricsPaneRef = ref<HTMLElement | null>(null);
 const rightPaneMode = ref<'lyrics' | 'queue'>('lyrics');
+const quickDrawerOpen = ref(false);
+const posterMode = ref(false);
+const posterClock = ref('');
+const posterDate = ref('');
+const posterDriftIdx = ref(0);
+const altCandidates = ref<UnblockCandidate[]>([]);
+const altLoading = ref(false);
 const nowMs = ref(0);
 let tickTimer: ReturnType<typeof setInterval> | null = null;
+let driftTimer: ReturnType<typeof setInterval> | null = null;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+const tvQuickQualities: Array<{ id: AudioQuality; label: string }> = [
+  { id: 'high', label: 'Hi-Res 母带' },
+  { id: 'flac', label: '无损 FLAC' },
+  { id: '320', label: '高品 320K' },
+  { id: '128', label: '标准 128K' },
+];
+
+const tvQuickEqs: Array<{ id: Exclude<EqPresetId, 'custom'>; label: string }> = [
+  { id: 'flat', label: '原声直出' },
+  { id: 'live', label: '客厅影院环绕' },
+  { id: 'bass', label: '重低音增强' },
+  { id: 'vocal', label: '清晰人声' },
+  { id: 'night', label: '深夜轻柔' },
+];
+
+const OLED_DRIFT_OFFSETS: Array<[number, number]> = [
+  [0, 0],
+  [16, -10],
+  [-14, 12],
+  [12, 10],
+  [-16, -8],
+];
+
+const posterDriftStyle = computed(() => {
+  const [x, y] = OLED_DRIFT_OFFSETS[posterDriftIdx.value % OLED_DRIFT_OFFSETS.length];
+  return { transform: `translate3d(${x}px, ${y}px, 0)` };
+});
+
+const activeLyricLineObj = computed(() => {
+  const lines = lyricLines.value;
+  if (!lines.length || activeLineIndex.value < 0) return null;
+  return lines[activeLineIndex.value] || null;
+});
+
+const nextLyricLineText = computed(() => {
+  const lines = lyricLines.value;
+  if (!lines.length || activeLineIndex.value < 0) return '';
+  return lines[activeLineIndex.value + 1]?.text || '';
+});
+
+function updatePosterClock() {
+  const d = new Date();
+  const wk = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()] || '';
+  posterClock.value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  posterDate.value = `${d.getMonth() + 1}月${d.getDate()}日 · ${wk}`;
+}
+
+function clearIdleScreensaverTimer() {
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function armIdleScreensaverTimer() {
+  clearIdleScreensaverTimer();
+  const mins = Number(props.screensaverIdleMins || 0);
+  if (!props.open || posterMode.value || quickDrawerOpen.value || mins <= 0) return;
+  idleTimer = setTimeout(() => {
+    if (props.open && !quickDrawerOpen.value && player.currentSong) {
+      enterPosterMode();
+    }
+  }, mins * 60 * 1000);
+}
+
+function enterPosterMode() {
+  quickDrawerOpen.value = false;
+  updatePosterClock();
+  posterMode.value = true;
+  clearIdleScreensaverTimer();
+  if (driftTimer) clearInterval(driftTimer);
+  driftTimer = setInterval(() => {
+    posterDriftIdx.value += 1;
+    updatePosterClock();
+  }, 45000);
+}
+
+function exitPosterMode() {
+  if (!posterMode.value) return;
+  posterMode.value = false;
+  if (driftTimer) {
+    clearInterval(driftTimer);
+    driftTimer = null;
+  }
+  armIdleScreensaverTimer();
+}
+
+function onStageWindowKeydown(ev: KeyboardEvent) {
+  if (!props.open) return;
+  if (posterMode.value) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    exitPosterMode();
+    return;
+  }
+  if (quickDrawerOpen.value && (ev.key === 'Escape' || ev.key === 'Backspace' || ev.key === 'GoBack')) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    quickDrawerOpen.value = false;
+    armIdleScreensaverTimer();
+    return;
+  }
+  armIdleScreensaverTimer();
+}
+
+function switchTvQuality(q: AudioQuality, label: string) {
+  settings.quality = q;
+  ui.showToast(`已切换音质：${label}`);
+  if (player.currentSong) {
+    void player.retryCurrentPlayback();
+  }
+}
+
+function switchTvEq(id: Exclude<EqPresetId, 'custom'>, label: string) {
+  settings.applyEqPreset(id);
+  ui.showToast(`已切换客厅音效：${label}`);
+}
+
+async function fetchAlternateSources() {
+  const s = player.currentSong;
+  if (!s) return;
+  altLoading.value = true;
+  altCandidates.value = [];
+  try {
+    const list = await pluginRuntime.scanAudioCandidates(s, settings.quality);
+    altCandidates.value = list.slice(0, 6);
+    if (!altCandidates.value.length) {
+      ui.showToast('未检索到其他音源备选，请确认已启用音源插件');
+    }
+  } finally {
+    altLoading.value = false;
+  }
+}
+
+async function pickAlternateSource(cand: UnblockCandidate) {
+  const s = player.currentSong;
+  if (!s) return;
+  const ok = await player.applyUnblockCandidate(s, cand, true);
+  if (ok) {
+    quickDrawerOpen.value = false;
+    ui.showToast(`已切换音源：${cand.channelLabel || cand.provider}`);
+  } else {
+    ui.showToast('该备选音源暂不可播，请尝试其他候选');
+  }
+}
 
 const song = computed(() => player.currentSong);
 const isAccompany = computed(() => settings.songEffectId === 'accompany');
@@ -178,12 +342,29 @@ watch(
   (isOpen) => {
     if (isOpen) {
       rightPaneMode.value = 'lyrics';
+      quickDrawerOpen.value = false;
+      posterMode.value = false;
+      altCandidates.value = [];
+      updatePosterClock();
       startTicker();
+      armIdleScreensaverTimer();
+      window.addEventListener('keydown', onStageWindowKeydown, true);
     } else {
       stopTicker();
+      clearIdleScreensaverTimer();
+      exitPosterMode();
+      quickDrawerOpen.value = false;
+      window.removeEventListener('keydown', onStageWindowKeydown, true);
     }
   },
   { immediate: true },
+);
+
+watch(
+  () => props.screensaverIdleMins,
+  () => {
+    armIdleScreensaverTimer();
+  },
 );
 
 watch(activeLineIndex, async (idx) => {
@@ -200,6 +381,9 @@ watch(activeLineIndex, async (idx) => {
 
 onUnmounted(() => {
   stopTicker();
+  clearIdleScreensaverTimer();
+  if (driftTimer) clearInterval(driftTimer);
+  window.removeEventListener('keydown', onStageWindowKeydown, true);
 });
 </script>
 
@@ -249,6 +433,29 @@ onUnmounted(() => {
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            class="tv-dock-btn tv-focusable"
+            :class="{ '!bg-white !text-[#090a0f]': quickDrawerOpen }"
+            data-tv-focusable
+            data-tv-ktv-quick-btn
+            @click="quickDrawerOpen = !quickDrawerOpen; altCandidates = []"
+          >
+            <Icon :icon="iconAdjustments" class="w-4 h-4" />
+            <span>音质音效</span>
+          </button>
+
+          <button
+            type="button"
+            class="tv-dock-btn tv-focusable"
+            data-tv-focusable
+            data-tv-ktv-poster-btn
+            @click="enterPosterMode"
+          >
+            <Icon :icon="iconPhoto" class="w-4 h-4" />
+            <span>画报屏保</span>
+          </button>
+
           <button
             type="button"
             class="tv-dock-btn tv-focusable"
@@ -511,6 +718,147 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
+
+      <!-- KTV Stage In-Place Remote Quick Drawer (Quality / EQ / Cross-Source Switcher) -->
+      <Transition name="tv-modal-pop">
+        <div
+          v-if="quickDrawerOpen"
+          class="tv-ktv-quick-scrim"
+          data-tv-ktv-quick-drawer
+          @click.self="quickDrawerOpen = false"
+        >
+          <div class="tv-ktv-quick-sheet">
+            <div class="flex items-center justify-between gap-3 pb-3 border-b border-white/12">
+              <div>
+                <div class="text-[19px] font-extrabold text-white">客厅快捷音质与音效</div>
+                <div class="text-[12.5px] text-white/60 mt-0.5">无需退出歌词大屏，方向键实时调整</div>
+              </div>
+              <button
+                type="button"
+                class="tv-dock-btn tv-focusable !px-2.5"
+                data-tv-focusable
+                aria-label="关闭快捷抽屉"
+                @click="quickDrawerOpen = false"
+              >
+                <Icon :icon="iconX" class="w-4.5 h-4.5" />
+              </button>
+            </div>
+
+            <div class="space-y-3.5 pt-3">
+              <div class="space-y-2">
+                <div class="text-[12.5px] font-bold text-white/65">串流音质</div>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    v-for="q in tvQuickQualities"
+                    :key="q.id"
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.quality === q.id }"
+                    data-tv-focusable
+                    @click="switchTvQuality(q.id, q.label)"
+                  >
+                    {{ q.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <div class="text-[12.5px] font-bold text-white/65">客厅 10 段音效预设</div>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    v-for="eq in tvQuickEqs"
+                    :key="eq.id"
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.eqPreset === eq.id }"
+                    data-tv-focusable
+                    @click="switchTvEq(eq.id, eq.label)"
+                  >
+                    {{ eq.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="song && plugins.audioSourcePlugins.length > 0" class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[12.5px] font-bold text-white/65">跨音源热切换</span>
+                  <button
+                    type="button"
+                    class="tv-btn-glass tv-focusable !h-8 !px-3 !text-[12px]"
+                    data-tv-focusable
+                    :disabled="altLoading"
+                    @click="fetchAlternateSources"
+                  >
+                    <Icon :icon="iconSwitchHorizontal" class="w-3.5 h-3.5" />
+                    <span>{{ altLoading ? '检索中…' : '查找备选音源' }}</span>
+                  </button>
+                </div>
+                <div v-if="altCandidates.length" class="flex flex-wrap gap-2">
+                  <button
+                    v-for="cand in altCandidates"
+                    :key="cand.id"
+                    type="button"
+                    class="tv-btn-glass tv-focusable !h-9 !px-3.5 !text-[12.5px]"
+                    data-tv-focusable
+                    @click="pickAlternateSource(cand)"
+                  >
+                    {{ cand.channelLabel || cand.provider }} · {{ cand.title }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
+
+      <!-- OLED-Safe Living-Room Ambient Poster Cinema Screensaver -->
+      <Transition name="tv-modal-pop">
+        <div
+          v-if="posterMode"
+          class="tv-poster-screensaver"
+          data-tv-poster-screensaver
+          @click="exitPosterMode"
+        >
+          <div
+            class="tv-ambient-bg"
+            :style="song?.coverUrl ? { backgroundImage: `url(${JSON.stringify(song.coverUrl)})` } : undefined"
+            aria-hidden="true"
+          />
+          <div class="tv-poster-screensaver-scrim" aria-hidden="true" />
+
+          <div class="tv-poster-screensaver-stage" :style="posterDriftStyle">
+            <div class="tv-poster-art-frame">
+              <img v-if="song?.coverUrl" :src="song.coverUrl" alt="" class="w-full h-full object-cover" />
+              <div v-else class="w-full h-full flex items-center justify-center bg-white/8">
+                <Icon :icon="iconMusic" class="w-20 h-20 text-white/35" />
+              </div>
+            </div>
+
+            <div class="tv-poster-info-col">
+              <div class="tv-poster-clock-wrap">
+                <div class="tv-poster-clock tabular-nums">{{ posterClock }}</div>
+                <div class="tv-poster-date">{{ posterDate }}</div>
+              </div>
+
+              <div class="space-y-1.5 min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="px-2.5 py-0.5 rounded-full bg-white/14 text-[12px] font-bold text-white/90">
+                    {{ player.sourceTag || player.activeStreamQuality?.toUpperCase() || 'FLAC' }}
+                  </span>
+                  <span class="text-[12px] font-semibold text-white/50">OLED 防烧屏画报模式 · 按任意键返回</span>
+                </div>
+                <h1 class="tv-poster-song-title">{{ song?.title || '弥音 MELUNE TV' }}</h1>
+                <p class="tv-poster-song-artist">{{ song?.artist || '客厅 Hi-Res 沉浸画报' }}</p>
+              </div>
+
+              <div v-if="activeLyricLineObj" class="tv-poster-lyric-box">
+                <div class="tv-poster-lyric-active">{{ activeLyricLineObj.text }}</div>
+                <div v-if="nextLyricLineText" class="tv-poster-lyric-next">{{ nextLyricLineText }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Transition>
     </div>
   </Transition>
 </template>

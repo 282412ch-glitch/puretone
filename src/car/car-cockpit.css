@@ -1417,3 +1417,124 @@
   opacity: 0;
   transform: scale(1.03);
 }
+
+/* CarPlay Cockpit Top Status Bar (Live Clock + Active Audio Badge) */
+.car-cockpit-status {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.car-cockpit-clock {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--car-text-secondary);
+}
+
+.car-cockpit-quality-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--car-surface-soft);
+  border: 1px solid var(--car-hairline);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--car-text-secondary);
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.car-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--car-text-muted);
+  flex-shrink: 0;
+}
+
+.car-live-dot.is-playing {
+  background: #34c759;
+  box-shadow: 0 0 8px rgba(52, 199, 89, 0.7);
+}
+
+/* One-Tap Driving Scene Pills (Hands-Free Discover Header) */
+.car-scene-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.car-scene-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 15px;
+  border: 1px solid var(--car-hairline);
+  background: var(--car-surface-soft);
+  color: var(--car-text-primary);
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  transition: transform 0.14s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.car-scene-pill:active {
+  transform: scale(0.96);
+}
+
+.car-scene-pill.is-active {
+  background: rgba(250, 45, 72, 0.18);
+  border-color: rgba(250, 45, 72, 0.55);
+}
+
+.car-scene-pill-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.car-scene-pill-sub {
+  font-size: 11px;
+  color: var(--car-text-secondary);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+@media (max-width: 900px) {
+  .car-scene-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .car-cockpit-status {
+    display: none;
+  }
+}
+
+/* Driving-Safe Large Lyrics Boost */
+.car-lyrics-scroll-pane.is-large-lyrics .car-lyric-row-btn {
+  font-size: 24px;
+  padding: 12px 6px;
+}
+
+.car-lyrics-scroll-pane.is-large-lyrics .car-lyric-row-btn.is-active {
+  font-size: 36px;
+  line-height: 1.28;
+}

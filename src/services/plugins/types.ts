@@ -243,6 +243,14 @@ export type MelunePanelBlock =
       type: 'compact-header';
       title: string;
       subtitle?: string;
+      coverUrl?: string;
+      badge?: string;
+      tone?: 'accent' | 'indigo' | 'emerald' | 'rose' | 'teal';
+      backAction?: {
+        label?: string;
+        action: string;
+        payload?: Record<string, unknown>;
+      };
       primaryAction?: {
         label: string;
         action: string;
@@ -265,7 +273,9 @@ export type MelunePanelBlock =
       title: string;
       subtitle?: string;
       badge?: string;
-      tone?: 'accent' | 'indigo' | 'emerald' | 'rose';
+      avatarUrl?: string;
+      compact?: boolean;
+      tone?: 'accent' | 'indigo' | 'emerald' | 'rose' | 'teal';
       stats?: Array<{ label: string; value: string }>;
       primaryAction?: {
         label: string;
@@ -427,6 +437,7 @@ export type MelunePanelBlock =
       current: number;
       total: number;
       detail?: string;
+      sub?: string;
       tone?: 'accent' | 'success' | 'warning';
     }
   | {
@@ -439,6 +450,7 @@ export type MelunePanelBlock =
         artist: string;
         album?: string;
         coverUrl?: string;
+        rank?: number;
         badge?: string;
         badgeTone?: 'muted' | 'success' | 'warning' | 'accent';
         durationText?: string;
@@ -485,6 +497,7 @@ export type MelunePanelBlock =
       id: string;
       title: string;
       summary?: string;
+      badge?: string;
       defaultOpen?: boolean;
       blocks: MelunePanelBlock[];
     }

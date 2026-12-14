@@ -508,7 +508,7 @@ onMounted(() => {
           </div>
 
           <div v-if="inspectorMode === 'panel' && canShowLivePanel" class="pt-5">
-            <PluginPanelRenderer :plugin-id="selectedInstalled.manifest.id" :full-page="true" />
+            <PluginPanelRenderer :plugin-id="selectedInstalled.manifest.id" :full-page="false" />
           </div>
 
           <div v-else class="pt-5 space-y-6">

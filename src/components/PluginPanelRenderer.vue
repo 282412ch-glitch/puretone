@@ -7,6 +7,7 @@ import iconCheck from '@iconify/icons-tabler/check';
 import iconAlertCircle from '@iconify/icons-tabler/alert-circle';
 import iconRefresh from '@iconify/icons-tabler/refresh';
 import iconChevronDown from '@iconify/icons-tabler/chevron-down';
+import iconChevronLeft from '@iconify/icons-tabler/chevron-left';
 import iconMusic from '@iconify/icons-tabler/music';
 import iconPlayerPlayFilled from '@iconify/icons-tabler/player-play-filled';
 import iconSearch from '@iconify/icons-tabler/search';
@@ -107,6 +108,7 @@ function resolveHeroBannerClass(tone?: string): string {
   if (tone === 'indigo') return 'pr-banner pr-banner-indigo';
   if (tone === 'emerald') return 'pr-banner pr-banner-emerald';
   if (tone === 'rose') return 'pr-banner pr-banner-rose';
+  if (tone === 'teal') return 'pr-banner pr-banner-teal';
   return 'pr-banner pr-banner-accent';
 }
 
@@ -274,6 +276,86 @@ onUnmounted(() => {
               </button>
             </div>
 
+            <!-- Compact Tool Header OR Apple Music Editorial Playlist Hero (when coverUrl / backAction present) -->
+            <div
+              v-else-if="blk.type === 'compact-header' && (blk.coverUrl || blk.backAction)"
+              class="pr-editorial-hero rounded-[22px] p-4 shadow-xs space-y-3"
+              :class="resolveHeroBannerClass(blk.tone)"
+              data-plugin-editorial-hero
+            >
+              <div v-if="blk.backAction" class="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  class="h-7.5 pl-2 pr-3 rounded-full bg-[var(--bg-card)]/85 text-[var(--text-primary)] text-[12px] font-semibold border border-[var(--hairline)] inline-flex items-center gap-0.5 cursor-pointer am-tap"
+                  @click="runAction(blk.backAction.action, blk.backAction.payload, 'compact-back', true)"
+                >
+                  <Icon :icon="iconChevronLeft" class="w-3.5 h-3.5 shrink-0" />
+                  <span>{{ blk.backAction.label || '返回' }}</span>
+                </button>
+                <span
+                  v-if="blk.badge"
+                  class="px-2.5 py-0.5 rounded-full bg-[var(--bg-card)]/85 text-[10.5px] font-bold am-accent-text shrink-0"
+                >
+                  {{ blk.badge }}
+                </span>
+              </div>
+
+              <div class="flex items-center gap-3.5">
+                <div class="w-[74px] h-[74px] rounded-[16px] overflow-hidden bg-[var(--bg-subtle)] shrink-0 shadow-sm pr-cover-frame flex items-center justify-center">
+                  <img
+                    v-if="blk.coverUrl"
+                    :src="blk.coverUrl"
+                    :alt="blk.title"
+                    referrerpolicy="no-referrer"
+                    class="w-full h-full object-cover"
+                  />
+                  <Icon v-else :icon="iconMusic" class="w-7 h-7 text-[var(--text-tertiary)]" />
+                </div>
+                <div class="min-w-0 flex-1 space-y-1">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <div class="text-[17px] font-bold tracking-tight text-[var(--text-primary)] leading-snug line-clamp-2">
+                      {{ blk.title }}
+                    </div>
+                  </div>
+                  <div v-if="blk.subtitle" class="text-[12px] text-[var(--text-secondary)] leading-relaxed line-clamp-2 tabular-nums">
+                    {{ blk.subtitle }}
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="blk.primaryAction || blk.secondaryAction" class="flex items-center gap-2 pt-0.5">
+                <button
+                  v-if="blk.primaryAction"
+                  type="button"
+                  class="flex-1 min-w-0 h-9.5 px-4 rounded-full am-accent-bg text-[var(--accent-fg)] text-[12.5px] font-semibold border-0 inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer am-tap"
+                  :disabled="blk.primaryAction.disabled || (Boolean(actingKey) && !blk.primaryAction.allowWhileBusy)"
+                  @click="runAction(blk.primaryAction.action, blk.primaryAction.payload, 'compact-primary', Boolean(blk.primaryAction.allowWhileBusy))"
+                >
+                  <Icon
+                    v-if="blk.primaryAction.loading || actingKey === 'compact-primary'"
+                    :icon="iconRefresh"
+                    class="w-3.5 h-3.5 animate-spin shrink-0"
+                  />
+                  <Icon v-else :icon="iconPlayerPlayFilled" class="w-3.5 h-3.5 shrink-0" />
+                  <span class="truncate">{{ blk.primaryAction.label }}</span>
+                </button>
+                <button
+                  v-if="blk.secondaryAction"
+                  type="button"
+                  class="h-9.5 px-4 rounded-full bg-[var(--bg-card)]/90 text-[var(--text-primary)] text-[12.5px] font-semibold border border-[var(--hairline)] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer am-tap"
+                  :disabled="blk.secondaryAction.disabled || (Boolean(actingKey) && !blk.secondaryAction.allowWhileBusy)"
+                  @click="runAction(blk.secondaryAction.action, blk.secondaryAction.payload, 'compact-secondary', Boolean(blk.secondaryAction.allowWhileBusy))"
+                >
+                  <Icon
+                    v-if="blk.secondaryAction.loading || actingKey === 'compact-secondary'"
+                    :icon="iconRefresh"
+                    class="w-3.5 h-3.5 animate-spin shrink-0"
+                  />
+                  <span class="truncate">{{ blk.secondaryAction.label }}</span>
+                </button>
+              </div>
+            </div>
+
             <!-- Compact Tool Header (minimalist horizontal header without bulky stats card) -->
             <div
               v-else-if="blk.type === 'compact-header'"
@@ -281,8 +363,16 @@ onUnmounted(() => {
               data-plugin-compact-header
             >
               <div class="min-w-0 flex-1">
-                <div class="text-[16px] font-bold tracking-tight text-[var(--text-primary)] truncate">
-                  {{ blk.title }}
+                <div class="flex items-center gap-2 min-w-0">
+                  <div class="text-[16px] font-bold tracking-tight text-[var(--text-primary)] truncate">
+                    {{ blk.title }}
+                  </div>
+                  <span
+                    v-if="blk.badge"
+                    class="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[10px] font-bold am-accent-text shrink-0"
+                  >
+                    {{ blk.badge }}
+                  </span>
                 </div>
                 <div v-if="blk.subtitle" class="text-[11.5px] text-[var(--text-secondary)] truncate mt-0.5 tabular-nums">
                   {{ blk.subtitle }}
@@ -292,7 +382,7 @@ onUnmounted(() => {
                 <button
                   v-if="blk.secondaryAction"
                   type="button"
-                  class="h-8.5 px-3 rounded-full bg-[var(--bg-subtle)] text-[var(--text-primary)] text-[12px] font-semibold border-0 inline-flex items-center gap-1 shrink-0 am-tap"
+                  class="h-8.5 px-3 rounded-full bg-[var(--bg-subtle)] text-[var(--text-primary)] text-[12px] font-semibold border-0 inline-flex items-center gap-1 shrink-0 cursor-pointer am-tap"
                   :disabled="blk.secondaryAction.disabled || (Boolean(actingKey) && !blk.secondaryAction.allowWhileBusy)"
                   @click="runAction(blk.secondaryAction.action, blk.secondaryAction.payload, 'compact-secondary', Boolean(blk.secondaryAction.allowWhileBusy))"
                 >
@@ -306,7 +396,7 @@ onUnmounted(() => {
                 <button
                   v-if="blk.primaryAction"
                   type="button"
-                  class="h-8.5 px-3.5 rounded-full am-accent-bg text-[var(--accent-fg)] text-[12px] font-semibold border-0 inline-flex items-center gap-1 shadow-xs shrink-0 am-tap"
+                  class="h-8.5 px-3.5 rounded-full am-accent-bg text-[var(--accent-fg)] text-[12px] font-semibold border-0 inline-flex items-center gap-1 shadow-xs shrink-0 cursor-pointer am-tap"
                   :disabled="blk.primaryAction.disabled || (Boolean(actingKey) && !blk.primaryAction.allowWhileBusy)"
                   @click="runAction(blk.primaryAction.action, blk.primaryAction.payload, 'compact-primary', Boolean(blk.primaryAction.allowWhileBusy))"
                 >
@@ -320,6 +410,57 @@ onUnmounted(() => {
               </div>
             </div>
 
+            <!-- Compact Apple Profile / Status Ribbon (hero-banner with compact: true) -->
+            <div
+              v-else-if="blk.type === 'hero-banner' && blk.compact"
+              class="rounded-[18px] px-3.5 py-2.5 shadow-2xs flex items-center justify-between gap-3"
+              :class="resolveHeroBannerClass(blk.tone)"
+              data-plugin-profile-ribbon
+            >
+              <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                <div
+                  v-if="blk.avatarUrl"
+                  class="w-9 h-9 rounded-full overflow-hidden bg-[var(--bg-card)] shrink-0 pr-cover-frame"
+                >
+                  <img :src="blk.avatarUrl" :alt="blk.title" referrerpolicy="no-referrer" class="w-full h-full object-cover" />
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="text-[13.5px] font-bold text-[var(--text-primary)] truncate">{{ blk.title }}</span>
+                    <span
+                      v-if="blk.badge"
+                      class="px-2 py-0.5 rounded-full bg-[var(--bg-card)]/90 text-[10px] font-bold am-accent-text shrink-0"
+                    >
+                      {{ blk.badge }}
+                    </span>
+                  </div>
+                  <div v-if="blk.subtitle" class="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                    {{ blk.subtitle }}
+                  </div>
+                </div>
+              </div>
+              <div v-if="blk.primaryAction || blk.secondaryAction" class="flex items-center gap-1.5 shrink-0">
+                <button
+                  v-if="blk.secondaryAction"
+                  type="button"
+                  class="h-8 px-2.5 rounded-full bg-[var(--bg-card)]/85 text-[var(--text-secondary)] text-[11.5px] font-semibold border border-[var(--hairline)] cursor-pointer am-tap"
+                  :disabled="blk.secondaryAction.disabled || (Boolean(actingKey) && !blk.secondaryAction.allowWhileBusy)"
+                  @click="runAction(blk.secondaryAction.action, blk.secondaryAction.payload, 'hero-secondary', Boolean(blk.secondaryAction.allowWhileBusy))"
+                >
+                  {{ blk.secondaryAction.label }}
+                </button>
+                <button
+                  v-if="blk.primaryAction"
+                  type="button"
+                  class="h-8 px-3 rounded-full am-accent-bg text-[var(--accent-fg)] text-[11.5px] font-semibold border-0 shadow-2xs cursor-pointer am-tap"
+                  :disabled="blk.primaryAction.disabled || (Boolean(actingKey) && !blk.primaryAction.allowWhileBusy)"
+                  @click="runAction(blk.primaryAction.action, blk.primaryAction.payload, 'hero-primary', Boolean(blk.primaryAction.allowWhileBusy))"
+                >
+                  {{ blk.primaryAction.label }}
+                </button>
+              </div>
+            </div>
+
             <!-- Stylized Liquid Glass Hero Banner -->
             <div
               v-else-if="blk.type === 'hero-banner'"
@@ -328,12 +469,20 @@ onUnmounted(() => {
               data-plugin-hero-banner
             >
               <div class="flex items-start justify-between gap-3">
-                <div class="min-w-0 flex-1">
-                  <div class="text-[17px] font-bold tracking-tight text-[var(--text-primary)] leading-snug">
-                    {{ blk.title }}
+                <div class="flex items-center gap-3 min-w-0 flex-1">
+                  <div
+                    v-if="blk.avatarUrl"
+                    class="w-11 h-11 rounded-full overflow-hidden bg-[var(--bg-card)] shrink-0 pr-cover-frame shadow-xs"
+                  >
+                    <img :src="blk.avatarUrl" :alt="blk.title" referrerpolicy="no-referrer" class="w-full h-full object-cover" />
                   </div>
-                  <div v-if="blk.subtitle" class="text-[12px] text-[var(--text-secondary)] mt-1 leading-relaxed">
-                    {{ blk.subtitle }}
+                  <div class="min-w-0 flex-1">
+                    <div class="text-[17px] font-bold tracking-tight text-[var(--text-primary)] leading-snug">
+                      {{ blk.title }}
+                    </div>
+                    <div v-if="blk.subtitle" class="text-[12px] text-[var(--text-secondary)] mt-1 leading-relaxed">
+                      {{ blk.subtitle }}
+                    </div>
                   </div>
                 </div>
                 <span
@@ -458,7 +607,7 @@ onUnmounted(() => {
                 v-else
                 class="grid gap-3"
                 :class="
-                  isDesktop
+                  isDesktop && props.fullPage
                     ? blk.columns === 3
                       ? 'grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
                       : 'grid-cols-2 md:grid-cols-3 lg:grid-cols-4'
@@ -471,12 +620,12 @@ onUnmounted(() => {
                   v-for="(item, mi) in blk.items"
                   :key="item.id || mi"
                   type="button"
-                  class="text-left bg-transparent border-0 p-0 min-w-0 am-tap cursor-pointer"
+                  class="pr-media-card group text-left bg-transparent border-0 p-0 min-w-0 am-tap cursor-pointer"
                   @click="runAction(item.action, item.payload, `media:${item.id || mi}`)"
                 >
                   <div
-                    class="pr-square-box overflow-hidden bg-[var(--bg-subtle)] shadow-2xs"
-                    :class="blk.circle ? 'rounded-full' : 'rounded-2xl'"
+                    class="pr-square-box overflow-hidden bg-[var(--bg-subtle)] pr-cover-frame shadow-xs"
+                    :class="blk.circle ? 'rounded-full' : 'rounded-[16px]'"
                   >
                     <div class="pr-square-inner flex items-center justify-center">
                       <img
@@ -484,7 +633,8 @@ onUnmounted(() => {
                         :src="item.coverUrl"
                         :alt="item.title"
                         loading="lazy"
-                        class="w-full h-full object-cover"
+                        referrerpolicy="no-referrer"
+                        class="w-full h-full object-cover pr-media-img"
                       />
                       <div
                         v-else
@@ -498,6 +648,13 @@ onUnmounted(() => {
                         class="pr-media-badge"
                       >
                         {{ item.badge }}
+                      </span>
+                      <span
+                        v-if="!blk.circle"
+                        class="pr-media-play-pill"
+                        aria-hidden="true"
+                      >
+                        <Icon :icon="iconPlayerPlayFilled" class="w-3.5 h-3.5" />
                       </span>
                     </div>
                   </div>
@@ -885,8 +1042,8 @@ onUnmounted(() => {
                   :style="{ width: `${progressPercent(blk.current, blk.total)}%` }"
                 />
               </div>
-              <div v-if="blk.detail" class="text-[11.5px] text-[var(--text-secondary)] leading-snug truncate">
-                {{ blk.detail }}
+              <div v-if="blk.detail || blk.sub" class="text-[11.5px] text-[var(--text-secondary)] leading-snug truncate">
+                {{ blk.detail || blk.sub }}
               </div>
             </div>
 
@@ -927,12 +1084,20 @@ onUnmounted(() => {
                     >
                       <Icon :icon="iconCheck" class="w-3 h-3" />
                     </span>
-                    <div class="w-10.5 h-10.5 rounded-[10px] overflow-hidden bg-[var(--bg-subtle)] shrink-0 flex items-center justify-center relative">
+                    <span
+                      v-if="typeof item.rank === 'number' && item.rank > 0"
+                      class="w-5 text-center text-[12px] font-bold tabular-nums shrink-0"
+                      :class="item.rank <= 3 ? 'am-accent-text' : 'text-[var(--text-tertiary)]'"
+                    >
+                      {{ item.rank }}
+                    </span>
+                    <div class="w-10.5 h-10.5 rounded-[10px] overflow-hidden bg-[var(--bg-subtle)] pr-cover-frame shrink-0 flex items-center justify-center relative">
                       <img
                         v-if="item.coverUrl"
                         :src="item.coverUrl"
                         :alt="item.title"
                         loading="lazy"
+                        referrerpolicy="no-referrer"
                         class="w-full h-full object-cover"
                       />
                       <Icon v-else :icon="iconMusic" class="w-5 h-5 text-[var(--text-tertiary)]" />
@@ -1104,15 +1269,20 @@ onUnmounted(() => {
             </div>
 
             <!-- Collapsible Advanced Section (keeps primary UI clean & effortless!) -->
-            <div v-else-if="blk.type === 'collapsible'" class="space-y-3" data-plugin-collapsible>
+            <div v-else-if="blk.type === 'collapsible'" class="rounded-[18px] bg-[var(--bg-card)] border border-[var(--hairline)] px-4 py-3 space-y-0" data-plugin-collapsible>
               <button
                 type="button"
                 class="w-full flex items-center justify-between gap-2 bg-transparent border-0 p-0 text-left cursor-pointer"
                 @click="toggleCollapsible(blk.id)"
               >
                 <span class="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">{{ blk.title }}</span>
-                <span class="inline-flex items-center gap-1.5 shrink-0 text-[12px] text-[var(--text-tertiary)]">
-                  <span v-if="blk.summary">{{ blk.summary }}</span>
+                <span class="inline-flex items-center gap-1.5 shrink-0 text-[11.5px] text-[var(--text-tertiary)]">
+                  <span
+                    v-if="blk.summary || blk.badge"
+                    class="px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[10.5px] font-semibold text-[var(--text-secondary)]"
+                  >
+                    {{ blk.summary || blk.badge }}
+                  </span>
                   <Icon
                     :icon="iconChevronDown"
                     class="w-4 h-4 transition-transform duration-200"
@@ -1121,9 +1291,45 @@ onUnmounted(() => {
                 </span>
               </button>
 
-              <div v-if="collapsibleOpen[blk.id]" class="pt-3 am-hairline-t space-y-3.5">
-                <template v-for="(sub, ci) in blk.blocks" :key="`${blk.id}-${ci}`">
-                  <div v-if="sub.type === 'text-input'" class="space-y-2">
+              <Transition name="am-fold">
+                <div v-if="collapsibleOpen[blk.id]" class="mt-3 pt-3 am-hairline-t space-y-3.5">
+                  <template v-for="(sub, ci) in blk.blocks" :key="`${blk.id}-${ci}`">
+                    <!-- QR Card inside Collapsible -->
+                    <div
+                      v-if="sub.type === 'qr-card'"
+                      class="rounded-2xl bg-[var(--bg-subtle)]/55 p-4 flex flex-col items-center text-center gap-2.5"
+                      data-plugin-qr-card
+                    >
+                      <div v-if="sub.title" class="text-[14px] font-semibold text-[var(--text-primary)]">
+                        {{ sub.title }}
+                      </div>
+                      <div class="w-[172px] h-[172px] rounded-2xl bg-white p-2.5 shadow-sm flex items-center justify-center overflow-hidden">
+                        <img
+                          v-if="sub.imageUrl || qrDataUrls[sub.value]"
+                          :src="sub.imageUrl || qrDataUrls[sub.value]"
+                          alt="QR Code"
+                          referrerpolicy="no-referrer"
+                          class="w-full h-full object-contain"
+                        />
+                        <span v-else class="text-[11px] text-[#666]">生成二维码中…</span>
+                      </div>
+                      <div v-if="sub.statusText" class="text-[12.5px] font-semibold am-accent-text">
+                        {{ sub.statusText }}
+                      </div>
+                      <div v-if="sub.subtitle" class="text-[11.5px] text-[var(--text-secondary)] leading-relaxed max-w-[260px]">
+                        {{ sub.subtitle }}
+                      </div>
+                      <button
+                        v-if="sub.action && sub.actionLabel"
+                        type="button"
+                        class="mt-1 h-8 px-4 rounded-full bg-[var(--bg-card)] text-[var(--text-primary)] text-[12px] font-semibold border border-[var(--hairline)] cursor-pointer am-tap"
+                        @click="runAction(sub.action, sub.payload, `qr:${sub.id}`, true)"
+                      >
+                        {{ sub.actionLabel }}
+                      </button>
+                    </div>
+
+                    <div v-else-if="sub.type === 'text-input'" class="space-y-2">
                     <div class="text-[12.5px] font-semibold text-[var(--text-primary)]">{{ sub.label }}</div>
                     <template v-if="sub.multiline">
                       <textarea
@@ -1261,6 +1467,7 @@ onUnmounted(() => {
                   </label>
                 </template>
               </div>
+              </Transition>
             </div>
           </template>
         </div>
@@ -1328,6 +1535,52 @@ onUnmounted(() => {
 
 .pr-banner-rose {
   background: linear-gradient(135deg, rgba(244, 63, 94, 0.16), rgba(251, 146, 60, 0.08));
+}
+
+.pr-banner-teal {
+  background: linear-gradient(135deg, rgba(0, 201, 167, 0.16), rgba(14, 165, 233, 0.08));
+}
+
+.pr-cover-frame {
+  border: 1px solid rgba(128, 128, 148, 0.16);
+}
+
+.pr-editorial-hero {
+  position: relative;
+  overflow: hidden;
+}
+
+.pr-media-img {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pr-media-card:hover .pr-media-img {
+  transform: scale(1.04);
+}
+
+.pr-media-play-pill {
+  position: absolute;
+  left: 7px;
+  bottom: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(16, 18, 24, 0.68);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: scale(0.9);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.pr-media-card:hover .pr-media-play-pill,
+.pr-media-card:focus-visible .pr-media-play-pill {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .pr-chip-rail {

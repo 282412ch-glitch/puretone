@@ -1253,3 +1253,177 @@
     overflow-x: auto;
   }
 }
+
+/* TV Phone-Connect Online Pulse Dot */
+.tv-util-pill.is-connected {
+  background: rgba(52, 199, 89, 0.2);
+  border-color: rgba(52, 199, 89, 0.45);
+  color: #d7ffe2;
+}
+
+.tv-connected-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #34c759;
+  box-shadow: 0 0 8px rgba(52, 199, 89, 0.85);
+  flex-shrink: 0;
+}
+
+/* KTV Stage Quick Audio / EQ / Source Drawer */
+.tv-ktv-quick-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(5, 6, 10, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.tv-ktv-quick-sheet {
+  width: min(680px, 92vw);
+  max-height: 86vh;
+  overflow-y: auto;
+  border-radius: 24px;
+  padding: 22px 26px;
+  background: rgba(20, 22, 30, 0.86);
+  -webkit-backdrop-filter: blur(28px) saturate(1.4);
+  backdrop-filter: blur(28px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 28px 68px rgba(0, 0, 0, 0.62);
+}
+
+/* OLED-Safe Living-Room Ambient Poster Cinema Screensaver */
+.tv-poster-screensaver {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  background: #040508;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 56px;
+  box-sizing: border-box;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.tv-poster-screensaver-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 68% 60% at 32% 48%, rgba(250, 45, 72, 0.12), transparent 64%),
+    linear-gradient(180deg, rgba(4, 5, 8, 0.52) 0%, rgba(4, 5, 8, 0.78) 65%, rgba(4, 5, 8, 0.94) 100%);
+}
+
+.tv-poster-screensaver-stage {
+  position: relative;
+  z-index: 2;
+  width: min(1180px, 92vw);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(28px, 4.5vw, 64px);
+  transition: transform 2.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tv-poster-art-frame {
+  width: clamp(190px, 42vh, 340px);
+  height: clamp(190px, 42vh, 340px);
+  border-radius: 26px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 32px 72px rgba(0, 0, 0, 0.65);
+  flex-shrink: 0;
+}
+
+.tv-poster-info-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.tv-poster-clock-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+
+.tv-poster-clock {
+  font-size: clamp(46px, 7.2vw, 84px);
+  font-weight: 200;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.tv-poster-date {
+  font-size: clamp(14px, 1.8vw, 20px);
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.tv-poster-song-title {
+  margin: 0;
+  font-size: clamp(26px, 3.4vw, 44px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-poster-song-artist {
+  margin: 0;
+  font-size: clamp(15px, 1.8vw, 22px);
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.68);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-poster-lyric-box {
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tv-poster-lyric-active {
+  font-size: clamp(20px, 2.5vw, 32px);
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.32;
+}
+
+.tv-poster-lyric-next {
+  font-size: clamp(14px, 1.6vw, 20px);
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.48);
+  line-height: 1.35;
+}
+
+@media (max-height: 620px), (max-width: 1100px) {
+  .tv-poster-screensaver {
+    padding: 20px 32px;
+  }
+
+  .tv-poster-art-frame {
+    width: clamp(160px, 38vh, 220px);
+    height: clamp(160px, 38vh, 220px);
+    border-radius: 20px;
+  }
+
+  .tv-poster-info-col {
+    gap: 12px;
+  }
+}

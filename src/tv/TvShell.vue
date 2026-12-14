@@ -24,6 +24,7 @@ import type { CloudSongItem, PlaylistSummary, SleepTimerMode, Song } from '@/typ
 import { kugouApi, type PersonalFmMode, type RankChartSummary } from '@/services/kugou/kugouEngine';
 import { useAccountsStore } from '@/stores/accounts';
 import { usePlayerStore } from '@/stores/player';
+import { usePluginsStore } from '@/stores/plugins';
 import { useSettingsStore, type LyricFontSize, type TransitionModeId } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 import { useConnectStore } from '@/services/sync/meluneConnectService';
@@ -41,9 +42,48 @@ type TvModalId = '' | 'login' | 'remote';
 
 const accounts = useAccountsStore();
 const player = usePlayerStore();
+const plugins = usePluginsStore();
 const settings = useSettingsStore();
 const ui = useUiStore();
 const connect = useConnectStore();
+
+const TV_SCREENSAVER_STORAGE_KEY = 'melune.tv.screensaverMins';
+function loadTvScreensaverMins(): number {
+  try {
+    const raw = Number(localStorage.getItem(TV_SCREENSAVER_STORAGE_KEY) || 0);
+    return raw === 1 || raw === 3 ? raw : 0;
+  } catch {
+    return 0;
+  }
+}
+const tvScreensaverMins = ref<number>(loadTvScreensaverMins());
+function setTvScreensaverMins(mins: number) {
+  tvScreensaverMins.value = mins;
+  try {
+    localStorage.setItem(TV_SCREENSAVER_STORAGE_KEY, String(mins));
+  } catch {
+    // ignore storage errors
+  }
+  ui.showToast(mins > 0 ? `画报屏保已设为空闲 ${mins} 分钟自动进入` : '已关闭自动画报屏保');
+}
+
+const tvScreensaverChoices = [
+  { id: 0, label: '手动开启' },
+  { id: 1, label: '空闲 1 分钟' },
+  { id: 3, label: '空闲 3 分钟' },
+];
+
+const tvSearchSourceId = ref('kugou');
+const tvSearching = ref(false);
+const tvSearchSources = computed(() => [
+  { id: 'kugou', label: '酷狗曲库' },
+  ...plugins.searchProviders.map((sp) => ({
+    id: sp.id,
+    label: sp.label,
+  })),
+]);
+
+const tvRemoteConnected = computed(() => Boolean(connect.hasLivePeers || connect.isHostOnline));
 
 const rootRef = ref<HTMLElement | null>(null);
 const activeSection = ref<TvSectionId>('home');
@@ -407,12 +447,36 @@ async function loadCloudList() {
   cloudSongs.value = res.songs;
 }
 
+function selectTvSearchSource(sourceId: string) {
+  tvSearchSourceId.value = sourceId;
+  if (searchQuery.value.trim()) {
+    void runTvSearch(searchQuery.value);
+  }
+}
+
 async function runTvSearch(keyword?: string) {
   const kw = (keyword ?? searchQuery.value).trim();
   if (!kw) return;
   searchQuery.value = kw;
-  const res = await kugouApi.searchSongs(kw, 1, 20).catch(() => ({ songs: [] as Song[] }));
-  searchResults.value = res.songs;
+  tvSearching.value = true;
+  try {
+    if (tvSearchSourceId.value !== 'kugou') {
+      const exists = plugins.searchProviders.some((p) => p.id === tvSearchSourceId.value);
+      if (exists) {
+        const res = await plugins.searchViaProvider(tvSearchSourceId.value, kw, 1, 20).catch(() => ({
+          songs: [] as Song[],
+          total: 0,
+        }));
+        searchResults.value = res.songs;
+        return;
+      }
+      tvSearchSourceId.value = 'kugou';
+    }
+    const res = await kugouApi.searchSongs(kw, 1, 20).catch(() => ({ songs: [] as Song[] }));
+    searchResults.value = res.songs;
+  } finally {
+    tvSearching.value = false;
+  }
 }
 
 function switchSection(id: TvSectionId) {
@@ -508,12 +572,15 @@ onUnmounted(() => {
         <button
           type="button"
           class="tv-util-pill tv-focusable"
+          :class="{ 'is-connected': tvRemoteConnected }"
           data-tv-focusable
           data-tv-remote-btn
+          :data-tv-remote-connected="tvRemoteConnected ? 'true' : undefined"
           @click="openRemoteModal"
         >
+          <span v-if="tvRemoteConnected" class="tv-connected-dot" aria-hidden="true" />
           <Icon :icon="iconDevices" class="w-4 h-4 shrink-0" />
-          <span>手机点歌</span>
+          <span>{{ tvRemoteConnected ? '已连手机' : '手机点歌' }}</span>
         </button>
 
         <button
@@ -922,7 +989,7 @@ onUnmounted(() => {
       <!-- SEARCH -->
       <div v-else-if="activeSection === 'search'" key="search">
         <h2 class="tv-shelf-header">遥控热词与搜索点歌</h2>
-        <form class="flex items-center gap-3 mb-4" @submit.prevent="runTvSearch()">
+        <form class="flex items-center gap-3 mb-3.5" @submit.prevent="runTvSearch()">
           <input
             v-model="searchQuery"
             type="text"
@@ -930,11 +997,27 @@ onUnmounted(() => {
             class="flex-1 h-11 px-4 rounded-full bg-white/10 border border-white/16 text-[15px] text-white placeholder:text-white/45 tv-focusable"
             data-tv-focusable
           />
-          <button type="submit" class="tv-btn-white tv-focusable !h-11" data-tv-focusable>
+          <button type="submit" class="tv-btn-white tv-focusable !h-11" data-tv-focusable :disabled="tvSearching">
             <Icon :icon="iconSearch" class="w-4.5 h-4.5" />
-            <span>搜索</span>
+            <span>{{ tvSearching ? '搜索中…' : '搜索' }}</span>
           </button>
         </form>
+
+        <!-- TV Multi-Source Search Switcher (D-Pad Focusable) -->
+        <div v-if="tvSearchSources.length > 1" class="flex flex-wrap gap-2 mb-3.5" data-tv-search-sources>
+          <button
+            v-for="src in tvSearchSources"
+            :key="src.id"
+            type="button"
+            class="tv-util-pill tv-focusable"
+            :class="{ '!bg-white !text-[#090a0f]': tvSearchSourceId === src.id }"
+            data-tv-focusable
+            :data-tv-search-source="src.id"
+            @click="selectTvSearchSource(src.id)"
+          >
+            {{ src.label }}
+          </button>
+        </div>
 
         <div class="flex flex-wrap gap-2.5 mb-5">
           <button
@@ -949,19 +1032,23 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <div v-if="searchResults.length" class="tv-track-grid">
+        <div v-if="tvSearching" class="py-10 text-center text-[16px] text-white/60">正在检索曲库…</div>
+        <div v-else-if="searchResults.length" class="tv-track-grid">
           <button
             v-for="(s, idx) in searchResults"
-            :key="s.hash || s.id"
+            :key="`${s.hash || s.id}_${idx}`"
             type="button"
             class="tv-track-item tv-focusable"
             data-tv-focusable
             @click="player.playQueue(searchResults, idx)"
           >
             <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0" />
+            <span v-else class="w-11 h-11 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
+              <Icon :icon="iconMusic" class="w-5 h-5 text-white/45" />
+            </span>
             <span class="flex-1 min-w-0">
               <span class="block text-[15px] font-bold text-white truncate">{{ s.title }}</span>
-              <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }}</span>
+              <span class="block text-[12.5px] text-white/60 truncate mt-0.5">{{ s.artist }}<span v-if="s.sourceTag"> · {{ s.sourceTag }}</span></span>
             </span>
           </button>
         </div>
@@ -1080,6 +1167,23 @@ onUnmounted(() => {
                     @click="settings.showRomanization = !settings.showRomanization"
                   >
                     {{ settings.showRomanization ? '日韩罗马音：已开启' : '日韩罗马音：已关闭' }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="tv-settings-card">
+                <div class="tv-settings-label">客厅沉浸画报屏保（OLED 防烧屏）</div>
+                <div class="flex flex-wrap gap-2.5">
+                  <button
+                    v-for="opt in tvScreensaverChoices"
+                    :key="opt.id"
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': tvScreensaverMins === opt.id }"
+                    data-tv-focusable
+                    @click="setTvScreensaverMins(opt.id)"
+                  >
+                    {{ opt.label }}
                   </button>
                 </div>
               </div>
@@ -1290,6 +1394,11 @@ onUnmounted(() => {
     </div>
     </Transition>
 
-    <TvNowPlayingStage :open="ktvOpen" @close="ktvOpen = false" @open-remote="openRemoteModal" />
+    <TvNowPlayingStage
+      :open="ktvOpen"
+      :screensaver-idle-mins="tvScreensaverMins"
+      @close="ktvOpen = false"
+      @open-remote="openRemoteModal"
+    />
   </div>
 </template>

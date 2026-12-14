@@ -28,12 +28,14 @@ import iconPlayerPauseFilled from '@iconify/icons-tabler/player-pause-filled';
 import iconPlayerSkipBackFilled from '@iconify/icons-tabler/player-skip-back-filled';
 import iconPlayerSkipForwardFilled from '@iconify/icons-tabler/player-skip-forward-filled';
 import iconTrophy from '@iconify/icons-tabler/trophy';
+import iconTypography from '@iconify/icons-tabler/typography';
 import iconX from '@iconify/icons-tabler/x';
 import type { EqPresetId } from '@/constants/audioEq';
 import type { CloudSongItem, LyricWord, PlaylistSummary, SleepTimerMode, Song } from '@/types/music';
 import { kugouApi, type PersonalFmMode, type RankChartSummary } from '@/services/kugou/kugouEngine';
 import { useAccountsStore } from '@/stores/accounts';
 import { usePlayerStore } from '@/stores/player';
+import { usePluginsStore } from '@/stores/plugins';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
 import { echoSystem } from '@/native/echoSystem';
@@ -47,6 +49,7 @@ type DiscoverFeedSub = 'recommend' | 'charts' | 'queue' | 'recent';
 
 const accounts = useAccountsStore();
 const player = usePlayerStore();
+const plugins = usePluginsStore();
 const settings = useSettingsStore();
 const ui = useUiStore();
 
@@ -54,6 +57,7 @@ const activeTab = ref<CarTabId>('discover');
 const discoverSub = ref<DiscoverFeedSub>('recommend');
 const lyricsModalOpen = ref(false);
 const lyricsRightMode = ref<'lyrics' | 'queue'>('lyrics');
+const carLyricsLarge = ref(false);
 const carLyricsScrollRef = ref<HTMLElement | null>(null);
 const eqModalOpen = ref(false);
 const qrModalOpen = ref(false);
@@ -64,6 +68,7 @@ let qrPollTimer: ReturnType<typeof setInterval> | null = null;
 
 const keepScreenOn = ref(true);
 const nowMs = ref(0);
+const clockText = ref('');
 const isDraggingScrub = ref(false);
 const dragRatio = ref(0);
 let tickTimer: ReturnType<typeof setInterval> | null = null;
@@ -82,8 +87,25 @@ const cloudSongs = ref<CloudSongItem[]>([]);
 const localSongs = ref<Array<Song & { folderName?: string }>>([]);
 const selectedLocalFolder = ref('');
 const searchQuery = ref('');
+const searchSourceId = ref('kugou');
+const searching = ref(false);
 const searchResults = ref<Song[]>([]);
 const hotWords = ref<string[]>(['周杰伦', '王菲', '陈奕迅', '林俊杰', '开车嗨歌', '怀旧粤语', '民谣', '纯音乐']);
+
+const carDrivingScenes: Array<{ id: PersonalFmMode; label: string; tag: string }> = [
+  { id: 'peak', label: '通勤提神', tag: '动感节拍' },
+  { id: 'normal', label: '高速巡航', tag: '顺畅连播' },
+  { id: 'radio', label: '夜行独处', tag: '舒缓人声' },
+  { id: 'small', label: '宝藏发现', tag: '小众耐听' },
+];
+
+const carSearchSources = computed(() => [
+  { id: 'kugou', label: '酷狗' },
+  ...plugins.searchProviders.map((sp) => ({
+    id: sp.id,
+    label: sp.label.replace(/源$/, '') || sp.badge || sp.label,
+  })),
+]);
 
 const carSleepChoices: Array<{ id: SleepTimerMode; label: string }> = [
   { id: 'off', label: '关闭' },
@@ -440,12 +462,73 @@ async function loadLocalMusic() {
   }));
 }
 
+function updateCarClock() {
+  const d = new Date();
+  clockText.value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function triggerCarDrivingScene(scene: { id: PersonalFmMode; label: string }) {
+  echoSystem.haptic('medium');
+  void player.playPersonalFm({ mode: scene.id });
+  ui.showToast(`已开启「${scene.label}」驾驶场景`);
+}
+
+function toggleCarLyricsLarge() {
+  echoSystem.haptic('selection');
+  carLyricsLarge.value = !carLyricsLarge.value;
+  ui.showToast(carLyricsLarge.value ? '已切换驾驶安全大字歌词' : '已恢复标准歌词字号', 1600);
+}
+
+function selectCarSearchSource(sourceId: string) {
+  echoSystem.haptic('selection');
+  searchSourceId.value = sourceId;
+  if (searchQuery.value.trim()) {
+    void runSearch(searchQuery.value);
+  }
+}
+
 async function runSearch(kw?: string) {
   const query = (kw ?? searchQuery.value).trim();
   if (!query) return;
   searchQuery.value = query;
-  const res = await kugouApi.searchSongs(query, 1, 25).catch(() => ({ songs: [] as Song[] }));
-  searchResults.value = res.songs;
+  searching.value = true;
+  try {
+    if (searchSourceId.value !== 'kugou') {
+      const exists = plugins.searchProviders.some((p) => p.id === searchSourceId.value);
+      if (exists) {
+        const res = await plugins.searchViaProvider(searchSourceId.value, query, 1, 25).catch(() => ({
+          songs: [] as Song[],
+          total: 0,
+        }));
+        searchResults.value = res.songs;
+        return;
+      }
+      searchSourceId.value = 'kugou';
+    }
+    const res = await kugouApi.searchSongs(query, 1, 25).catch(() => ({ songs: [] as Song[] }));
+    searchResults.value = res.songs;
+  } finally {
+    searching.value = false;
+  }
+}
+
+function onCarHardwareKey(ev: KeyboardEvent) {
+  const tag = (ev.target as HTMLElement | null)?.tagName;
+  const typing = tag === 'INPUT' || tag === 'TEXTAREA';
+  if (ev.key === 'MediaPlayPause') {
+    ev.preventDefault();
+    void player.togglePlay();
+  } else if (ev.key === 'MediaTrackNext') {
+    ev.preventDefault();
+    void player.next();
+  } else if (ev.key === 'MediaTrackPrevious') {
+    ev.preventDefault();
+    void player.previous(true);
+  } else if (ev.key === 'Escape' && !typing) {
+    if (qrModalOpen.value) closeCarQrLogin();
+    else if (eqModalOpen.value) eqModalOpen.value = false;
+    else if (lyricsModalOpen.value) lyricsModalOpen.value = false;
+  }
 }
 
 function selectTab(id: CarTabId) {
@@ -459,10 +542,15 @@ function selectTab(id: CarTabId) {
 }
 
 onMounted(() => {
+  updateCarClock();
   nowMs.value = player.getInterpolatedTimeMs();
+  let tickCount = 0;
   tickTimer = setInterval(() => {
     nowMs.value = player.getInterpolatedTimeMs();
+    tickCount += 1;
+    if (tickCount % 25 === 0) updateCarClock();
   }, 200);
+  window.addEventListener('keydown', onCarHardwareKey);
 
   void loadDiscover();
   if (accounts.isLoggedIn) {
@@ -483,6 +571,7 @@ onMounted(() => {
 onUnmounted(() => {
   if (tickTimer) clearInterval(tickTimer);
   if (autoResumeTimer) clearTimeout(autoResumeTimer);
+  window.removeEventListener('keydown', onCarHardwareKey);
   stopCarQrPoll();
   void echoSystem.setKeepScreenOn(false);
 });
@@ -547,6 +636,14 @@ onUnmounted(() => {
 
     <!-- ZONE 2: Borderless Center-Left Now Playing Cockpit -->
     <section class="car-player-stage" data-car-player-deck>
+      <div class="car-cockpit-status" data-car-status-bar>
+        <span class="car-cockpit-clock tabular-nums">{{ clockText }}</span>
+        <span class="car-cockpit-quality-pill">
+          <span class="car-live-dot" :class="{ 'is-playing': player.isPlaying }" />
+          <span>{{ player.sourceTag || (settings.quality === 'high' ? 'Hi-Res' : settings.quality.toUpperCase()) }}</span>
+        </span>
+      </div>
+
       <div class="car-stage-hero">
         <button
           type="button"
@@ -838,25 +935,43 @@ onUnmounted(() => {
                   : '正在拉取推荐曲目…'
             }}
           </div>
-          <div v-else class="car-track-list">
-            <button
-              v-for="(s, idx) in discoverTrackList"
-              :key="`${s.hash || s.id}_${idx}`"
-              type="button"
-              class="car-row"
-              :class="{ 'is-active': player.currentSong?.id === s.id }"
-              @click="player.playQueue(discoverTrackList, idx)"
-            >
-              <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="car-row-cover" />
-              <span v-else class="car-row-cover flex items-center justify-center">
-                <Icon :icon="iconMusic" class="w-5 h-5 opacity-45" />
-              </span>
-              <span class="flex-1 min-w-0">
-                <span class="block car-row-title">{{ s.title }}</span>
-                <span class="block car-row-artist">{{ s.artist }}<span v-if="s.album"> · {{ s.album }}</span></span>
-              </span>
-              <span class="text-[13px] font-mono tabular-nums opacity-45 shrink-0">{{ formatSongDur(s.duration) }}</span>
-            </button>
+          <div v-else class="space-y-2.5">
+            <!-- One-Tap Hands-Free Driving Scene Pills (Recommend tab) -->
+            <div v-if="discoverSub === 'recommend'" class="car-scene-strip" data-car-scene-strip>
+              <button
+                v-for="sc in carDrivingScenes"
+                :key="sc.id"
+                type="button"
+                class="car-scene-pill"
+                :class="{ 'is-active': player.playMode === 'fm' && player.fmMode === sc.id }"
+                :data-car-scene="sc.id"
+                @click="triggerCarDrivingScene(sc)"
+              >
+                <span class="car-scene-pill-title">{{ sc.label }}</span>
+                <span class="car-scene-pill-sub">{{ sc.tag }}</span>
+              </button>
+            </div>
+
+            <div class="car-track-list">
+              <button
+                v-for="(s, idx) in discoverTrackList"
+                :key="`${s.hash || s.id}_${idx}`"
+                type="button"
+                class="car-row"
+                :class="{ 'is-active': player.currentSong?.id === s.id }"
+                @click="player.playQueue(discoverTrackList, idx)"
+              >
+                <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="car-row-cover" />
+                <span v-else class="car-row-cover flex items-center justify-center">
+                  <Icon :icon="iconMusic" class="w-5 h-5 opacity-45" />
+                </span>
+                <span class="flex-1 min-w-0">
+                  <span class="block car-row-title">{{ s.title }}</span>
+                  <span class="block car-row-artist">{{ s.artist }}<span v-if="s.album"> · {{ s.album }}</span></span>
+                </span>
+                <span class="text-[13px] font-mono tabular-nums opacity-45 shrink-0">{{ formatSongDur(s.duration) }}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1031,7 +1146,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- VOICE & BIG-TOUCH SEARCH -->
+        <!-- VOICE & BIG-TOUCH MULTI-SOURCE SEARCH -->
         <div v-else-if="activeTab === 'search'" key="search">
           <form class="flex items-center gap-3 py-3" @submit.prevent="runSearch()">
             <input
@@ -1040,8 +1155,25 @@ onUnmounted(() => {
               placeholder="语音输入或搜索歌名/歌手…"
               class="flex-1 h-12 px-4 rounded-full border border-[var(--car-hairline)] bg-[var(--car-surface-soft)] text-[16px] text-[var(--car-text-primary)] outline-none"
             />
-            <button type="submit" class="car-action-chip is-accent !h-12 !px-6">搜索</button>
+            <button type="submit" class="car-action-chip is-accent !h-12 !px-6" :disabled="searching">
+              {{ searching ? '搜索中…' : '搜索' }}
+            </button>
           </form>
+
+          <!-- Multi-Source Switcher Pills (shown when external audio plugins are active) -->
+          <div v-if="carSearchSources.length > 1" class="flex flex-wrap gap-2 pb-2.5" data-car-search-sources>
+            <button
+              v-for="src in carSearchSources"
+              :key="src.id"
+              type="button"
+              class="car-action-chip"
+              :class="{ 'is-accent': searchSourceId === src.id }"
+              :data-car-search-source="src.id"
+              @click="selectCarSearchSource(src.id)"
+            >
+              {{ src.label }}
+            </button>
+          </div>
 
           <div class="flex flex-wrap gap-2 pb-3">
             <button
@@ -1055,19 +1187,24 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <div v-if="searchResults.length" class="car-track-list">
+          <div v-if="searching" class="py-10 text-center text-[15px] opacity-60">正在检索曲库…</div>
+          <div v-else-if="searchResults.length" class="car-track-list">
             <button
               v-for="(s, idx) in searchResults"
-              :key="s.hash || s.id"
+              :key="`${s.hash || s.id}_${idx}`"
               type="button"
               class="car-row"
               @click="player.playQueue(searchResults, idx)"
             >
               <img v-if="s.coverUrl" :src="s.coverUrl" alt="" class="car-row-cover" />
+              <span v-else class="car-row-cover flex items-center justify-center">
+                <Icon :icon="iconMusic" class="w-5 h-5 opacity-45" />
+              </span>
               <span class="flex-1 min-w-0">
                 <span class="block car-row-title">{{ s.title }}</span>
-                <span class="block car-row-artist">{{ s.artist }}</span>
+                <span class="block car-row-artist">{{ s.artist }}<span v-if="s.sourceTag"> · {{ s.sourceTag }}</span></span>
               </span>
+              <span class="text-[13px] font-mono tabular-nums opacity-45 shrink-0">{{ formatSongDur(s.duration) }}</span>
             </button>
           </div>
         </div>
@@ -1384,15 +1521,28 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <button
-            type="button"
-            class="w-11 h-11 rounded-full border-0 bg-white/14 text-white flex items-center justify-center cursor-pointer shrink-0"
-            aria-label="关闭沉浸歌词"
-            data-car-lyrics-close
-            @click="lyricsModalOpen = false"
-          >
-            <Icon :icon="iconX" class="w-5.5 h-5.5" />
-          </button>
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              v-if="lyricsRightMode === 'lyrics'"
+              type="button"
+              class="h-10 px-3.5 rounded-full border-0 text-[12.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              :class="carLyricsLarge ? 'bg-[#fa2d48] text-white' : 'bg-white/14 text-white/88'"
+              data-car-lyrics-size-toggle
+              @click="toggleCarLyricsLarge"
+            >
+              <Icon :icon="iconTypography" class="w-4 h-4 shrink-0" />
+              <span>{{ carLyricsLarge ? '驾驶大字' : '大字歌词' }}</span>
+            </button>
+            <button
+              type="button"
+              class="w-11 h-11 rounded-full border-0 bg-white/14 text-white flex items-center justify-center cursor-pointer shrink-0"
+              aria-label="关闭沉浸歌词"
+              data-car-lyrics-close
+              @click="lyricsModalOpen = false"
+            >
+              <Icon :icon="iconX" class="w-5.5 h-5.5" />
+            </button>
+          </div>
         </header>
 
         <div v-if="lyricsRightMode === 'queue'" class="car-lyrics-queue-scroll">
@@ -1413,7 +1563,13 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <div v-else ref="carLyricsScrollRef" class="car-lyrics-scroll-pane" data-car-lyrics-scroll>
+        <div
+          v-else
+          ref="carLyricsScrollRef"
+          class="car-lyrics-scroll-pane"
+          :class="{ 'is-large-lyrics': carLyricsLarge }"
+          data-car-lyrics-scroll
+        >
           <div v-if="!player.lyrics.lines.length" class="h-full flex flex-col items-center justify-center gap-2 text-white/55">
             <Icon :icon="iconMusic" class="w-12 h-12 opacity-45" />
             <div class="text-[20px] font-semibold">纯音乐或正在获取逐字歌词…</div>
