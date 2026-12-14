@@ -4,6 +4,7 @@ mod http;
 mod local_media;
 mod storage;
 mod updater;
+mod web_auth;
 
 use std::fs;
 use std::path::PathBuf;
@@ -1377,6 +1378,8 @@ pub fn run() {
             http::echo_http_cancel,
             http::echo_sys_proxy_image,
             http::echo_connect_lan_http_request,
+            // Official Allowlisted In-App WebView Auth Bridge
+            web_auth::echo_web_auth_open,
             // Encrypted SQLite KV & Snapshot Cache
             storage::echo_sys_kv_get,
             storage::echo_sys_kv_set,

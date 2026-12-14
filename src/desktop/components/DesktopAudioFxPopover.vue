@@ -104,6 +104,22 @@ const qualityOptions = computed<Array<{ id: AudioQuality; label: string }>>(() =
   { id: '128', label: t('settings.quality128') },
 ]);
 
+const displayedQuality = computed<AudioQuality>(() =>
+  player.currentSong && player.activeStreamQuality ? player.activeStreamQuality : settings.quality,
+);
+
+function isQualityAvailable(q: AudioQuality): boolean {
+  if (!player.currentSong) return true;
+  const avail = player.availableQualities;
+  if (!avail || avail.length === 0) return true;
+  return avail.includes(q);
+}
+
+function pickQuality(q: AudioQuality) {
+  if (!isQualityAvailable(q)) return;
+  player.selectQualityForCurrentTrack(q);
+}
+
 const activeSpecLabel = computed(() => {
   const sp = player.activeAudioSpec;
   if (!sp || !sp.codec) return '';
@@ -728,23 +744,29 @@ onMounted(() => {
           </div>
 
           <div class="space-y-1.5">
-            <div class="text-[11.5px] font-bold text-[var(--text-secondary)]">偏好在线音质</div>
+            <div class="text-[11.5px] font-bold text-[var(--text-secondary)]">当前曲目音质</div>
             <div class="grid grid-cols-2 gap-1.5">
               <button
                 v-for="q in qualityOptions"
                 :key="q.id"
                 type="button"
-                class="h-8.5 px-2.5 rounded-[10px] border text-[12px] font-semibold flex items-center justify-between gap-1.5 cursor-pointer transition-colors"
+                class="h-8.5 px-2.5 rounded-[10px] border text-[12px] font-semibold flex items-center justify-between gap-1.5 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 :class="
-                  settings.quality === q.id
-                    ? 'border-[var(--accent)] bg-[var(--accent)]/14 am-accent-text'
-                    : 'border-[var(--hairline)] bg-[var(--bg-subtle)]/70 hover:bg-[var(--dt-hover-row)] text-[var(--text-primary)]'
+                  !isQualityAvailable(q.id)
+                    ? 'border-transparent bg-[var(--bg-subtle)]/40 text-[var(--text-tertiary)]'
+                    : displayedQuality === q.id
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/14 am-accent-text'
+                      : 'border-[var(--hairline)] bg-[var(--bg-subtle)]/70 hover:bg-[var(--dt-hover-row)] text-[var(--text-primary)]'
                 "
-                @click="settings.quality = q.id"
+                :disabled="!isQualityAvailable(q.id)"
+                @click="pickQuality(q.id)"
               >
                 <span class="truncate">{{ q.label }}</span>
-                <Icon v-if="settings.quality === q.id" :icon="iconCheck" class="w-3.5 h-3.5 shrink-0" />
+                <Icon v-if="displayedQuality === q.id && isQualityAvailable(q.id)" :icon="iconCheck" class="w-3.5 h-3.5 shrink-0" />
               </button>
+            </div>
+            <div v-if="player.qualityCapReason" class="text-[10.5px] text-[var(--text-tertiary)] leading-snug">
+              {{ player.qualityCapReason }}
             </div>
           </div>
 

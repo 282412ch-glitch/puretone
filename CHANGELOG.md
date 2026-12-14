@@ -1,5 +1,21 @@
 # MELUNE 更新日志
 
+## v2.8.3-beta.6
+
+### 双端原生内置网页授权登录桥接 · 彻底根治汽水 2046 / 网易云 -462 · QQ 安卓 CGI 歌单资料修复 · Issue #22 五层音质真实性根治
+
+> 本版本同步配套 `melune-plugins` 音源插件更新（`melune-qishui-music@1.3.0`、`melune-netease-cloud@1.6.0`、`melune-qq-music@1.4.0`），彻底打通汽水音乐与网易云音乐的官方网页安全登录链路，补齐 Android Media3 真实解码规格上报与全端「按实播上限置灰」的诚实音质体验。
+
+#### 一、双端原生内置网页授权登录桥接（`ctx.auth.openWebLogin`）
+- **Android 原生弹窗 WebView（`EchoWebAuthPlugin`）**：仅白名单放行官方音乐平台 HTTPS 域名（汽水/抖音、网易云、QQ/微信），原生承载官方登录与滑块/短信/OAuth 弹窗验证；自动经由 `CookieManager` 捕获 `HttpOnly` 会话凭证（`sessionid / sid_tt / MUSIC_U / qqmusic_key`）并自动关闭窗口回传插件，零 F12、零手动复制 Cookie。
+- **Windows PC 独立隔离 WebView2 登录窗（`web_auth.rs`）**：采用独立隔离 `web-auth-profile` 目录（清 Cookie 绝不影响弥音主窗口数据）且零 Tauri IPC 权限暴露；异步 `spawn_blocking` 读取 `cookies_for_url` 并在登录完成后自动销毁窗口。
+- **三款官方音源全面升级**：`汽水音乐 v1.3.0` 首推「官方网页安全登录（零 2046）」并同步真实头像；`网易云源 v1.6.0` 新增「官方网页安全登录（防 -462 风控）」；`QQ音乐 v1.4.0`（含 `v1.3.0` 热更）修复 64 位微信 `str_musicid` 精度丢失与驼峰 `encryptUin`，切换全套官方安卓 `musicu.fcg` CGI 同步真实昵称/头像/绿钻与全部红心「我喜欢」/自建/收藏/私密歌单。
+
+#### 二、Issue #22 五层音质真实性根治 & Android Media3 真实解码规格上报
+- **修复 `/v6/priv_url` 无损链接误标为标准 128k**：`formatVerifiedQualityTag` 优先以实际选中的 `.flac / .wav` 链接后缀为准，不再被入参 128k hash 附带的 `body.extName: "mp3"` 反向误标。
+- **全端按当前曲目/音源真实上限置灰不可用档位**：解灰/外部音源、云盘、本地音频以及酷狗实测拒流（`fail_process: buy` / 试听降级）的高音质档位在手机 `AudioEffectSheet`、PC 音质/音效弹窗与 TV 快捷抽屉中自动置灰禁用，高亮当前实播档位并附一行清晰降级/音源原因说明；全局「偏好设置」则始终保持 4 档全可选以控制未来切歌目标。
+- **Android Media3 真实解码 `audioSpec` 上报**：`EchoPlaybackService` 在 `onTracksChanged` / `STATE_READY` 实时上报真实解码编码格式、采样率、位深与码率并与播放页徽标自动校验对齐，实现手机与 PC 端一致的硬件级音质透明展示。
+
 ## v2.8.3-beta.5
 
 ### QQ / 汽水扫码登录协议根治 · 多音源设置折叠 · 三大音源插件苹果化精修 · 车机 & TV 旗舰功能升级

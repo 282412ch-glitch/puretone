@@ -21,6 +21,7 @@ import com.xhd2005.puretone.plugins.DeviceFormFactorDetector
 import com.xhd2005.puretone.plugins.EchoHttpPlugin
 import com.xhd2005.puretone.plugins.EchoPlayerPlugin
 import com.xhd2005.puretone.plugins.EchoSystemPlugin
+import com.xhd2005.puretone.plugins.EchoWebAuthPlugin
 import com.xhd2005.puretone.plugins.TabletOrientationPolicy
 import java.lang.ref.WeakReference
 
@@ -67,6 +68,7 @@ class MainActivity : BridgeActivity() {
         registerPlugin(EchoHttpPlugin::class.java)
         registerPlugin(EchoPlayerPlugin::class.java)
         registerPlugin(EchoSystemPlugin::class.java)
+        registerPlugin(EchoWebAuthPlugin::class.java)
         super.onCreate(savedInstanceState)
 
         // Always bind hardware volume keys to STREAM_MUSIC so connecting Bluetooth mid-playback

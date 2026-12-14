@@ -21,9 +21,11 @@ import {
   buildAudioCacheKey,
   extractAvailableQualities,
   extractQualityHashesFromPrivilege,
+  formatQualityShortName,
   isDirectAudioUri,
   isLanNasAudioUri,
   isLocalAudioUri,
+  qualitiesUpTo,
   resolvePlayableStream,
 } from '@/services/playback/urlResolver';
 import {
@@ -180,6 +182,7 @@ export const usePlayerStore = defineStore('player', () => {
   const sourceTag = ref('');
   const availableQualities = ref<AudioQuality[]>([]);
   const activeStreamQuality = ref<AudioQuality | null>(null);
+  const qualityCapReason = ref('');
   const activeSongEffectId = ref<SongEffectId>('off');
   const activeSongEffectLabel = ref<string>('');
   const songEffectSwitching = ref<boolean>(false);
@@ -306,6 +309,7 @@ export const usePlayerStore = defineStore('player', () => {
       sourceTag: string;
       quality: AudioQuality;
       availableQualities?: AudioQuality[];
+      qualityCapReason?: string;
       effectId: SongEffectId;
       effectLabel: string;
       effectUrl: string;
@@ -826,36 +830,110 @@ export const usePlayerStore = defineStore('player', () => {
     syncNativeContextAndCatalog();
   });
 
+  const QUALITY_RANK_MAP: Record<AudioQuality, number> = {
+    '128': 1,
+    '320': 2,
+    flac: 3,
+    high: 4,
+  };
+
+  function inferQualityFromAudioSpec(spec: AudioStreamSpecEvent): { quality: AudioQuality; label: string } | null {
+    const codec = String(spec?.codec || '').trim().toUpperCase();
+    if (!codec) return null;
+    if (codec.startsWith('DSD')) {
+      return { quality: 'high', label: codec };
+    }
+    const isLossless = codec === 'FLAC' || codec === 'ALAC' || codec === 'WAV' || codec === 'PCM';
+    if (isLossless) {
+      if ((spec.bitDepth || 0) >= 24 || (spec.sampleRate || 0) >= 88200 || (spec.bitrateKbps || 0) >= 1100) {
+        return { quality: 'high', label: 'Hi-Res' };
+      }
+      return { quality: 'flac', label: codec === 'FLAC' ? '无损 FLAC' : `无损 ${codec}` };
+    }
+    if ((spec.bitrateKbps || 0) >= 256) {
+      return { quality: '320', label: codec === 'OGG' || codec === 'OPUS' ? `${codec} 320k` : '高品 320k' };
+    }
+    if ((spec.bitrateKbps || 0) > 0) {
+      return { quality: '128', label: codec === 'OGG' || codec === 'OPUS' ? `${codec} 128k` : '标准 128k' };
+    }
+    return null;
+  }
+
+  function isPlainOfficialQualityTag(tag: string): boolean {
+    const clean = String(tag || '').trim();
+    return (
+      !clean ||
+      /^(?:Hi-Res|无损\s*(?:FLAC|WAV|ALAC|PCM)|高品\s*320k|标准\s*128k|OGG\s*(?:128|320)k|OPUS\s*(?:128|320)k)$/i.test(
+        clean,
+      )
+    );
+  }
+
+  let qualitySwitchSuppressWatch = false;
+
+  function triggerLiveQualityReload(nextQ: AudioQuality) {
+    const song = currentSong.value;
+    if (!song || trackSeq <= 0 || isResolving.value) return;
+    if (activeSongEffectId.value !== 'off') {
+      useUiStore().showToast(`已设为优先${formatQualityShortName(nextQ)}（切回原声后生效）`);
+      return;
+    }
+    clearCachedResolvedStream(song);
+    const resumePos = currentTimeMs.value;
+    const keepPlaying = isPlaying.value;
+    void loadAndPlayCurrent(keepPlaying, undefined, {
+      startPositionMs: resumePos,
+      bypassCache: true,
+      overrideQuality: nextQ,
+      isRecovery: true,
+    }).then((ok) => {
+      if (!ok) return;
+      const actualQ = activeStreamQuality.value || nextQ;
+      const actualRank = QUALITY_RANK_MAP[actualQ] || 1;
+      const targetRank = QUALITY_RANK_MAP[nextQ] || 1;
+      if (actualRank < targetRank) {
+        useUiStore().showToast(
+          qualityCapReason.value ||
+            `偏好已设为${formatQualityShortName(nextQ)}，当前实播${sourceTag.value || formatQualityShortName(actualQ)}`,
+          3400,
+        );
+      } else {
+        useUiStore().showToast(`已切换音质：${sourceTag.value || formatQualityShortName(nextQ)}`);
+      }
+    });
+  }
+
+  function selectQualityForCurrentTrack(nextQ: AudioQuality) {
+    const avail = availableQualities.value;
+    if (currentSong.value && avail.length > 0 && !avail.includes(nextQ)) {
+      useUiStore().showToast(
+        qualityCapReason.value || `当前曲目/音源不支持${formatQualityShortName(nextQ)}`,
+        2600,
+      );
+      return false;
+    }
+    const prevQ = settingsStore.quality;
+    if (prevQ !== nextQ) {
+      qualitySwitchSuppressWatch = true;
+      settingsStore.quality = nextQ;
+      qualitySwitchSuppressWatch = false;
+      triggerLiveQualityReload(nextQ);
+      return true;
+    }
+    // Same preference tapped while actual stream is lower -> force re-resolve for current track!
+    if (currentSong.value && activeStreamQuality.value && activeStreamQuality.value !== nextQ) {
+      triggerLiveQualityReload(nextQ);
+      return true;
+    }
+    return true;
+  }
+
   // Live quality switching: reload active track in-place at exact playback position
   watch(
     () => settingsStore.quality,
     (nextQ, prevQ) => {
-      if (!prevQ || nextQ === prevQ) return;
-      const song = currentSong.value;
-      if (!song || trackSeq <= 0 || isResolving.value) return;
-      const qualityLabels: Record<AudioQuality, string> = {
-        high: 'Hi-Res 母带',
-        flac: '无损 FLAC',
-        '320': '高品 320k',
-        '128': '标准 128k',
-      };
-      if (activeSongEffectId.value !== 'off') {
-        useUiStore().showToast(`已设为优先${qualityLabels[nextQ]}（切回原声后生效）`);
-        return;
-      }
-      clearCachedResolvedStream(song);
-      const resumePos = currentTimeMs.value;
-      const keepPlaying = isPlaying.value;
-      void loadAndPlayCurrent(keepPlaying, undefined, {
-        startPositionMs: resumePos,
-        bypassCache: true,
-        overrideQuality: nextQ,
-        isRecovery: true,
-      }).then((ok) => {
-        if (ok) {
-          useUiStore().showToast(`已切换音质：${sourceTag.value || qualityLabels[nextQ]}`);
-        }
-      });
+      if (qualitySwitchSuppressWatch || !prevQ || nextQ === prevQ) return;
+      triggerLiveQualityReload(nextQ);
     },
   );
 
@@ -1178,6 +1256,7 @@ export const usePlayerStore = defineStore('player', () => {
         let upSourceTag = '';
         let upQuality: AudioQuality = settingsStore.quality;
         let upAvail: AudioQuality[] | undefined;
+        let upCapReason: string | undefined;
         let upEffectId: SongEffectId = 'off';
         let upEffectLabel = '';
         let upEffectFallback = false;
@@ -1209,6 +1288,7 @@ export const usePlayerStore = defineStore('player', () => {
           upSourceTag = resolved.sourceTag;
           upQuality = resolved.quality;
           upAvail = resolved.availableQualities;
+          upCapReason = resolved.qualityCapReason;
           upCacheKey =
             resolved.cacheKey ?? buildAudioCacheKey(nextSong, resolved.quality, resolved.sourceTag, resolved.isUnblocked);
         }
@@ -1217,6 +1297,7 @@ export const usePlayerStore = defineStore('player', () => {
           sourceTag: upSourceTag,
           quality: upQuality,
           availableQualities: upAvail,
+          qualityCapReason: upCapReason,
           effectId: upEffectId,
           effectLabel: upEffectLabel,
           effectUrl: upEffectId !== 'off' ? upUrl : '',
@@ -1567,6 +1648,15 @@ export const usePlayerStore = defineStore('player', () => {
       await echoPlayer.onAudioSpec((spec) => {
         if (!spec || spec.trackSeq < trackSeq) return;
         activeAudioSpec.value = spec;
+        // Reconcile official stream label with real hardware decoded codec/sampleRate/bitDepth/bitrate (Issue #22)
+        const inferred = inferQualityFromAudioSpec(spec);
+        if (inferred) {
+          activeStreamQuality.value = inferred.quality;
+          if (activeSongEffectId.value === 'off' && isPlainOfficialQualityTag(sourceTag.value)) {
+            sourceTag.value = inferred.label;
+            lastOriginalSourceTag = inferred.label;
+          }
+        }
       });
     }
 
@@ -1604,6 +1694,8 @@ export const usePlayerStore = defineStore('player', () => {
         sourceTag.value = advancedMeta.sourceTag;
         activeStreamQuality.value = advancedMeta.quality;
         availableQualities.value = advancedMeta.availableQualities ?? [];
+        qualityCapReason.value = advancedMeta.qualityCapReason ?? '';
+        activeAudioSpec.value = null;
         activeSongEffectId.value = advancedMeta.effectId;
         activeSongEffectLabel.value = advancedMeta.effectLabel;
         activeSongEffectUrl = advancedMeta.effectUrl;
@@ -1617,6 +1709,8 @@ export const usePlayerStore = defineStore('player', () => {
         activeSongEffectUrl = '';
         songEffectFallbackForCurrent.value = false;
         availableQualities.value = [];
+        qualityCapReason.value = '';
+        activeAudioSpec.value = null;
       }
       if (song) {
         durationMs.value = (song.duration || 0) * 1000;
@@ -1799,7 +1893,14 @@ export const usePlayerStore = defineStore('player', () => {
 
   async function loadAndPlayCurrent(
     autoPlay = true,
-    customStream?: { url: string; sourceTag: string; headers?: Record<string, string> },
+    customStream?: {
+      url: string;
+      sourceTag: string;
+      headers?: Record<string, string>;
+      quality?: AudioQuality;
+      availableQualities?: AudioQuality[];
+      qualityCapReason?: string;
+    },
     resumeOptions?: {
       startPositionMs?: number;
       bypassCache?: boolean;
@@ -1843,8 +1944,10 @@ export const usePlayerStore = defineStore('player', () => {
       lastSampleAt.value = monotonicNow();
       durationMs.value = (song.duration || 0) * 1000;
       sourceTag.value = customStream?.sourceTag || '';
-      availableQualities.value = [];
-      activeStreamQuality.value = null;
+      availableQualities.value = customStream?.availableQualities ?? [];
+      activeStreamQuality.value = customStream?.quality ?? null;
+      qualityCapReason.value = customStream?.qualityCapReason ?? '';
+      activeAudioSpec.value = null;
       songEffectFallbackForCurrent.value = false;
 
       void ensureNotificationReadyForMedia();
@@ -1914,7 +2017,19 @@ export const usePlayerStore = defineStore('player', () => {
         cacheKey = resolved.cacheKey;
         availableQualities.value = resolved.availableQualities ?? [];
         activeStreamQuality.value = resolved.quality;
+        qualityCapReason.value = resolved.qualityCapReason ?? '';
         lastOriginalSourceTag = resolved.sourceTag;
+      } else if (customStream) {
+        if (customStream.quality) {
+          resolvedQuality = customStream.quality;
+          activeStreamQuality.value = customStream.quality;
+        }
+        if (customStream.availableQualities) {
+          availableQualities.value = customStream.availableQualities;
+        }
+        if (customStream.qualityCapReason !== undefined) {
+          qualityCapReason.value = customStream.qualityCapReason;
+        }
       }
 
       if (!cacheKey && !resolvedVariantId) {
@@ -2467,7 +2582,15 @@ export const usePlayerStore = defineStore('player', () => {
 
     const isCurrent = currentSong.value && currentSong.value.hash === song.hash && currentSong.value.id === song.id;
     if (isCurrent) {
-      await loadAndPlayCurrent(true, { url: resolved.url, sourceTag: tag, headers: resolved.headers });
+      const capQ = resolved.quality || '128';
+      await loadAndPlayCurrent(true, {
+        url: resolved.url,
+        sourceTag: tag,
+        headers: resolved.headers,
+        quality: capQ,
+        availableQualities: qualitiesUpTo(capQ),
+        qualityCapReason: `当前为手动切源「${tag}」 · 最高支持 ${formatQualityShortName(capQ)}`,
+      });
     } else {
       await playSong(song);
     }
@@ -2941,6 +3064,8 @@ export const usePlayerStore = defineStore('player', () => {
     sourceTag,
     availableQualities,
     activeStreamQuality,
+    qualityCapReason,
+    selectQualityForCurrentTrack,
     activeSongEffectId,
     activeSongEffectLabel,
     songEffectSwitching,

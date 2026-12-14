@@ -78,7 +78,24 @@ const hasAnyAudioEffectActive = computed(
     settings.eqPreset !== 'flat',
 );
 
+const displayedQuality = computed<AudioQuality>(() => {
+  if (player.currentSong && player.activeStreamQuality) {
+    return player.activeStreamQuality;
+  }
+  return settings.quality;
+});
+
+const activeDecodedSpecText = computed(() => {
+  const sp = player.activeAudioSpec;
+  if (!sp || !sp.codec) return '';
+  const sr = sp.sampleRate ? `${(sp.sampleRate / 1000).toFixed(sp.sampleRate % 1000 === 0 ? 0 : 1)} kHz` : '';
+  const bits = sp.bitDepth ? `${sp.bitDepth}-bit` : '';
+  const kbps = sp.bitrateKbps ? `${sp.bitrateKbps} kbps` : '';
+  return [sp.codec, [sr, bits].filter(Boolean).join(' / '), kbps].filter(Boolean).join(' · ');
+});
+
 function isQualityAvailableForCurrentSong(q: AudioQuality): boolean {
+  if (!player.currentSong) return true;
   const avail = player.availableQualities;
   if (!avail || avail.length === 0) return true;
   return avail.includes(q);
@@ -87,7 +104,7 @@ function isQualityAvailableForCurrentSong(q: AudioQuality): boolean {
 function selectQuality(q: AudioQuality) {
   if (!isQualityAvailableForCurrentSong(q)) return;
   echoSystem.haptic('selection');
-  settings.quality = q;
+  player.selectQualityForCurrentTrack(q);
 }
 
 const activeTabIndex = computed(() => {
@@ -555,35 +572,47 @@ watch(
               </div>
             </div>
 
-            <!-- Aligned Standalone Quality Card Strip (zero text truncation across narrow & wide phones) -->
+            <!-- Aligned Standalone Quality Card Strip (honest per-track ceiling + real Media3 spec) -->
             <div
-              class="rounded-[16px] bg-[var(--bg-card)] px-3 py-2 shadow-xs flex items-center gap-2.5"
+              class="rounded-[16px] bg-[var(--bg-card)] px-3 py-2 shadow-xs space-y-1.5"
               data-audio-quality-strip
             >
-              <span class="text-[12px] font-bold text-[var(--text-secondary)] shrink-0 pl-0.5">
-                音质
-              </span>
-              <div class="flex-1 min-w-0 grid grid-cols-4 gap-1.5">
-                <button
-                  v-for="opt in qualityOptions"
-                  :key="opt.id"
-                  type="button"
-                  :disabled="!isQualityAvailableForCurrentSong(opt.id)"
-                  :data-quality-option="opt.id"
-                  :data-quality-unavailable="!isQualityAvailableForCurrentSong(opt.id) ? 'true' : undefined"
-                  class="min-h-[40px] py-1 px-1 rounded-[11px] border transition-colors flex flex-col items-center justify-center leading-tight"
-                  :class="
-                    !isQualityAvailableForCurrentSong(opt.id)
-                      ? 'bg-transparent border-transparent text-[var(--text-tertiary)] opacity-35 cursor-not-allowed'
-                      : settings.quality === opt.id
-                        ? 'aes-quality-active'
-                        : 'bg-[var(--bg-subtle)]/75 border-transparent text-[var(--text-secondary)] am-tap'
-                  "
-                  @click="selectQuality(opt.id)"
-                >
-                  <span class="text-[12px] font-semibold whitespace-nowrap">{{ opt.shortTitle }}</span>
-                  <span class="text-[9.5px] opacity-75 font-medium whitespace-nowrap mt-0.5">{{ opt.spec }}</span>
-                </button>
+              <div class="flex items-center gap-2.5">
+                <span class="text-[12px] font-bold text-[var(--text-secondary)] shrink-0 pl-0.5">
+                  音质
+                </span>
+                <div class="flex-1 min-w-0 grid grid-cols-4 gap-1.5">
+                  <button
+                    v-for="opt in qualityOptions"
+                    :key="opt.id"
+                    type="button"
+                    :disabled="!isQualityAvailableForCurrentSong(opt.id)"
+                    :data-quality-option="opt.id"
+                    :data-quality-unavailable="!isQualityAvailableForCurrentSong(opt.id) ? 'true' : undefined"
+                    class="min-h-[40px] py-1 px-1 rounded-[11px] border transition-colors flex flex-col items-center justify-center leading-tight"
+                    :class="
+                      !isQualityAvailableForCurrentSong(opt.id)
+                        ? 'bg-transparent border-transparent text-[var(--text-tertiary)] opacity-35 cursor-not-allowed'
+                        : displayedQuality === opt.id
+                          ? 'aes-quality-active'
+                          : 'bg-[var(--bg-subtle)]/75 border-transparent text-[var(--text-secondary)] am-tap'
+                    "
+                    @click="selectQuality(opt.id)"
+                  >
+                    <span class="text-[12px] font-semibold whitespace-nowrap">{{ opt.shortTitle }}</span>
+                    <span class="text-[9.5px] opacity-75 font-medium whitespace-nowrap mt-0.5">{{ opt.spec }}</span>
+                  </button>
+                </div>
+              </div>
+              <div
+                v-if="player.qualityCapReason || activeDecodedSpecText"
+                class="flex items-center justify-between gap-2 px-0.5 text-[10.5px] text-[var(--text-tertiary)] leading-snug"
+                data-audio-quality-cap-hint
+              >
+                <span class="truncate">{{ player.qualityCapReason || '实播解码规格' }}</span>
+                <span v-if="activeDecodedSpecText" class="shrink-0 font-semibold tabular-nums text-[var(--text-secondary)]">
+                  {{ activeDecodedSpecText }}
+                </span>
               </div>
             </div>
 

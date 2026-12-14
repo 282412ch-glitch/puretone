@@ -29,10 +29,12 @@ import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.HeartRating
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -177,6 +179,15 @@ interface PlayerBridgeListener {
         levelingEnabled: Boolean,
     )
     fun onSleepTimerEnded(mode: String) {}
+    fun onAudioSpec(
+        codec: String,
+        sampleRate: Int,
+        bitDepth: Int,
+        bitrateKbps: Int,
+        channels: Int,
+        outputSampleRate: Int,
+        trackSeq: Int,
+    ) {}
 }
 
 @OptIn(UnstableApi::class)
@@ -509,6 +520,105 @@ class EchoPlaybackService : MediaLibraryService() {
     private var hasAudioFocus: Boolean = false
     private var pausedByTransientFocusLoss: Boolean = false
     private var focusDuckFactor: Float = 1.0f
+
+    data class AudioSpecSnapshot(
+        val codec: String,
+        val sampleRate: Int,
+        val bitDepth: Int,
+        val bitrateKbps: Int,
+        val channels: Int,
+        val outputSampleRate: Int,
+        val trackSeq: Int,
+    )
+
+    @Volatile
+    private var latestAudioSpec: AudioSpecSnapshot? = null
+
+    fun getLatestAudioSpec(): AudioSpecSnapshot? = latestAudioSpec
+
+    private fun mapFormatToCodec(format: Format): String {
+        val mime = (format.sampleMimeType ?: format.containerMimeType ?: "").lowercase()
+        val codecs = (format.codecs ?: "").lowercase()
+        return when {
+            mime == MimeTypes.AUDIO_FLAC || codecs.contains("flac") -> "FLAC"
+            mime == MimeTypes.AUDIO_ALAC || codecs.contains("alac") -> "ALAC"
+            mime == MimeTypes.AUDIO_MPEG || mime == MimeTypes.AUDIO_MPEG_L2 || codecs.contains("mp3") -> "MP3"
+            mime == MimeTypes.AUDIO_AAC || codecs.contains("mp4a") -> "AAC"
+            mime == MimeTypes.AUDIO_OPUS || codecs.contains("opus") -> "OPUS"
+            mime == MimeTypes.AUDIO_VORBIS || mime == MimeTypes.AUDIO_OGG || codecs.contains("vorbis") -> "OGG"
+            mime == MimeTypes.AUDIO_RAW || mime == MimeTypes.AUDIO_WAV -> {
+                val activeUrl = decks[activeDeckIndex].currentEntry?.url ?: ""
+                if (activeUrl.endsWith(".dsf", ignoreCase = true) || activeUrl.endsWith(".dff", ignoreCase = true)) {
+                    "DSD"
+                } else {
+                    "PCM"
+                }
+            }
+            mime.startsWith("audio/") -> mime.removePrefix("audio/").uppercase()
+            else -> ""
+        }
+    }
+
+    private fun mapPcmEncodingToBitDepth(pcmEncoding: Int, codec: String): Int {
+        return when (pcmEncoding) {
+            C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 24
+            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN, C.ENCODING_PCM_FLOAT -> 32
+            C.ENCODING_PCM_16BIT, C.ENCODING_PCM_16BIT_BIG_ENDIAN -> 16
+            C.ENCODING_PCM_8BIT -> 8
+            else -> if (codec == "FLAC" || codec == "ALAC" || codec == "WAV" || codec == "PCM") 16 else 0
+        }
+    }
+
+    private fun emitActiveAudioSpecFromPlayer(player: ExoPlayer) {
+        try {
+            var chosen: Format? = null
+            for (group in player.currentTracks.groups) {
+                if (group.type == C.TRACK_TYPE_AUDIO && group.isSelected) {
+                    for (i in 0 until group.length) {
+                        if (group.isTrackSelected(i)) {
+                            chosen = group.getTrackFormat(i)
+                            break
+                        }
+                    }
+                    if (chosen != null) break
+                }
+            }
+            val fmt = chosen ?: player.audioFormat ?: return
+            val codec = mapFormatToCodec(fmt)
+            if (codec.isBlank()) return
+            val sampleRate = if (fmt.sampleRate != Format.NO_VALUE && fmt.sampleRate > 0) fmt.sampleRate else 0
+            val channels = if (fmt.channelCount != Format.NO_VALUE && fmt.channelCount > 0) fmt.channelCount else 2
+            val rawBr = when {
+                fmt.bitrate != Format.NO_VALUE && fmt.bitrate > 0 -> fmt.bitrate
+                fmt.averageBitrate != Format.NO_VALUE && fmt.averageBitrate > 0 -> fmt.averageBitrate
+                else -> 0
+            }
+            val bitrateKbps = if (rawBr > 0) (rawBr + 500) / 1000 else 0
+            val bitDepth = mapPcmEncodingToBitDepth(fmt.pcmEncoding, codec)
+            val snap = AudioSpecSnapshot(
+                codec = codec,
+                sampleRate = sampleRate,
+                bitDepth = bitDepth,
+                bitrateKbps = bitrateKbps,
+                channels = channels,
+                outputSampleRate = sampleRate,
+                trackSeq = currentTrackSeq,
+            )
+            if (snap == latestAudioSpec) return
+            latestAudioSpec = snap
+            bridgeListener?.onAudioSpec(
+                codec = snap.codec,
+                sampleRate = snap.sampleRate,
+                bitDepth = snap.bitDepth,
+                bitrateKbps = snap.bitrateKbps,
+                channels = snap.channels,
+                outputSampleRate = snap.outputSampleRate,
+                trackSeq = snap.trackSeq,
+            )
+        } catch (_: Exception) {
+            // non-fatal telemetry
+        }
+    }
 
     private fun effectiveIsPlaying(): Boolean {
         if (!isPlayerReady()) return false
@@ -1655,6 +1765,7 @@ class EchoPlaybackService : MediaLibraryService() {
                     ) {
                         applyDesiredAudioTrackSelection(player, desiredVariantAudioTrackIndex, activeVariantId)
                     }
+                    emitActiveAudioSpecFromPlayer(player)
                     return
                 }
                 val deckEntry = decks[deckIdx].currentEntry
@@ -1884,6 +1995,7 @@ class EchoPlaybackService : MediaLibraryService() {
                         if (dur > 0L) {
                             lastKnownStreamDurationMs = dur
                         }
+                        emitActiveAudioSpecFromPlayer(player)
 
                         // Kick off background probe for cached/local active track if not stored yet
                         val deckObj = decks[deckIdx]

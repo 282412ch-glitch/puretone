@@ -1,6 +1,12 @@
 import CryptoJS from 'crypto-js';
 import type { AudioQuality, ParsedLyrics, PinnedSource, Song, UnblockCandidate } from '@/types/music';
 import { nativeHttpRequest, type NativeHttpRequestOptions } from '@/native/echoHttp';
+import {
+  isAllowedWebAuthUrl,
+  isNativeWebAuthSupported,
+  openNativeWebAuthLogin,
+  type WebAuthLoginOptions,
+} from '@/native/echoWebAuth';
 import { echoPlayer, type TrackVariantStatus, type VocalRemovalConfigPayload } from '@/native/echoPlayer';
 import {
   echoSystem,
@@ -501,6 +507,22 @@ class MelunePluginRuntime {
             json = null;
           }
           return { status: res.status, json, body: res.body || '' };
+        },
+      },
+      auth: {
+        isWebLoginSupported: () => isNativeWebAuthSupported(),
+        openWebLogin: async (options: WebAuthLoginOptions) => {
+          this.assertPermission(id, granted, 'network');
+          if (!options || !isAllowedWebAuthUrl(options.url)) {
+            return {
+              ok: false,
+              cancelled: false,
+              cookie: '',
+              cookies: {},
+              error: '目标登录地址不在官方音源白名单域名内，已拦截',
+            };
+          }
+          return openNativeWebAuthLogin(options);
         },
       },
       kugou: {

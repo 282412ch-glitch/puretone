@@ -86,22 +86,22 @@ describe('MELUNE v2.8.2 Android Hotfix — Zero-Overlap NowPlaying Cover & Top-B
     }
   });
 
-  it('3. Android hotfix bumps to v2.8.2 (versionCode 76) while keeping Windows desktop isolated at v2.8.1', () => {
+  it('3. Android hotfix bumps to v2.8.2 (versionCode 77) while keeping Windows desktop isolated at v2.8.1', () => {
     const pkg = JSON.parse(read('package.json')) as { version: string };
     const gradle = read('android/app/build.gradle');
     const tauriConf = JSON.parse(read('src-tauri/tauri.conf.json')) as { version: string; identifier: string };
     const cargo = read('src-tauri/Cargo.toml');
 
-    expect(pkg.version).toBe('2.8.3-beta.5');
-    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.5');
+    expect(pkg.version).toBe('2.8.3-beta.6');
+    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.6');
     expect(gradle).toContain('applicationId "com.xhd2005.puretone"');
-    expect(gradle).toContain('versionCode 76');
-    expect(gradle).toContain('versionName "2.8.3-beta.5"');
+    expect(gradle).toContain('versionCode 77');
+    expect(gradle).toContain('versionName "2.8.3-beta.6"');
 
     // Desktop remains isolated at 2.8.1 (no redundant desktop release)
     expect(tauriConf.identifier).toBe('com.xhd2005.puretone');
-    expect(tauriConf.version).toBe('2.8.3-beta.5');
-    expect(cargo).toContain('version = "2.8.3-beta.5"');
+    expect(tauriConf.version).toBe('2.8.3-beta.6');
+    expect(cargo).toContain('version = "2.8.3-beta.6"');
     expect(compareSemver('2.8.2', '2.8.1')).toBeGreaterThan(0);
   });
 });

@@ -369,6 +369,7 @@ export interface EchoPlayerPluginInterface {
   setTransitionFadeMs(options: { fadeMs: number }): Promise<void>;
   setLoudnessConfig(options: { enabled: boolean; targetLufs: number }): Promise<LoudnessStatsEvent>;
   getLoudnessStats(): Promise<LoudnessStatsEvent>;
+  getAudioSpec(): Promise<AudioStreamSpecEvent | null>;
   getTrackAcousticProfile(options?: { trackKey?: string }): Promise<TrackAcousticProfileResult>;
   setVolumeLeveling(options: { enabled: boolean }): Promise<void>;
   updateMetadata(options: PlayerTrackMetadata): Promise<void>;
@@ -387,6 +388,10 @@ export interface EchoPlayerPluginInterface {
   addListener(
     eventName: 'trackAutoAdvanced',
     listener: (ev: TrackAutoAdvancedEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'audioSpec',
+    listener: (ev: AudioStreamSpecEvent) => void,
   ): Promise<PluginListenerHandle>;
   addListener(
     eventName: 'playbackRecovery',
@@ -1002,6 +1007,10 @@ export const echoPlayer = {
     if (isDesktopRuntime()) {
       return tauriPlayerBridge.getAudioSpec().catch(() => null);
     }
+    if (Capacitor.isNativePlatform()) {
+      const res = await EchoPlayerNative.getAudioSpec().catch(() => null);
+      return res && res.codec ? res : null;
+    }
     return null;
   },
   async updateMetadata(metadata: PlayerTrackMetadata) {
@@ -1197,6 +1206,10 @@ export const echoPlayer = {
   async onAudioSpec(cb: (ev: AudioStreamSpecEvent) => void): Promise<() => void> {
     if (isDesktopRuntime()) {
       return tauriPlayerBridge.onAudioSpec(cb);
+    }
+    if (Capacitor.isNativePlatform()) {
+      const h = await EchoPlayerNative.addListener('audioSpec', cb);
+      return () => void h.remove();
     }
     return () => {};
   },

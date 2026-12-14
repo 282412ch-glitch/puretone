@@ -1,5 +1,6 @@
 import type { AudioQuality, ParsedLyrics, PinnedSource, Song, UnblockCandidate } from '@/types/music';
 import type { NativeHttpRequestOptions, NativeHttpResponse } from '@/native/echoHttp';
+import type { WebAuthLoginOptions, WebAuthLoginResult } from '@/native/echoWebAuth';
 import type { TrackVariantStatus } from '@/native/echoPlayer';
 import type {
   AudioDownloadProgressEvent,
@@ -716,6 +717,10 @@ export interface MelunePluginContext {
   readonly crypto?: {
     md5Hex: (text: string) => string;
     aes128EcbHex: (plaintext: string, keyUtf8: string) => string;
+  };
+  readonly auth?: {
+    isWebLoginSupported: () => boolean;
+    openWebLogin: (options: WebAuthLoginOptions) => Promise<WebAuthLoginResult>;
   };
   readonly ui: {
     toast: (msg: string, durationMs?: number) => void;

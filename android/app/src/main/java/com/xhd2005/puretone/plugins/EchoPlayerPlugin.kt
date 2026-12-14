@@ -825,6 +825,25 @@ class EchoPlayerPlugin : Plugin(), PlayerBridgeListener {
     }
 
     @PluginMethod
+    fun getAudioSpec(call: PluginCall) {
+        val snap = EchoPlaybackService.activeService?.getLatestAudioSpec()
+        if (snap == null) {
+            call.resolve(JSObject())
+            return
+        }
+        call.resolve(
+            JSObject()
+                .put("codec", snap.codec)
+                .put("sampleRate", snap.sampleRate)
+                .put("bitDepth", snap.bitDepth)
+                .put("bitrateKbps", snap.bitrateKbps)
+                .put("channels", snap.channels)
+                .put("outputSampleRate", snap.outputSampleRate)
+                .put("trackSeq", snap.trackSeq),
+        )
+    }
+
+    @PluginMethod
     fun getLoudnessStats(call: PluginCall) {
         val svc = EchoPlaybackService.activeService
         if (svc == null) {
@@ -1237,5 +1256,27 @@ class EchoPlayerPlugin : Plugin(), PlayerBridgeListener {
     override fun onSleepTimerEnded(mode: String) {
         MainActivity.ensureWebViewAwakeForPlayback()
         notifyListeners("sleepTimerEnded", JSObject().put("mode", mode))
+    }
+
+    override fun onAudioSpec(
+        codec: String,
+        sampleRate: Int,
+        bitDepth: Int,
+        bitrateKbps: Int,
+        channels: Int,
+        outputSampleRate: Int,
+        trackSeq: Int,
+    ) {
+        notifyListeners(
+            "audioSpec",
+            JSObject()
+                .put("codec", codec)
+                .put("sampleRate", sampleRate)
+                .put("bitDepth", bitDepth)
+                .put("bitrateKbps", bitrateKbps)
+                .put("channels", channels)
+                .put("outputSampleRate", outputSampleRate)
+                .put("trackSeq", trackSeq),
+        )
     }
 }

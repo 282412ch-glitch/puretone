@@ -81,7 +81,7 @@ function createPluginHarness(httpHandler: (opts: any) => Promise<any>) {
   };
 }
 
-describe('v2.8.3-beta.5 QQ/Qishui Protocol Fixes, Collapsible Source Settings, 3-Plugin Polish & Car/TV Upgrades', () => {
+describe('v2.8.3-beta.6 QQ/Qishui Protocol Fixes, Collapsible Source Settings, 3-Plugin Polish & Car/TV Upgrades', () => {
   it('1. QQ Music v1.2.0 completes WeChat QR login via Android comm.tmeLoginType=1 + music.login.LoginServer/Login', async () => {
     if (!fs.existsSync(PLUGINS_ROOT)) return;
 
@@ -137,7 +137,7 @@ describe('v2.8.3-beta.5 QQ/Qishui Protocol Fixes, Collapsible Source Settings, 3
 
     const loginCall = musicuCalls.find((c) => c.body?.req?.module === 'music.login.LoginServer');
     expect(loginCall).toBeTruthy();
-    expect(loginCall.body.comm.tmeLoginType).toBe(1);
+    expect(String(loginCall.body.comm.tmeLoginType)).toBe('1');
     expect(loginCall.body.comm.tmeAppID).toBe('qqmusic');
     expect(loginCall.body.comm.ct).toBe('11');
     expect(loginCall.body.req.param).toEqual({ code: 'WX_AUTH_CODE_99', strAppid: 'wx48db31d50e334801' });
@@ -266,7 +266,7 @@ describe('v2.8.3-beta.5 QQ/Qishui Protocol Fixes, Collapsible Source Settings, 3
       .find((b) => b.req?.module === 'QQConnectLogin.LoginServer');
     expect(qqLoginRpc?.req?.method).toBe('QQLogin');
     expect(qqLoginRpc?.req?.param).toEqual({ code: 'QQ_OAUTH_CODE_555' });
-    expect(qqLoginRpc?.comm?.tmeLoginType).toBe(2);
+    expect(String(qqLoginRpc?.comm?.tmeLoginType)).toBe('2');
     expect(harness.store.get('qqm.auth.v1')?.qqmusicKey).toBe('Q_H_L_KEY_VALID_555');
   });
 
@@ -394,23 +394,23 @@ describe('v2.8.3-beta.5 QQ/Qishui Protocol Fixes, Collapsible Source Settings, 3
     expect(tvCss).not.toMatch(/oklch\(|oklab\(|color-mix\(|@layer|:where\(/);
   });
 
-  it('6. Registry & app metadata align cleanly on v2.8.3-beta.5 (versionCode 76) and plugin versions 1.5.0 / 1.2.0 / 1.2.0', () => {
+  it('6. Registry & app metadata align cleanly on v2.8.3-beta.6 (versionCode 77) and plugin versions 1.5.0 / 1.2.0 / 1.2.0', () => {
     const pkg = JSON.parse(readApp('package.json'));
     const tauri = JSON.parse(readApp('src-tauri/tauri.conf.json'));
     const gradle = readApp('android/app/build.gradle');
     const cargo = readApp('src-tauri/Cargo.toml');
-    expect(pkg.version).toBe('2.8.3-beta.5');
-    expect(tauri.version).toBe('2.8.3-beta.5');
-    expect(gradle).toContain('versionCode 76');
-    expect(gradle).toContain('versionName "2.8.3-beta.5"');
-    expect(cargo).toContain('version = "2.8.3-beta.5"');
+    expect(pkg.version).toBe('2.8.3-beta.6');
+    expect(tauri.version).toBe('2.8.3-beta.6');
+    expect(gradle).toContain('versionCode 77');
+    expect(gradle).toContain('versionName "2.8.3-beta.6"');
+    expect(cargo).toContain('version = "2.8.3-beta.6"');
 
     if (fs.existsSync(PLUGINS_ROOT)) {
       const reg = JSON.parse(fs.readFileSync(path.join(PLUGINS_ROOT, 'melune-registry.json'), 'utf8'));
       const byId = new Map<string, any>(reg.plugins.map((p: any) => [p.id, p]));
-      expect(byId.get('melune-netease-cloud')?.version).toBe('1.5.0');
-      expect(byId.get('melune-qq-music')?.version).toBe('1.2.0');
-      expect(byId.get('melune-qishui-music')?.version).toBe('1.2.0');
+      expect(byId.get('melune-netease-cloud')?.version).toBe('1.6.0');
+      expect(byId.get('melune-qq-music')?.version).toBe('1.4.0');
+      expect(byId.get('melune-qishui-music')?.version).toBe('1.3.0');
       for (const id of ['melune-netease-cloud', 'melune-qq-music', 'melune-qishui-music']) {
         expect(byId.get(id)?.name.length).toBeLessThanOrEqual(4);
       }

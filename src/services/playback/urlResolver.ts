@@ -12,6 +12,22 @@ export interface ResolvedStream {
   headers?: Record<string, string>;
   cacheKey?: string;
   availableQualities?: AudioQuality[];
+  qualityCapReason?: string;
+}
+
+const ORDERED_QUALITIES: readonly AudioQuality[] = ['128', '320', 'flac', 'high'];
+
+export function qualitiesUpTo(maxQuality: AudioQuality): AudioQuality[] {
+  const idx = ORDERED_QUALITIES.indexOf(maxQuality);
+  if (idx < 0) return ['128'];
+  return ORDERED_QUALITIES.slice(0, idx + 1);
+}
+
+export function formatQualityShortName(q: AudioQuality): string {
+  if (q === 'high') return '母带 Hi-Res';
+  if (q === 'flac') return '无损 FLAC';
+  if (q === '320') return '高品 320k';
+  return '标准 128k';
 }
 
 export interface ExtractedQualityHashes {
@@ -254,13 +270,34 @@ export function formatVerifiedQualityTag(
     .trim()
     .toLowerCase();
 
-  if (!ext && resolvedUrl) {
-    const m = /\.(flac|ogg|mp3|m4a|wav|aac)(?:\?|#|$)/i.exec(resolvedUrl);
-    if (m) ext = m[1].toLowerCase();
+  let urlExt = '';
+  if (resolvedUrl) {
+    const m = /\.(flac|ogg|mp3|m4a|wav|aac|alac|dsf|dff)(?:\?|#|$)/i.exec(resolvedUrl);
+    if (m) urlExt = m[1].toLowerCase();
+  }
+
+  // CRITICAL (Issue #22): `/v6/priv_url` returns an indexed `url[]` array where selecting
+  // the FLAC/Hi-Res slot can yield a `.flac` URL even though the top-level `body.extName`
+  // or `body.bitRate` still reflects the input 128k catalog hash (`mp3` / `128`).
+  // Always prioritize an explicit lossless URL extension over conflicting lossy body metadata,
+  // and conversely trust an explicit lossy URL extension when body metadata is empty/lossless.
+  const isUrlLossless = urlExt === 'flac' || urlExt === 'wav' || urlExt === 'alac' || urlExt === 'dsf' || urlExt === 'dff';
+  const isUrlLossy = urlExt === 'mp3' || urlExt === 'ogg' || urlExt === 'aac' || urlExt === 'm4a';
+  const bodyWasLossy = ext === 'mp3' || ext === 'ogg' || ext === 'aac' || ext === 'm4a';
+  if (isUrlLossless) {
+    ext = urlExt;
+    if (bodyWasLossy && bitRateKbps > 0 && bitRateKbps < 400) {
+      // Discard stale lossy bitrate belonging to the input hash rather than the selected lossless URL
+      bitRateKbps = 0;
+    }
+  } else if (isUrlLossy && (!ext || ext === 'flac' || ext === 'wav')) {
+    ext = urlExt;
+  } else if (!ext && urlExt) {
+    ext = urlExt;
   }
 
   // Infer honest bitrate from fileSize / duration when upstream omits bitRate
-  if (bitRateKbps <= 0) {
+  if (bitRateKbps <= 0 && !(isUrlLossless && bodyWasLossy)) {
     const fileSize = Number(
       body?.fileSize ??
         body?.filesize ??
@@ -291,7 +328,7 @@ export function formatVerifiedQualityTag(
     return { quality: '128', sourceTag: ext === 'ogg' ? 'OGG 128k' : '标准 128k' };
   }
 
-  if (ext === 'flac' || ext === 'wav') {
+  if (ext === 'flac' || ext === 'wav' || ext === 'alac' || ext === 'dsf' || ext === 'dff') {
     if (bitRateKbps >= 1100 || (bitRateKbps === 0 && fallbackQuality === 'high')) {
       return { quality: 'high', sourceTag: 'Hi-Res' };
     }
@@ -518,12 +555,15 @@ export async function resolvePlayableStream(
       song.resolvedQuality === 'high' ||
       /flac|wav|ape|alac|dsd|dsf|dff|hi-res|无损/i.test(rawTag) ||
       /\.(flac|wav|ape|alac|dsf|dff|dsd)(?:$|\?)/i.test(song.resolvedUrl || '');
+    const resolvedLocalQuality: AudioQuality = song.resolvedQuality || (isLossless ? 'flac' : '320');
     return {
       url: song.resolvedUrl!,
-      quality: song.resolvedQuality || (isLossless ? 'flac' : '320'),
+      quality: resolvedLocalQuality,
       sourceTag: rawTag || (isNas ? (isLossless ? 'PC 无损 NAS' : 'PC 曲库 NAS') : isLossless ? '本地无损 FLAC' : '本地音频'),
       isUnblocked: false,
       cacheKey: undefined,
+      availableQualities: [resolvedLocalQuality],
+      qualityCapReason: isNas ? 'PC 局域网无损直传（原始音质）' : '本地音频文件（原始音质）',
     };
   }
 
@@ -562,6 +602,8 @@ export async function resolvePlayableStream(
           sourceTag: '音乐云盘',
           isUnblocked: false,
           cacheKey: buildAudioCacheKey(song, verified.quality, '音乐云盘', false),
+          availableQualities: [verified.quality],
+          qualityCapReason: `音乐云盘原始文件（${formatQualityShortName(verified.quality)}）`,
         };
         setCachedResolvedStream(song, preferredQuality, cloudRes);
         return cloudRes;
@@ -581,6 +623,8 @@ export async function resolvePlayableStream(
           ...resolvedExt,
           isUnblocked: true,
           cacheKey: buildAudioCacheKey(song, resolvedExt.quality, resolvedExt.sourceTag, true),
+          availableQualities: qualitiesUpTo(resolvedExt.quality),
+          qualityCapReason: `当前为锁定音源「${resolvedExt.sourceTag || '扩展音源'}」 · 最高支持 ${formatQualityShortName(resolvedExt.quality)}`,
         };
         setCachedResolvedStream(song, preferredQuality, res);
         return res;
@@ -609,6 +653,8 @@ export async function resolvePlayableStream(
         ...originResolved,
         isUnblocked: true,
         cacheKey: buildAudioCacheKey(song, originResolved.quality, originResolved.sourceTag, true),
+        availableQualities: qualitiesUpTo(originResolved.quality),
+        qualityCapReason: `当前为「${originResolved.sourceTag || '扩展音源'}」 · 最高支持 ${formatQualityShortName(originResolved.quality)}`,
       };
       setCachedResolvedStream(song, preferredQuality, res);
       return res;
@@ -628,6 +674,8 @@ export async function resolvePlayableStream(
           ...preResolved,
           isUnblocked: true,
           cacheKey: buildAudioCacheKey(song, preResolved.quality, preResolved.sourceTag, true),
+          availableQualities: qualitiesUpTo(preResolved.quality),
+          qualityCapReason: `当前为「${preResolved.sourceTag || '扩展音源'}」 · 最高支持 ${formatQualityShortName(preResolved.quality)}`,
         };
         setCachedResolvedStream(song, preferredQuality, res);
         return res;
@@ -744,8 +792,35 @@ export async function resolvePlayableStream(
     const urlMetaOpts = { albumId: song.albumId, albumAudioId: song.mixSongId };
     const desiredRank = QUALITY_TIER_RANK[preferredQuality] || 1;
     let bestOfficial: ResolvedStream | null = null;
+    const probedTiers = new Set<AudioQuality>();
+    let sawBuyReject = false;
+
+    const finalizeOfficialQualities = (winner: ResolvedStream): ResolvedStream => {
+      const winRank = QUALITY_TIER_RANK[winner.quality] || 1;
+      const baseList = availableQualities?.length
+        ? Array.from(new Set<AudioQuality>([...availableQualities, winner.quality]))
+        : qualitiesUpTo(winner.quality);
+      // Prune higher tiers that were actually probed and rejected/unavailable for this account+track
+      const honestAvail = baseList.filter((q) => {
+        const r = QUALITY_TIER_RANK[q] || 1;
+        if (r <= winRank) return true;
+        return !probedTiers.has(q);
+      });
+      let capReason: string | undefined;
+      if (winRank < desiredRank) {
+        capReason = sawBuyReject
+          ? `该曲高音质需 VIP / 单曲权限 · 当前账号最高可播 ${formatQualityShortName(winner.quality)}`
+          : `当前曲目实测最高下发 ${formatQualityShortName(winner.quality)}`;
+      }
+      return {
+        ...winner,
+        availableQualities: honestAvail.length ? honestAvail : [winner.quality],
+        qualityCapReason: capReason,
+      };
+    };
 
     for (const attempt of attempts) {
+      probedTiers.add(attempt.label);
       try {
         const res = attempt.useNew
           ? await kugouApi.getSongUrlNew(attempt.hash, attempt.quality, { albumAudioId: song.mixSongId })
@@ -757,6 +832,7 @@ export async function resolvePlayableStream(
 
         // Intercept KuGou `fail_process: ['buy']` on higher-tier probes (returns 30s preview URL)
         if (hasBuyFailProcess(res?.body) && attempt.label !== '128') {
+          sawBuyReject = true;
           continue;
         }
 
@@ -774,6 +850,7 @@ export async function resolvePlayableStream(
           availableQualities: effectiveAvail,
         };
         if (trial) {
+          sawBuyReject = true;
           if (!fallbackTrial) fallbackTrial = candidate;
           continue;
         }
@@ -790,8 +867,9 @@ export async function resolvePlayableStream(
               .slice(attempts.indexOf(attempt) + 1)
               .some((rem) => (QUALITY_TIER_RANK[rem.label] || 1) > candRank);
           if (!remainingBetter) {
-            setCachedResolvedStream(song, preferredQuality, bestOfficial);
-            return bestOfficial;
+            const finalized = finalizeOfficialQualities(bestOfficial);
+            setCachedResolvedStream(song, preferredQuality, finalized);
+            return finalized;
           }
         }
       } catch {
@@ -800,8 +878,9 @@ export async function resolvePlayableStream(
     }
 
     if (bestOfficial) {
-      setCachedResolvedStream(song, preferredQuality, bestOfficial);
-      return bestOfficial;
+      const finalized = finalizeOfficialQualities(bestOfficial);
+      setCachedResolvedStream(song, preferredQuality, finalized);
+      return finalized;
     }
 
     // 1b. KuGou Concept Edition Official Favorite-Page Unlock (`ppage_id=356753938`, md3Music / EchoMusic parity):
@@ -823,7 +902,10 @@ export async function resolvePlayableStream(
           sourceTag: tag,
           isUnblocked: false,
           cacheKey: buildAudioCacheKey(song, verified.quality, tag, false),
-          availableQualities,
+          availableQualities: qualitiesUpTo(verified.quality),
+          qualityCapReason: song.isGray
+            ? `官方收藏解锁通道 · 当前最高 ${formatQualityShortName(verified.quality)}`
+            : undefined,
         };
         setCachedResolvedStream(song, preferredQuality, unlocked);
         return unlocked;
@@ -845,6 +927,8 @@ export async function resolvePlayableStream(
         ...resolvedExt,
         isUnblocked: true,
         cacheKey: buildAudioCacheKey(song, resolvedExt.quality, resolvedExt.sourceTag, true),
+        availableQualities: qualitiesUpTo(resolvedExt.quality),
+        qualityCapReason: `当前为解灰/外部音源「${resolvedExt.sourceTag || '扩展音源'}」 · 最高支持 ${formatQualityShortName(resolvedExt.quality)}`,
       };
       setCachedResolvedStream(song, preferredQuality, res);
       return res;
@@ -855,12 +939,22 @@ export async function resolvePlayableStream(
   if (!forcePluginFallback) {
     const offlineFallback = await tryResolveLocalCachedStream(song, preferredQuality);
     if (offlineFallback) {
-      return offlineFallback;
+      return {
+        ...offlineFallback,
+        availableQualities: [offlineFallback.quality],
+        qualityCapReason: `当前为离线缓存（${formatQualityShortName(offlineFallback.quality)}）`,
+      };
     }
   }
 
   if (fallbackTrial) {
-    return { ...fallbackTrial, sourceTag: '试听片段', cacheKey: undefined };
+    return {
+      ...fallbackTrial,
+      sourceTag: '试听片段',
+      cacheKey: undefined,
+      availableQualities: ['128'],
+      qualityCapReason: '当前仅可试听 30 秒片段，可开启解灰或切换其他音源',
+    };
   }
 
   throw new Error(

@@ -10,7 +10,7 @@ import { sanitizeAudioSourcePriority } from '@/stores/settings';
 const rootDir = resolve(__dirname, '..');
 const readSrc = (rel: string) => readFileSync(resolve(rootDir, rel), 'utf8');
 
-describe('v2.8.3-beta.5 Multi-Form-Factor & PC Dock Popover Polish', () => {
+describe('v2.8.3-beta.6 Multi-Form-Factor & PC Dock Popover Polish', () => {
   it('physically isolates ALL 4 desktop dock popovers outside .dt-player-dock optical-lens grid', () => {
     const dockVue = readSrc('src/desktop/DesktopPlayerDock.vue');
     const capsuleMarker = dockVue.indexOf('data-desktop-floating-dock-capsule');
@@ -143,7 +143,7 @@ describe('v2.8.3-beta.5 Multi-Form-Factor & PC Dock Popover Polish', () => {
     }
   });
 
-  it('prevents LoginDevicesSheet open flicker, styles 3 music-source plugins, and aligns v2.8.3-beta.5 metadata', () => {
+  it('prevents LoginDevicesSheet open flicker, styles 3 music-source plugins, and aligns v2.8.3-beta.6 metadata', () => {
     const devSheet = readSrc('src/components/LoginDevicesSheet.vue');
     expect(devSheet).toContain('<Transition name="dev-sheet-modal" appear>');
     expect(devSheet).toContain('min-h-[46vh]');
@@ -163,11 +163,11 @@ describe('v2.8.3-beta.5 Multi-Form-Factor & PC Dock Popover Polish', () => {
     const tauri = JSON.parse(readSrc('src-tauri/tauri.conf.json'));
     const gradle = readSrc('android/app/build.gradle');
     const cargo = readSrc('src-tauri/Cargo.toml');
-    expect(pkg.version).toBe('2.8.3-beta.5');
-    expect(tauri.version).toBe('2.8.3-beta.5');
-    expect(gradle).toContain('versionCode 76');
-    expect(gradle).toContain('versionName "2.8.3-beta.5"');
-    expect(cargo).toContain('version = "2.8.3-beta.5"');
+    expect(pkg.version).toBe('2.8.3-beta.6');
+    expect(tauri.version).toBe('2.8.3-beta.6');
+    expect(gradle).toContain('versionCode 77');
+    expect(gradle).toContain('versionName "2.8.3-beta.6"');
+    expect(cargo).toContain('version = "2.8.3-beta.6"');
   });
 
   it('wires multi-source search pills, free-order + origin-first routing, qr-card imageUrl, and keeps Home strictly pure', () => {

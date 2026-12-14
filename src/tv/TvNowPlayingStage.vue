@@ -163,12 +163,20 @@ function onStageWindowKeydown(ev: KeyboardEvent) {
   armIdleScreensaverTimer();
 }
 
-function switchTvQuality(q: AudioQuality, label: string) {
-  settings.quality = q;
-  ui.showToast(`已切换音质：${label}`);
-  if (player.currentSong) {
-    void player.retryCurrentPlayback();
-  }
+const displayedTvQuality = computed<AudioQuality>(() =>
+  player.currentSong && player.activeStreamQuality ? player.activeStreamQuality : settings.quality,
+);
+
+function isTvQualityAvailable(q: AudioQuality): boolean {
+  if (!player.currentSong) return true;
+  const avail = player.availableQualities;
+  if (!avail || avail.length === 0) return true;
+  return avail.includes(q);
+}
+
+function switchTvQuality(q: AudioQuality) {
+  if (!isTvQualityAvailable(q)) return;
+  player.selectQualityForCurrentTrack(q);
 }
 
 function switchTvEq(id: Exclude<EqPresetId, 'custom'>, label: string) {
@@ -752,13 +760,17 @@ onUnmounted(() => {
                     v-for="q in tvQuickQualities"
                     :key="q.id"
                     type="button"
-                    class="tv-btn-glass tv-focusable"
-                    :class="{ '!bg-white !text-[#090a0f]': settings.quality === q.id }"
+                    class="tv-btn-glass tv-focusable disabled:opacity-35 disabled:cursor-not-allowed"
+                    :class="{ '!bg-white !text-[#090a0f]': displayedTvQuality === q.id && isTvQualityAvailable(q.id) }"
+                    :disabled="!isTvQualityAvailable(q.id)"
                     data-tv-focusable
-                    @click="switchTvQuality(q.id, q.label)"
+                    @click="switchTvQuality(q.id)"
                   >
                     {{ q.label }}
                   </button>
+                </div>
+                <div v-if="player.qualityCapReason" class="text-[11.5px] text-white/55">
+                  {{ player.qualityCapReason }}
                 </div>
               </div>
 
