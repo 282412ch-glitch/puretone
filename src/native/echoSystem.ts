@@ -672,7 +672,7 @@ export const echoSystem = {
       return tauriSystemBridge.getLaunchFlags().catch(() => ({
         openNowPlaying: false,
         pendingDeepLink: '',
-        versionName: '2.8.3-beta.8',
+        versionName: '2.8.3',
         versionCode: 74,
       }));
     }
@@ -680,9 +680,9 @@ export const echoSystem = {
       return EchoSystemNative.getLaunchFlags();
     }
     if (isDesktopUiMode()) {
-      return { openNowPlaying: false, pendingDeepLink: '', versionName: '2.8.3-beta.8', versionCode: 79 };
+      return { openNowPlaying: false, pendingDeepLink: '', versionName: '2.8.3', versionCode: 80 };
     }
-    return { openNowPlaying: false, pendingDeepLink: '', versionName: '2.8.3-beta.8', versionCode: 79 };
+    return { openNowPlaying: false, pendingDeepLink: '', versionName: '2.8.3', versionCode: 80 };
   },
 
   async checkNotificationPermission(): Promise<{ granted: boolean; systemEnabled: boolean; runtimeGranted: boolean }> {

@@ -15,13 +15,13 @@
 </p>
 
 <p align="center">
-  专为 <strong>Windows PC</strong> 与 <strong>Android 手机 / 平板</strong> 打造的液态玻璃开源音乐客户端（兼容酷狗概念版曲库与多账号，纯端侧无广告、双端独立原生音频引擎）。<em>音乐终会停止，余音却可以绵延。</em>
+  专为 <strong>Windows PC</strong> 与 <strong>Android 手机 / 平板 / 车机 / TV</strong>（单一通用 APK 自动适配）打造的液态玻璃开源音乐客户端（兼容酷狗概念版曲库与多账号，支持私人云盘与多音源扩展，纯端侧无广告、双端独立原生音频引擎）。<em>音乐终会停止，余音却可以绵延。</em>
 </p>
 
 <p align="center">
   🌐 <a href="https://melune.eu.cc/"><strong>官方网站</strong></a> ·
-  📱 <a href="https://github.com/HaydenXue/puretone/releases/latest"><strong>下载 Android（APK）</strong></a> ·
-  💻 <a href="https://github.com/HaydenXue/puretone/releases/tag/desktop-v2.8.1"><strong>下载 Windows PC（~5 MB）</strong></a> ·
+  📱 <a href="https://github.com/HaydenXue/puretone/releases/latest"><strong>下载 Android（全形态 APK）</strong></a> ·
+  💻 <a href="https://github.com/HaydenXue/puretone/releases/tag/desktop-v2.8.3"><strong>下载 Windows PC（~5 MB）</strong></a> ·
   🧩 <a href="https://github.com/HaydenXue/melune-plugins">官方插件源</a> ·
   💬 <a href="https://github.com/HaydenXue/puretone/discussions">社区讨论</a> ·
   🐛 <a href="https://github.com/HaydenXue/puretone/issues">反馈建议</a>
@@ -30,7 +30,7 @@
 <p align="center">
   <a href="https://github.com/HaydenXue/puretone/stargazers"><img src="https://img.shields.io/github/stars/HaydenXue/puretone?style=flat&logo=github&color=f59e0b&label=Stars" alt="GitHub Stars" /></a>
   <a href="https://github.com/HaydenXue/puretone/releases/latest"><img src="https://img.shields.io/github/v/release/HaydenXue/puretone?label=Android&color=3456be" alt="Android Latest Release" /></a>
-  <a href="https://github.com/HaydenXue/puretone/releases/tag/desktop-v2.8.1"><img src="https://img.shields.io/badge/Desktop-v2.8.1-3456be?logo=windows" alt="Desktop v2.8.1 Release" /></a>
+  <a href="https://github.com/HaydenXue/puretone/releases/tag/desktop-v2.8.3"><img src="https://img.shields.io/badge/Desktop-v2.8.3-3456be?logo=windows" alt="Desktop v2.8.3 Release" /></a>
   <a href="https://github.com/HaydenXue/puretone/actions/workflows/android-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HaydenXue/puretone/android-build.yml?branch=main&label=Android%20CI" alt="Android CI" /></a>
   <a href="https://github.com/HaydenXue/puretone/actions/workflows/desktop-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HaydenXue/puretone/desktop-build.yml?branch=main&label=Desktop%20CI" alt="Desktop CI" /></a>
   <img src="https://img.shields.io/badge/Platform-Android%2010~17%20%7C%20Windows%20x64-brightgreen" alt="Android & Windows x64" />
@@ -196,7 +196,7 @@
 
 - **官方网站**：[melune.eu.cc](https://melune.eu.cc/) · **作者**：Hayden Xue（[@HaydenXue](https://github.com/HaydenXue)）
 - **Android 正式版**：[GitHub Releases (Latest)](https://github.com/HaydenXue/puretone/releases/latest) · [更新日志](CHANGELOG.md)
-- **Windows PC 正式版**：[desktop-v2.8.1](https://github.com/HaydenXue/puretone/releases/tag/desktop-v2.8.1) · [桌面端更新日志](CHANGELOG-DESKTOP.md)
+- **Windows PC 正式版**：[desktop-v2.8.3](https://github.com/HaydenXue/puretone/releases/tag/desktop-v2.8.3) · [桌面端更新日志](CHANGELOG-DESKTOP.md)
 - **参与贡献 & 交流**：[GitHub Discussions](https://github.com/HaydenXue/puretone/discussions) · [GitHub Issues](https://github.com/HaydenXue/puretone/issues) · [贡献指南](CONTRIBUTING.md)
 
 ## 📄 合规与免责声明

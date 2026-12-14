@@ -15,13 +15,13 @@
 </p>
 
 <p align="center">
-  A minimalist, Liquid Glass open-source music client for <strong>Windows PC</strong> &amp; <strong>Android phones / tablets</strong> (compatible with KuGou Concept catalog &amp; multi-account sync, pure on-device, ad-free, with independent native audio engines). <em>Music fades in time, yet echoes linger on.</em>
+  A minimalist, Liquid Glass open-source music client for <strong>Windows PC</strong> &amp; <strong>Android phones / tablets / car head units / Android TV</strong> (single universal APK with auto form-factor detection, private cloud disk, multi-source extensions, pure on-device, ad-free, independent native audio engines). <em>Music fades in time, yet echoes linger on.</em>
 </p>
 
 <p align="center">
   🌐 <a href="https://melune.eu.cc/"><strong>Website</strong></a> ·
-  📱 <a href="https://github.com/HaydenXue/puretone/releases/latest"><strong>Download Android (APK)</strong></a> ·
-  💻 <a href="https://github.com/HaydenXue/puretone/releases/tag/desktop-v2.8.1"><strong>Download Windows PC (~5 MB)</strong></a> ·
+  📱 <a href="https://github.com/HaydenXue/puretone/releases/latest"><strong>Download Android (Universal APK)</strong></a> ·
+  💻 <a href="https://github.com/HaydenXue/puretone/releases/tag/desktop-v2.8.3"><strong>Download Windows PC (~5 MB)</strong></a> ·
   🧩 <a href="https://github.com/HaydenXue/melune-plugins">Plugins Registry</a> ·
   💬 <a href="https://github.com/HaydenXue/puretone/discussions">Discussions</a> ·
   🐛 <a href="https://github.com/HaydenXue/puretone/issues">Issues</a>
@@ -30,7 +30,7 @@
 <p align="center">
   <a href="https://github.com/HaydenXue/puretone/stargazers"><img src="https://img.shields.io/github/stars/HaydenXue/puretone?style=flat&logo=github&color=f59e0b&label=Stars" alt="GitHub Stars" /></a>
   <a href="https://github.com/HaydenXue/puretone/releases/latest"><img src="https://img.shields.io/github/v/release/HaydenXue/puretone?label=Android&color=3456be" alt="Android Latest Release" /></a>
-  <a href="https://github.com/HaydenXue/puretone/releases/tag/desktop-v2.8.1"><img src="https://img.shields.io/badge/Desktop-v2.8.1-3456be?logo=windows" alt="Desktop v2.8.1 Release" /></a>
+  <a href="https://github.com/HaydenXue/puretone/releases/tag/desktop-v2.8.3"><img src="https://img.shields.io/badge/Desktop-v2.8.3-3456be?logo=windows" alt="Desktop v2.8.3 Release" /></a>
   <a href="https://github.com/HaydenXue/puretone/actions/workflows/android-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HaydenXue/puretone/android-build.yml?branch=main&label=Android%20CI" alt="Android CI" /></a>
   <a href="https://github.com/HaydenXue/puretone/actions/workflows/desktop-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HaydenXue/puretone/desktop-build.yml?label=Desktop%20CI" alt="Desktop CI" /></a>
   <img src="https://img.shields.io/badge/Platform-Android%2010~17%20%7C%20Windows%20x64-brightgreen" alt="Android & Windows x64" />
@@ -182,7 +182,7 @@ Core remains clean and compliant; optional extensions live in [**`HaydenXue/melu
 
 - **Official Website**: [melune.eu.cc](https://melune.eu.cc/) · **Author**: Hayden Xue ([@HaydenXue](https://github.com/HaydenXue))
 - **Android Stable**: [GitHub Releases (Latest)](https://github.com/HaydenXue/puretone/releases/latest) · [Changelog](CHANGELOG.md)
-- **Windows PC Stable**: [desktop-v2.8.1](https://github.com/HaydenXue/puretone/releases/tag/desktop-v2.8.1) · [Desktop Changelog](CHANGELOG-DESKTOP.md)
+- **Windows PC Stable**: [desktop-v2.8.3](https://github.com/HaydenXue/puretone/releases/tag/desktop-v2.8.3) · [Desktop Changelog](CHANGELOG-DESKTOP.md)
 - **Community & Contributing**: [Discussions](https://github.com/HaydenXue/puretone/discussions) · [Issues](https://github.com/HaydenXue/puretone/issues) · [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## 📄 Disclaimer & Compliance

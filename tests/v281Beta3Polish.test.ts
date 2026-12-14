@@ -196,12 +196,12 @@ describe('MELUNE v2.8.1-beta.3 — Dual-Platform Android & PC Full Polish Regres
     const tauriConf = JSON.parse(read('src-tauri/tauri.conf.json'));
     const cargo = read('src-tauri/Cargo.toml');
 
-    expect(pkg.version).toBe('2.8.3-beta.8');
-    expect(gradle).toContain('versionCode 79');
-    expect(gradle).toContain('versionName "2.8.3-beta.8"');
-    expect(tauriConf.version).toBe('2.8.3-beta.8');
-    expect(cargo).toContain('version = "2.8.3-beta.8"');
-    expect(FALLBACK_APP_VERSION).toBe('2.8.3-beta.8');
+    expect(pkg.version).toBe('2.8.3');
+    expect(gradle).toContain('versionCode 80');
+    expect(gradle).toContain('versionName "2.8.3"');
+    expect(tauriConf.version).toBe('2.8.3');
+    expect(cargo).toContain('version = "2.8.3"');
+    expect(FALLBACK_APP_VERSION).toBe('2.8.3');
     expect(compareSemver('2.8.1', '2.8.1-beta.2')).toBeGreaterThan(0);
   });
 });
