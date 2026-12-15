@@ -13,6 +13,7 @@ import { echoSystem } from '@/native/echoSystem';
 import { usePlaylistsStore } from '@/stores/playlists';
 import { useSettingsStore } from '@/stores/settings';
 import { useI18n } from '@/i18n';
+import { isMacDesktopRuntime } from '@/platform/runtime';
 import { useDesktopStore } from './desktopState';
 
 const SEARCH_HISTORY_KEY = 'search.history.v1';
@@ -23,6 +24,7 @@ const playlistsStore = usePlaylistsStore();
 const settings = useSettingsStore();
 const desktop = useDesktopStore();
 const { t } = useI18n();
+const isMac = computed(() => desktop.windowState.platform === 'macos' || isMacDesktopRuntime());
 
 const inputRef = ref<HTMLInputElement | null>(null);
 const containerRef = ref<HTMLElement | null>(null);
@@ -206,7 +208,7 @@ onUnmounted(() => {
         v-else
         class="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-medium text-[var(--text-tertiary)] bg-[var(--dt-canvas-solid)]/65 border border-[var(--dt-hairline)] leading-none select-none shrink-0"
       >
-        Ctrl K
+        {{ isMac ? '⌘ K' : 'Ctrl K' }}
       </kbd>
     </div>
 

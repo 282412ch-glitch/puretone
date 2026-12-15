@@ -1,0 +1,272 @@
+name: Desktop macOS Build
+
+on:
+  push:
+    tags: ['macos-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional tag name for dry-run packaging (e.g. macos-v2.8.5-beta.1)'
+        required: false
+        default: ''
+
+jobs:
+  build-macos:
+    runs-on: macos-14
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository with KuGouMusicApi submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust stable toolchain (Apple Silicon + Intel)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust Cargo Cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Frontend Typecheck & Unit Tests
+        run: |
+          pnpm typecheck
+          pnpm test
+
+      - name: Rust Native Audio, Menu Bar & Storage Unit Tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build MELUNE macOS Apple Silicon (arm64) App Bundle
+        run: npx --yes @tauri-apps/cli@2 build --config src-tauri/tauri.macos.conf.json --target aarch64-apple-darwin --bundles app
+
+      - name: Build MELUNE macOS Intel (x86_64) App Bundle
+        run: npx --yes @tauri-apps/cli@2 build --config src-tauri/tauri.macos.conf.json --target x86_64-apple-darwin --bundles app
+
+      - name: Assemble Ad-Hoc Signed macOS DMGs (arm64 + x64) + SHA256 + Manifest
+        id: package_release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            RAW_TAG="${{ github.ref_name }}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            RAW_TAG="${{ inputs.tag }}"
+          else
+            RAW_TAG="macos-v2.8.5-beta.1-dryrun"
+          fi
+
+          VER="${RAW_TAG#macos-v}"
+          VER="${VER#v}"
+          if [[ "$VER" == *-* ]]; then
+            IS_PRE="true"
+            CHANNEL="beta"
+          else
+            IS_PRE="false"
+            CHANNEL="stable"
+          fi
+          PUB_DATE="$(date -u +%Y-%m-%d)"
+
+          OUT_DIR="$PWD/dist-macos-release"
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR"
+
+          package_dmg() {
+            local target_triple="$1"
+            local arch_label="$2"
+            local app_src="src-tauri/target/${target_triple}/release/bundle/macos/MELUNE.app"
+            if [[ ! -d "$app_src" ]]; then
+              echo "ERROR: Missing app bundle at $app_src" >&2
+              exit 1
+            fi
+
+            local stage_dir="$OUT_DIR/stage-${arch_label}"
+            rm -rf "$stage_dir"
+            mkdir -p "$stage_dir"
+            cp -R "$app_src" "$stage_dir/MELUNE.app"
+
+            # Explicit ad-hoc code signature for Apple Silicon & modern macOS Gatekeeper consistency
+            codesign --force --deep --sign - "$stage_dir/MELUNE.app"
+
+            ln -s /Applications "$stage_dir/Applications"
+            cat > "$stage_dir/首次打开说明.txt" <<'EOF'
+          弥音 · MELUNE for macOS (开源免费版)
+          ============================================================
+          1. 请将 MELUNE.app 拖入「Applications（应用程序）」文件夹。
+          2. 由于本软件为免费开源项目且未购买每年 $99 苹果商业公证证书，
+             若 macOS 提示“已损坏”或“无法验证开发者”，请在「终端」执行一次：
+                xattr -cr /Applications/MELUNE.app
+             随后双击即可永久正常启动。
+          EOF
+
+            local dmg_name="MELUNE-v${VER}-macOS-${arch_label}.dmg"
+            local dmg_path="$OUT_DIR/${dmg_name}"
+            hdiutil create \
+              -volname "MELUNE v${VER}" \
+              -srcfolder "$stage_dir" \
+              -ov \
+              -format UDZO \
+              "$dmg_path"
+            rm -rf "$stage_dir"
+          }
+
+          package_dmg "aarch64-apple-darwin" "arm64"
+          package_dmg "x86_64-apple-darwin" "x64"
+
+          ARM64_NAME="MELUNE-v${VER}-macOS-arm64.dmg"
+          X64_NAME="MELUNE-v${VER}-macOS-x64.dmg"
+          ARM64_PATH="$OUT_DIR/$ARM64_NAME"
+          X64_PATH="$OUT_DIR/$X64_NAME"
+
+          ARM64_SHA="$(shasum -a 256 "$ARM64_PATH" | awk '{print $1}')"
+          ARM64_SIZE="$(stat -f%z "$ARM64_PATH")"
+          X64_SHA="$(shasum -a 256 "$X64_PATH" | awk '{print $1}')"
+          X64_SIZE="$(stat -f%z "$X64_PATH")"
+
+          ARM64_MB="$(awk "BEGIN {printf \"%.2f\", ${ARM64_SIZE}/1048576}")"
+          X64_MB="$(awk "BEGIN {printf \"%.2f\", ${X64_SIZE}/1048576}")"
+
+          cat > "$OUT_DIR/SHA256SUMS.txt" <<EOF
+          ${ARM64_SHA}  ${ARM64_NAME}  (${ARM64_MB} MB)
+          ${X64_SHA}  ${X64_NAME}  (${X64_MB} MB)
+          EOF
+
+          cat > "$OUT_DIR/release-notes.md" <<EOF
+          ### 弥音 · MELUNE macOS ${RAW_TAG}（Apple Silicon arm64 + Intel x64 原生液态玻璃版）
+
+          - **原生 Apple Music Tahoe 窗口美学**：无边框 Overlay 沉浸顶栏、原生红黄绿交通灯、macOS \`NSVisualEffectMaterial::HudWindow\` 液态毛玻璃与 Apple Metal 高饱和通透质感。
+          - **macOS 顶部菜单栏实时歌词**：状态栏自动展示当前播放逐句歌词（刘海屏自适应截断），左键点击即呼出顶部下拉式 Liquid Glass 控制面板，并支持在设置中随时开关。
+          - **完整 macOS 原生菜单与 ⌘ 快捷键**：补齐 App / 编辑（\`⌘C/V/X/A/Z\` 彻底可用）/ 播放控制 / 窗口菜单栏，支持 Dock 图标点击恢复主窗口与独立 \`.dmg\` 挂载更新通道（\`macos-beta.json\` / \`macos-latest.json\`）。
+          - **全栈能力对等**：Rust 原生双 Deck 无损解码、10 段 EQ、空间音频卷积、私人音乐云盘、独立匿名 WKWebView 官方网页登录、MELUNE Connect 2.0 局域网无缝接力与跨端 NAS 曲库。
+
+          #### 首次安装与开源自签说明（免费开源 · 零商业证书）
+          1. Apple Silicon（M1/M2/M3/M4）请下载 \`${ARM64_NAME}\`；Intel Mac 请下载 \`${X64_NAME}\`。
+          2. 打开 \`.dmg\` 将 **MELUNE.app** 拖入「应用程序（Applications）」。
+          3. 如遇 macOS Gatekeeper 提示“无法验证开发者”或“文件已损坏”，在「终端」执行一次以下命令即可永久放行：
+             \`\`\`bash
+             xattr -cr /Applications/MELUNE.app
+             \`\`\`
+          EOF
+
+          REPO="${{ github.repository }}"
+          export VER RAW_TAG CHANNEL IS_PRE PUB_DATE REPO
+          export ARM64_NAME ARM64_SIZE ARM64_SHA X64_NAME X64_SIZE X64_SHA OUT_DIR
+
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const outDir = process.env.OUT_DIR;
+            const ver = process.env.VER;
+            const tag = process.env.RAW_TAG;
+            const repo = process.env.REPO;
+            const isPre = process.env.IS_PRE === "true";
+            const notes = fs.readFileSync(path.join(outDir, "release-notes.md"), "utf8").trim();
+            const manifest = {
+              version: ver,
+              tag,
+              platform: "macos",
+              channel: process.env.CHANNEL,
+              prerelease: isPre,
+              title: isPre ? `弥音 · MELUNE macOS v${ver} (Beta)` : `弥音 · MELUNE macOS v${ver}`,
+              publishedAt: process.env.PUB_DATE,
+              releaseNotes: notes,
+              htmlUrl: `https://github.com/${repo}/releases/tag/${tag}`,
+              installerFileName: process.env.ARM64_NAME,
+              installerSizeBytes: Number(process.env.ARM64_SIZE),
+              installerSha256: process.env.ARM64_SHA,
+              installerDownloadUrl: `https://github.com/${repo}/releases/download/${tag}/${process.env.ARM64_NAME}`,
+              arm64FileName: process.env.ARM64_NAME,
+              arm64SizeBytes: Number(process.env.ARM64_SIZE),
+              arm64Sha256: process.env.ARM64_SHA,
+              arm64DownloadUrl: `https://github.com/${repo}/releases/download/${tag}/${process.env.ARM64_NAME}`,
+              x64FileName: process.env.X64_NAME,
+              x64SizeBytes: Number(process.env.X64_SIZE),
+              x64Sha256: process.env.X64_SHA,
+              x64DownloadUrl: `https://github.com/${repo}/releases/download/${tag}/${process.env.X64_NAME}`
+            };
+            const json = JSON.stringify(manifest, null, 2) + "\n";
+            fs.writeFileSync(path.join(outDir, "macos-beta.json"), json, "utf8");
+            if (!isPre) {
+              fs.writeFileSync(path.join(outDir, "macos-latest.json"), json, "utf8");
+            }
+          '
+
+          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
+          echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
+          cat "$OUT_DIR/macos-beta.json"
+
+      - name: Upload macOS Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MELUNE-Desktop-macOS-Universal
+          path: |
+            dist-macos-release/MELUNE-*.dmg
+            dist-macos-release/SHA256SUMS.txt
+            dist-macos-release/macos-*.json
+          retention-days: 30
+
+      - name: Create GitHub Release on macos-v* Tag
+        if: startsWith(github.ref, 'refs/tags/macos-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "弥音 · MELUNE macOS ${{ steps.package_release.outputs.tag }}"
+          body_path: dist-macos-release/release-notes.md
+          prerelease: ${{ steps.package_release.outputs.prerelease == 'true' }}
+          make_latest: false
+          files: |
+            dist-macos-release/MELUNE-*.dmg
+            dist-macos-release/SHA256SUMS.txt
+            dist-macos-release/macos-*.json
+
+      - name: Publish Isolated macOS Manifest to updates Branch & Purge jsDelivr CDN
+        if: startsWith(github.ref, 'refs/tags/macos-v')
+        shell: bash
+        run: |
+          TAG="${{ steps.package_release.outputs.tag }}"
+          CHANNEL="${{ steps.package_release.outputs.channel }}"
+          TMP_DIR=$(mktemp -d)
+          REMOTE_URL="https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          if git clone --depth 1 --branch updates "$REMOTE_URL" "$TMP_DIR" 2>/dev/null; then
+            echo "Cloned existing updates branch cleanly (preserving Android/Windows/iOS manifests)."
+          else
+            mkdir -p "$TMP_DIR"
+            git -C "$TMP_DIR" init -b updates
+            git -C "$TMP_DIR" remote add origin "$REMOTE_URL"
+          fi
+          cp dist-macos-release/macos-beta.json "$TMP_DIR/macos-beta.json"
+          if [ -f dist-macos-release/macos-latest.json ]; then
+            cp dist-macos-release/macos-latest.json "$TMP_DIR/macos-latest.json"
+          fi
+          cd "$TMP_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add macos-beta.json
+          if [ -f macos-latest.json ]; then
+            git add macos-latest.json
+          fi
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(updates): publish macos ${CHANNEL} manifest for ${TAG}"
+            git push origin HEAD:updates
+          fi
+          curl -fsSL "https://purge.jsdelivr.net/gh/${{ github.repository }}@updates/macos-beta.json" || true
+          if [ -f macos-latest.json ]; then
+            curl -fsSL "https://purge.jsdelivr.net/gh/${{ github.repository }}@updates/macos-latest.json" || true
+          fi

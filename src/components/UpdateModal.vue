@@ -9,6 +9,7 @@ import iconShieldCheck from '@iconify/icons-tabler/shield-check';
 import { useUiStore } from '@/stores/ui';
 import { useI18n } from '@/i18n';
 import { echoSystem } from '@/native/echoSystem';
+import { isIosUiMode } from '@/platform/runtime';
 import { formatBytes, skipUpdateVersion } from '@/services/update/updateService';
 import PureToneMark from './PureToneMark.vue';
 import ChangelogCardView from './ChangelogCardView.vue';
@@ -16,6 +17,7 @@ import ChangelogCardView from './ChangelogCardView.vue';
 const ui = useUiStore();
 const { t } = useI18n();
 const info = computed(() => ui.updateReleaseInfo);
+const isIos = computed(() => isIosUiMode());
 
 const downloading = ref(false);
 const cancelling = ref(false);
@@ -109,6 +111,14 @@ async function handleDownloadInstall() {
   if (!info.value || downloading.value) return;
   echoSystem.haptic('medium');
   errorText.value = '';
+
+  // iOS prohibits in-app .ipa self-installation: open the verified CDN / GitHub Release link cleanly in Safari
+  if (isIos.value || info.value.platform === 'ios') {
+    const targetUrl = info.value.downloadCandidates?.[0]?.url || info.value.apkUrl || info.value.htmlUrl;
+    await echoSystem.openExternalUrl(targetUrl);
+    ui.showToast('已在 Safari 打开最新 iOS .ipa，可用巨魔 / AltStore / SideStore 安装', 3400);
+    return;
+  }
 
   const candidates = info.value.downloadCandidates?.length
     ? info.value.downloadCandidates
@@ -269,7 +279,15 @@ async function handleSkip() {
             @click="handleDownloadInstall"
           >
             <Icon :icon="iconDownload" class="w-4.5 h-4.5 mr-2" />
-            <span>{{ downloading ? t('update.downloading', { pct: progressPct }) : t('update.downloadNow') }}</span>
+            <span>
+              {{
+                isIos || info.platform === 'ios'
+                  ? '在 Safari 获取最新 iOS .ipa（巨魔 / 自签）'
+                  : downloading
+                    ? t('update.downloading', { pct: progressPct })
+                    : t('update.downloadNow')
+              }}
+            </span>
           </button>
 
           <div class="grid grid-cols-2 gap-2">

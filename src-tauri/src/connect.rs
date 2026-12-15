@@ -1419,7 +1419,7 @@ async fn handle_http_connection(
                     "token": token,
                     "deviceId": info.device_id,
                     "deviceName": info.device_name,
-                    "platform": "windows",
+                    "platform": if cfg!(target_os = "macos") { "macos" } else { "windows" },
                 }),
             )
             .await;
@@ -1467,7 +1467,7 @@ async fn handle_http_connection(
                     "token": token,
                     "deviceId": info.device_id,
                     "deviceName": info.device_name,
-                    "platform": "windows",
+                    "platform": if cfg!(target_os = "macos") { "macos" } else { "windows" },
                 }),
             )
             .await;
@@ -1524,7 +1524,7 @@ async fn handle_http_connection(
                 "ok": true,
                 "deviceId": state.device_id,
                 "deviceName": device_name,
-                "platform": "windows",
+                "platform": if cfg!(target_os = "macos") { "macos" } else { "windows" },
                 "playback": snap,
                 "nasTrackCount": state.nas_tracks.len(),
             }),

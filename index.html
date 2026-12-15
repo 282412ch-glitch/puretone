@@ -10,6 +10,135 @@
     <meta id="ml-theme-color" name="theme-color" content="#ffffff" />
     <title>弥音 · MELUNE</title>
     <script>
+      /* Synchronous pre-ESM Chromium 55-84 polyfill guard (runs BEFORE any module/legacy script) */
+      (function () {
+        var g = typeof window !== 'undefined' ? window : typeof self !== 'undefined' ? self : this;
+        try { if (typeof g.globalThis === 'undefined') g.globalThis = g; } catch (e) {}
+        if (typeof Object.hasOwn !== 'function') {
+          Object.hasOwn = function (o, p) { return Object.prototype.hasOwnProperty.call(o, p); };
+        }
+        if (typeof Object.fromEntries !== 'function') {
+          Object.fromEntries = function (entries) {
+            var res = {};
+            if (!entries) return res;
+            for (var i = 0; i < entries.length; i++) {
+              var pair = entries[i];
+              if (pair && pair.length >= 2) res[pair[0]] = pair[1];
+            }
+            return res;
+          };
+        }
+        if (typeof Array.prototype.flat !== 'function') {
+          Array.prototype.flat = function (d) {
+            var depth = d === undefined ? 1 : Number(d) || 0;
+            var out = [];
+            (function walk(arr, cur) {
+              for (var i = 0; i < arr.length; i++) {
+                if (Array.isArray(arr[i]) && cur > 0) walk(arr[i], cur - 1);
+                else if (i in arr) out.push(arr[i]);
+              }
+            })(this, depth);
+            return out;
+          };
+        }
+        if (typeof Array.prototype.flatMap !== 'function') {
+          Array.prototype.flatMap = function (fn, thisArg) {
+            return Array.prototype.map.call(this, fn, thisArg).flat(1);
+          };
+        }
+        if (typeof Array.prototype.at !== 'function') {
+          Array.prototype.at = function (n) {
+            var k = Math.trunc(Number(n)) || 0;
+            if (k < 0) k += this.length;
+            return k < 0 || k >= this.length ? undefined : this[k];
+          };
+        }
+        if (typeof String.prototype.at !== 'function') {
+          String.prototype.at = function (n) {
+            var k = Math.trunc(Number(n)) || 0;
+            if (k < 0) k += this.length;
+            return k < 0 || k >= this.length ? undefined : this.charAt(k);
+          };
+        }
+        if (typeof String.prototype.replaceAll !== 'function') {
+          String.prototype.replaceAll = function (search, rep) {
+            if (search instanceof RegExp) return this.replace(search, rep);
+            return String(this).split(String(search)).join(String(rep));
+          };
+        }
+        if (typeof String.prototype.trimStart !== 'function') {
+          String.prototype.trimStart = function () { return this.replace(/^\s+/, ''); };
+        }
+        if (typeof String.prototype.trimEnd !== 'function') {
+          String.prototype.trimEnd = function () { return this.replace(/\s+$/, ''); };
+        }
+        if (typeof Promise !== 'undefined') {
+          if (typeof Promise.prototype.finally !== 'function') {
+            Promise.prototype.finally = function (cb) {
+              var C = this.constructor;
+              return this.then(
+                function (v) { return C.resolve(cb && cb()).then(function () { return v; }); },
+                function (r) { return C.resolve(cb && cb()).then(function () { throw r; }); }
+              );
+            };
+          }
+          if (typeof Promise.allSettled !== 'function') {
+            Promise.allSettled = function (list) {
+              return Promise.all(Array.prototype.slice.call(list || []).map(function (p) {
+                return Promise.resolve(p).then(
+                  function (value) { return { status: 'fulfilled', value: value }; },
+                  function (reason) { return { status: 'rejected', reason: reason }; }
+                );
+              }));
+            };
+          }
+        }
+        if (typeof g.queueMicrotask !== 'function') {
+          g.queueMicrotask = function (cb) { Promise.resolve().then(cb); };
+        }
+        if (typeof g.AbortController === 'undefined') {
+          g.AbortController = function () {
+            this.signal = { aborted: false, addEventListener: function () {}, removeEventListener: function () {} };
+            this.abort = function () { this.signal.aborted = true; };
+          };
+        }
+        if (typeof g.ResizeObserver === 'undefined') {
+          g.ResizeObserver = function () {
+            this.observe = function () {};
+            this.unobserve = function () {};
+            this.disconnect = function () {};
+          };
+        }
+        if (typeof g.IntersectionObserver === 'undefined') {
+          g.IntersectionObserver = function () {
+            this.observe = function () {};
+            this.unobserve = function () {};
+            this.disconnect = function () {};
+          };
+        }
+        if (typeof Element !== 'undefined' && typeof Element.prototype.replaceChildren !== 'function') {
+          Element.prototype.replaceChildren = function () {
+            while (this.firstChild) this.removeChild(this.firstChild);
+            for (var i = 0; i < arguments.length; i++) {
+              var node = arguments[i];
+              this.appendChild(typeof node === 'string' ? document.createTextNode(node) : node);
+            }
+          };
+        }
+        if (typeof g.structuredClone !== 'function') {
+          g.structuredClone = function (v) { return JSON.parse(JSON.stringify(v)); };
+        }
+        if (g.crypto && typeof g.crypto.randomUUID !== 'function') {
+          g.crypto.randomUUID = function () {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+              var r = (Math.random() * 16) | 0;
+              return (c === 'x' ? r : (r & 3) | 8).toString(16);
+            });
+          };
+        }
+      })();
+    </script>
+    <script>
       (function () {
         try {
           var mode = localStorage.getItem('melune.theme.fast') || 'system';

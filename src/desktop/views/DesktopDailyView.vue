@@ -12,6 +12,7 @@ import { useAccountsStore } from '@/stores/accounts';
 import { useNetworkStore } from '@/stores/network';
 import { usePlayerStore } from '@/stores/player';
 import { useI18n } from '@/i18n';
+import { useDailyDislike } from '@/composables/useDailyDislike';
 import DesktopPlaylistHero from '../DesktopPlaylistHero.vue';
 import DesktopSongTable from '../DesktopSongTable.vue';
 
@@ -21,6 +22,7 @@ const accounts = useAccountsStore();
 const network = useNetworkStore();
 const player = usePlayerStore();
 const { t, effectiveLocale } = useI18n();
+const dailyDislike = useDailyDislike();
 
 const scrollRef = ref<HTMLElement | null>(null);
 const songs = ref<Song[]>([]);
@@ -44,12 +46,13 @@ const heroCovers = computed(() =>
 );
 
 async function loadDaily(forceRefresh = false) {
+  await dailyDislike.ensureDislikedLoaded();
   const uid = accounts.activeAccount?.userid || '';
   loadError.value = false;
   if (!forceRefresh && uid && !songs.value.length) {
     const cached = await readDailyRecommendSnapshot(uid);
     if (cached?.length) {
-      songs.value = cached;
+      songs.value = dailyDislike.filterDailySongs(cached);
       loading.value = false;
     }
   }
@@ -57,7 +60,7 @@ async function loadDaily(forceRefresh = false) {
   try {
     const fresh = await kugouApi.getEverydayRecommend();
     if (fresh.length > 0) {
-      songs.value = fresh;
+      songs.value = dailyDislike.filterDailySongs(fresh);
       if (uid) void writeDailyRecommendSnapshot(uid, fresh);
     } else if (!songs.value.length) {
       loadError.value = true;
@@ -67,6 +70,11 @@ async function loadDaily(forceRefresh = false) {
   } finally {
     loading.value = false;
   }
+}
+
+async function onDislikeSong(song: Song) {
+  songs.value = songs.value.filter((s) => !(s.id === song.id && s.hash === song.hash));
+  await dailyDislike.markNotInterested(song);
 }
 
 function shufflePlay() {
@@ -126,7 +134,9 @@ watch(
         :songs="songs"
         :scroll-container="scrollRef"
         :empty-text="t('desktop.table.empty')"
+        :show-dislike="true"
         @play="(_, idx) => player.playQueue(songs, idx)"
+        @dislike="onDislikeSong"
       />
     </div>
   </div>

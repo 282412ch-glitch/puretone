@@ -7,11 +7,19 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https',
     cleartext: false,
+    errorPath: 'webview-legacy-rescue.html',
   },
   android: {
     allowMixedContent: false,
     backgroundColor: '#0B1336',
     webContentsDebuggingEnabled: false,
+  },
+  ios: {
+    contentInset: 'never',
+    allowsLinkPreview: false,
+    scrollEnabled: false,
+    backgroundColor: '#0B1336',
+    preferredContentMode: 'mobile',
   },
 };
 

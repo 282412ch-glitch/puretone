@@ -18,6 +18,7 @@ export default defineConfig({
       : [
           legacy({
             targets: ['chrome >= 55', 'android >= 6'],
+            modernTargets: 'chrome >= 61',
             renderLegacyChunks: true,
             modernPolyfills: true,
           }),
@@ -46,8 +47,8 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    target: ['es2020', 'chrome80'],
-    cssTarget: 'chrome80',
+    target: ['es2015', 'chrome61'],
+    cssTarget: 'chrome61',
     commonjsOptions: {
       include: [/node_modules/, /server[\\/]/],
       transformMixedEsModules: true,

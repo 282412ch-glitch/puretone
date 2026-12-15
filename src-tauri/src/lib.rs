@@ -129,6 +129,7 @@ pub struct DesktopAppState {
     pub tray_hint_emitted: AtomicBool,
     pub mini_mode: AtomicBool,
     pub lyrics_locked: AtomicBool,
+    pub menubar_lyrics_enabled: AtomicBool,
     pub audio_cache_dir: PathBuf,
     saved_geometry: Mutex<Option<SavedWindowGeometry>>,
     pub pending_deep_link: Mutex<Option<String>>,
@@ -143,6 +144,7 @@ impl DesktopAppState {
             tray_hint_emitted: AtomicBool::new(false),
             mini_mode: AtomicBool::new(false),
             lyrics_locked: AtomicBool::new(false),
+            menubar_lyrics_enabled: AtomicBool::new(true),
             audio_cache_dir,
             saved_geometry: Mutex::new(None),
             pending_deep_link: Mutex::new(None),
@@ -418,7 +420,7 @@ fn echo_sys_launch_flags(
         pending_deep_link: deep,
         pending_open_plugin_id: None,
         version_name: app.package_info().version.to_string(),
-        version_code: 40,
+        version_code: 82,
     }
 }
 
@@ -1157,6 +1159,168 @@ fn echo_sys_set_close_to_tray(desktop: State<'_, DesktopAppState>, enabled: bool
     desktop.close_to_tray.store(enabled, Ordering::Relaxed);
 }
 
+/// Formats a compact, notch-safe macOS Menu Bar live lyric title (<= 24 chars, empty when paused).
+pub fn format_menubar_lyric_title(text: &str, playing: bool) -> String {
+    if !playing {
+        return String::new();
+    }
+    let clean: String = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim()
+        .to_string();
+    if clean.is_empty() {
+        return String::new();
+    }
+    const MAX_CHARS: usize = 24;
+    let count = clean.chars().count();
+    let body = if count > MAX_CHARS {
+        let mut truncated: String = clean.chars().take(MAX_CHARS - 1).collect();
+        truncated.push('…');
+        truncated
+    } else {
+        clean
+    };
+    format!("♪ {body}")
+}
+
+fn apply_macos_menubar_title(app: &AppHandle, title: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(tray) = app.tray_by_id("melune-tray") {
+            let _ = tray.set_title(if title.is_empty() { None } else { Some(title) });
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, title);
+    }
+}
+
+#[tauri::command]
+fn echo_sys_set_menubar_lyrics_enabled(
+    app: AppHandle,
+    desktop: State<'_, DesktopAppState>,
+    enabled: bool,
+) {
+    desktop.menubar_lyrics_enabled.store(enabled, Ordering::Relaxed);
+    if !enabled {
+        apply_macos_menubar_title(&app, "");
+    }
+}
+
+#[tauri::command]
+fn echo_sys_update_menubar_lyric(
+    app: AppHandle,
+    desktop: State<'_, DesktopAppState>,
+    text: String,
+    playing: bool,
+) {
+    if !desktop.menubar_lyrics_enabled.load(Ordering::Relaxed) {
+        apply_macos_menubar_title(&app, "");
+        return;
+    }
+    let formatted = format_menubar_lyric_title(&text, playing);
+    apply_macos_menubar_title(&app, &formatted);
+}
+
+#[cfg(target_os = "macos")]
+fn setup_macos_native_menu(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+
+    let prefs_item = MenuItemBuilder::with_id("mac_preferences", "偏好设置…")
+        .accelerator("CmdOrCtrl+,")
+        .build(app)?;
+    let app_submenu = SubmenuBuilder::new(app, "MELUNE")
+        .item(&PredefinedMenuItem::about(app, Some("关于弥音 · MELUNE"), None)?)
+        .separator()
+        .item(&prefs_item)
+        .separator()
+        .item(&PredefinedMenuItem::hide(app, Some("隐藏弥音"))?)
+        .item(&PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?)
+        .item(&PredefinedMenuItem::show_all(app, Some("全部显示"))?)
+        .separator()
+        .item(&PredefinedMenuItem::quit(app, Some("退出弥音"))?)
+        .build()?;
+
+    let edit_submenu = SubmenuBuilder::new(app, "编辑")
+        .item(&PredefinedMenuItem::undo(app, Some("撤销"))?)
+        .item(&PredefinedMenuItem::redo(app, Some("重做"))?)
+        .separator()
+        .item(&PredefinedMenuItem::cut(app, Some("剪切"))?)
+        .item(&PredefinedMenuItem::copy(app, Some("拷贝"))?)
+        .item(&PredefinedMenuItem::paste(app, Some("粘贴"))?)
+        .item(&PredefinedMenuItem::select_all(app, Some("全选"))?)
+        .build()?;
+
+    let play_toggle = MenuItemBuilder::with_id("mac_play_toggle", "播放 / 暂停").build(app)?;
+    let play_prev = MenuItemBuilder::with_id("mac_prev_track", "上一首")
+        .accelerator("CmdOrCtrl+Left")
+        .build(app)?;
+    let play_next = MenuItemBuilder::with_id("mac_next_track", "下一首")
+        .accelerator("CmdOrCtrl+Right")
+        .build(app)?;
+    let playback_submenu = SubmenuBuilder::new(app, "播放控制")
+        .item(&play_toggle)
+        .item(&play_prev)
+        .item(&play_next)
+        .build()?;
+
+    let window_submenu = SubmenuBuilder::new(app, "窗口")
+        .item(&PredefinedMenuItem::minimize(app, Some("最小化"))?)
+        .item(&PredefinedMenuItem::fullscreen(app, Some("进入全屏幕"))?)
+        .separator()
+        .item(&PredefinedMenuItem::close_window(app, Some("关闭窗口"))?)
+        .build()?;
+
+    let menu = MenuBuilder::new(app)
+        .items(&[&app_submenu, &edit_submenu, &playback_submenu, &window_submenu])
+        .build()?;
+    app.set_menu(menu)?;
+
+    app.on_menu_event(|app_handle, event| match event.id().as_ref() {
+        "mac_preferences" => {
+            if let Some(win) = app_handle.get_webview_window("main") {
+                let _ = win.show();
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+            let _ = app_handle.emit("echo-sys://open-settings", serde_json::json!({}));
+        }
+        "mac_play_toggle" => {
+            let _ = app_handle.emit(
+                "echo-player://media-command",
+                MediaCommandEvent {
+                    command: "play".to_string(),
+                    position_ms: None,
+                },
+            );
+        }
+        "mac_prev_track" => {
+            let _ = app_handle.emit(
+                "echo-player://media-command",
+                MediaCommandEvent {
+                    command: "previous".to_string(),
+                    position_ms: None,
+                },
+            );
+        }
+        "mac_next_track" => {
+            let _ = app_handle.emit(
+                "echo-player://media-command",
+                MediaCommandEvent {
+                    command: "next".to_string(),
+                    position_ms: None,
+                },
+            );
+        }
+        _ => {}
+    });
+
+    Ok(())
+}
+
 #[tauri::command]
 async fn echo_sys_exit_app(app: AppHandle) {
     exit_app_cleanly(&app);
@@ -1171,17 +1335,27 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
+                position,
                 ..
             } => {
-                let app = tray.app_handle();
-                hide_tray_menu_internal(app);
-                if let Some(win) = app.get_webview_window("main") {
-                    if win.is_visible().unwrap_or(false) {
-                        let _ = win.set_focus();
-                    } else {
-                        let _ = win.show();
-                        let _ = win.unminimize();
-                        let _ = win.set_focus();
+                let app = tray.app_handle().clone();
+                #[cfg(target_os = "macos")]
+                {
+                    // Native macOS Menu Bar convention: left-click opens the Liquid Glass console below the bar
+                    toggle_tray_menu_at(&app, position);
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    let _ = position;
+                    hide_tray_menu_internal(&app);
+                    if let Some(win) = app.get_webview_window("main") {
+                        if win.is_visible().unwrap_or(false) {
+                            let _ = win.set_focus();
+                        } else {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
                     }
                 }
             }
@@ -1308,6 +1482,11 @@ pub fn run() {
                     None,
                     Some(16.0),
                 );
+            }
+
+            #[cfg(target_os = "macos")]
+            {
+                let _ = setup_macos_native_menu(&handle);
             }
 
             let _ = setup_tray(&handle);
@@ -1473,15 +1652,33 @@ pub fn run() {
             echo_sys_tray_action,
             echo_sys_set_theme,
             echo_sys_set_close_to_tray,
+            echo_sys_set_menubar_lyrics_enabled,
+            echo_sys_update_menubar_lyric,
             echo_sys_exit_app,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running MELUNE desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building MELUNE desktop application")
+        .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = event
+            {
+                if let Some(win) = app_handle.get_webview_window("main") {
+                    let _ = win.show();
+                    let _ = win.unminimize();
+                    let _ = win.set_focus();
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app_handle, event);
+        });
 }
 
 #[cfg(test)]
 mod tray_tests {
-    use super::compute_tray_menu_position;
+    use super::{compute_tray_menu_position, format_menubar_lyric_title};
 
     #[test]
     fn tray_menu_positions_above_bottom_taskbar_and_clamps_within_monitor() {
@@ -1492,8 +1689,20 @@ mod tray_tests {
         assert!(y < 1060.0 - 414.0);
         assert!(y >= 8.0);
 
-        // Top taskbar click -> flips below cursor so menu never clips off top edge
+        // Top macOS menu bar click -> flips below cursor so menu never clips off top edge
         let (_tx, ty) = compute_tray_menu_position(1800.0, 22.0, 0.0, 0.0, 1920.0, 1080.0, 312.0, 414.0);
         assert!(ty >= 30.0 && ty <= 1080.0 - 414.0 - 8.0);
+    }
+
+    #[test]
+    fn menubar_lyric_title_formats_and_truncates_cjk_cleanly() {
+        assert_eq!(format_menubar_lyric_title("覆盖你来的那条街", false), "");
+        assert_eq!(format_menubar_lyric_title("   ", true), "");
+        assert_eq!(format_menubar_lyric_title("覆盖你来的那条街", true), "♪ 覆盖你来的那条街");
+        let long = "这是一句非常长非常长的中文歌词测试用来验证刘海屏菜单栏自动截断逻辑";
+        let formatted = format_menubar_lyric_title(long, true);
+        assert!(formatted.starts_with("♪ "));
+        assert!(formatted.ends_with('…'));
+        assert!(formatted.chars().count() <= 26);
     }
 }

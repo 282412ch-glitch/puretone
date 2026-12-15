@@ -18,6 +18,7 @@ import iconX from '@iconify/icons-tabler/x';
 import iconCheck from '@iconify/icons-tabler/check';
 import iconChecks from '@iconify/icons-tabler/checks';
 import iconTrash from '@iconify/icons-tabler/trash';
+import iconThumbDown from '@iconify/icons-tabler/thumb-down';
 import iconDevices from '@iconify/icons-tabler/devices';
 import type { PlaylistActionContext, Song } from '@/types/music';
 import { openAlbumFromSong, openArtistProfileFromSong } from '@/services/playback/artistNavigation';
@@ -53,6 +54,7 @@ const props = withDefaults(
     emptyText?: string;
     showRankMedal?: boolean;
     showLocateFab?: boolean;
+    showDislike?: boolean;
     scrollContainer?: HTMLElement | null;
     sortPersistKey?: string;
   }>(),
@@ -69,6 +71,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   play: [song: Song, index: number];
+  dislike: [song: Song];
 }>();
 
 const router = useRouter();
@@ -897,6 +900,17 @@ defineExpose({
               @click.stop="quickDownload(entry.song)"
             >
               <Icon :icon="iconDownload" class="w-4 h-4" />
+            </button>
+
+            <button
+              v-if="showDislike"
+              type="button"
+              class="w-7 h-7 rounded-full border-0 bg-transparent hover:bg-[var(--bg-subtle)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+              title="不感兴趣（同步酷狗减少推荐）"
+              data-row-quick-dislike
+              @click.stop="emit('dislike', entry.song)"
+            >
+              <Icon :icon="iconThumbDown" class="w-4 h-4" />
             </button>
 
             <button

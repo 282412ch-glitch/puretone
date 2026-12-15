@@ -437,15 +437,102 @@ export function injectMathFunctionFallbacks(css: string): string {
 }
 
 /**
+ * Extracts initial values from Tailwind v4 `@property --tw-* { initial-value: ... }` rules
+ * and appends a `:root,*,::before,::after{...}` fallback so Chromium 55-84 (pre-@property)
+ * never drops Tailwind v4 transforms, rings, shadows, or gradients!
+ */
+export function emitAtPropertyFallbacks(css: string): string {
+  const vars: string[] = [];
+  const seen = new Set<string>();
+  const re = /@property\s+(--[a-zA-Z0-9_-]+)\s*\{([^}]*)\}/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(css)) !== null) {
+    const name = m[1];
+    const body = m[2];
+    if (seen.has(name)) continue;
+    const initMatch = body.match(/initial-value\s*:\s*([^;]+?)\s*(?:;|$)/i);
+    if (initMatch && initMatch[1].trim()) {
+      seen.add(name);
+      vars.push(`${name}:${initMatch[1].trim()}`);
+    }
+  }
+  if (!vars.length) return css;
+  return `:root,*,::before,::after{${vars.join(';')}}\n${css}`;
+}
+
+/**
+ * Unwraps simple `:is(...)` selectors emitted by Tailwind v4 for Chromium 55-87 compatibility.
+ */
+export function unwrapIsSelectors(css: string): string {
+  let out = css;
+  let safety = 0;
+  while (out.includes(':is(') && safety < 200) {
+    safety += 1;
+    const idx = out.indexOf(':is(');
+    if (idx < 0) break;
+    let depth = 0;
+    let close = -1;
+    for (let i = idx + 3; i < out.length; i += 1) {
+      if (out[i] === '(') depth += 1;
+      else if (out[i] === ')') {
+        depth -= 1;
+        if (depth === 0) {
+          close = i;
+          break;
+        }
+      }
+    }
+    if (close < 0) break;
+    const inner = out.slice(idx + 4, close).trim();
+    out = `${out.slice(0, idx)}${inner}${out.slice(close + 1)}`;
+  }
+  return out;
+}
+
+/**
+ * Prepends legacy-safe fallback declarations before CSS Color 5 `color-mix(in ..., <base> <pct>%, transparent)`
+ * so Chromium 55-110 TV/Car WebViews never drop backgrounds, borders, or text colors completely.
+ */
+export function injectColorMixFallbacks(css: string): string {
+  return css.replace(
+    /([{;])(background-color|border-color|color|fill|stroke)\s*:\s*(color-mix\(\s*in\s+[a-z0-9-]+\s*,\s*([^,()]+(?:\([^)]*\))?)\s+(\d+(?:\.\d+)?)%\s*,\s*transparent\s*\))(?=[;}])/gi,
+    (_m, sep: string, prop: string, fullMix: string, rawBase: string, pctStr: string) => {
+      const base = rawBase.trim();
+      const alpha = Math.max(0.04, Math.min(1, Number(pctStr) / 100));
+      let fallback = '';
+      const rgbMatch = base.match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i);
+      const hex6Match = base.match(/^#([0-9a-f]{6})$/i);
+      const hex3Match = base.match(/^#([0-9a-f]{3})$/i);
+      if (rgbMatch) {
+        fallback = `rgba(${rgbMatch[1]},${rgbMatch[2]},${rgbMatch[3]},${Number(alpha.toFixed(3))})`;
+      } else if (hex6Match) {
+        const h = hex6Match[1];
+        fallback = `rgba(${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)},${Number(alpha.toFixed(3))})`;
+      } else if (hex3Match) {
+        const h = hex3Match[1];
+        fallback = `rgba(${parseInt(h[0] + h[0], 16)},${parseInt(h[1] + h[1], 16)},${parseInt(h[2] + h[2], 16)},${Number(alpha.toFixed(3))})`;
+      } else if (/^var\(--/i.test(base) && alpha >= 0.45) {
+        fallback = base;
+      }
+      if (!fallback) return _m;
+      return `${sep}${prop}:${fallback};${prop}:${fullMix}`;
+    },
+  );
+}
+
+/**
  * Complete build-time CSS compatibility pipeline targeting Android 6-17 WebView (Chromium 55+).
  */
 export function transformCssForLegacyWebView(css: string): string {
   let out = unwrapCssLayers(css);
   out = unwrapWhereSelectors(out);
+  out = unwrapIsSelectors(out);
   out = convertOkColorsToSrgb(out);
   out = stripGradientColorInterpolation(out);
   out = downlevelLayoutAndTransforms(out);
+  out = injectColorMixFallbacks(out);
   out = injectMathFunctionFallbacks(out);
+  out = emitAtPropertyFallbacks(out);
   return out;
 }
 

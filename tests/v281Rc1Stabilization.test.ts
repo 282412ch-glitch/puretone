@@ -104,7 +104,7 @@ describe('MELUNE v2.8.1-rc.1 Flagship Stabilization & 3-Platform Self-Consistenc
     expect(lanKt).toContain('X-Melune-Client-Playback');
 
     const connectRs = readText('src-tauri/src/connect.rs');
-    expect(connectRs).toContain('"platform": "windows"');
+    expect(connectRs).toContain('"platform": if cfg!(target_os = "macos") { "macos" } else { "windows" }');
     expect(connectRs).toContain('.get("x-file-name")');
     expect(connectRs).toContain('pub auto_play: bool');
 

@@ -1,0 +1,226 @@
+name: iOS Unsigned IPA Build
+
+on:
+  push:
+    tags: ['ios-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional tag name for dry-run packaging (e.g. ios-v2.8.5-beta.1)'
+        required: false
+        default: ''
+
+jobs:
+  build-ios:
+    runs-on: macos-14
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository with KuGouMusicApi submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Frontend Typecheck & Unit Tests
+        run: |
+          pnpm typecheck
+          pnpm test
+
+      - name: Build Production Web Bundle
+        run: pnpm build
+
+      - name: Sync Capacitor iOS Project & Install CocoaPods
+        run: |
+          npx cap sync ios
+          cd ios/App
+          pod install --repo-update
+
+      - name: Compile Pure-Swift MELUNE iOS Release Bundle (Unsigned arm64)
+        run: |
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath ios/build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            EXPANDED_CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package Unsigned IPA + SHA256 + Isolated iOS Manifest
+        id: package_release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            RAW_TAG="${{ github.ref_name }}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            RAW_TAG="${{ inputs.tag }}"
+          else
+            RAW_TAG="ios-v2.8.5-beta.1-dryrun"
+          fi
+
+          VER="${RAW_TAG#ios-v}"
+          VER="${VER#v}"
+          if [[ "$VER" == *-* ]]; then
+            IS_PRE="true"
+            CHANNEL="beta"
+          else
+            IS_PRE="false"
+            CHANNEL="stable"
+          fi
+          PUB_DATE="$(date -u +%Y-%m-%d)"
+
+          APP_DIR="$PWD/ios/build/Build/Products/Release-iphoneos/App.app"
+          if [[ ! -d "$APP_DIR" ]]; then
+            echo "ERROR: Built App.app not found at $APP_DIR" >&2
+            exit 1
+          fi
+
+          OUT_DIR="$PWD/dist-ios-release"
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR/stage/Payload"
+          cp -R "$APP_DIR" "$OUT_DIR/stage/Payload/App.app"
+          find "$OUT_DIR/stage/Payload" -name ".DS_Store" -delete
+
+          IPA_NAME="MELUNE-v${VER}-iOS-Unsigned.ipa"
+          IPA_PATH="$OUT_DIR/$IPA_NAME"
+          (cd "$OUT_DIR/stage" && zip -qry -9 "$IPA_PATH" Payload)
+          rm -rf "$OUT_DIR/stage"
+
+          IPA_SHA="$(shasum -a 256 "$IPA_PATH" | awk '{print $1}')"
+          IPA_SIZE="$(stat -f%z "$IPA_PATH")"
+          IPA_MB="$(awk "BEGIN {printf \"%.2f\", ${IPA_SIZE}/1048576}")"
+
+          echo "${IPA_SHA}  ${IPA_NAME}  (${IPA_MB} MB)" > "$OUT_DIR/SHA256SUMS.txt"
+
+          cat > "$OUT_DIR/release-notes.md" <<EOF
+          ### 弥音 · MELUNE iOS ${RAW_TAG}（纯 Swift 原生旗舰无损版 · iOS 15.0+）
+
+          - **纯 Swift 双 Deck \`AVAudioEngine\` + \`Accelerate/vDSP\` 音频内核**：硬件解码无损 FLAC / ALAC / WAV / MP3 / AAC，内置 10 段参数均衡器（31Hz–16kHz）、实时 Mid-Side 人声消除（保留低频鼓点）、空间音频混响、真正等功率双 Deck 交叉淡入淡出与 0ms 无缝切歌、实时 16 段 FFT 频谱与 LRU 磁盘缓存。
+          - **Apple 生态独占高定体验**：
+            - **iOS 画中画悬浮歌词（PiP）**：基于 \`AVPictureInPictureController + AVSampleBufferDisplayLayer\`，切换任意 App 均可保持双语液态玻璃悬浮歌词与切歌控制。
+            - **AirPlay 2 隔空投屏与音频路由**：内置原生 \`AVRoutePickerView\`，一键投送 HomePod / AirPods / 蓝牙音响；完整接入锁屏、灵动岛、控制中心与 CarPlay 播控。
+            - **Apple Metal 120Hz ProMotion 光学液态玻璃**：默认开启真高饱和折射玻璃与 CoreHaptics 线性触觉反馈。
+          - **全端功能完整对等**：URLSession 零跨域直连、官方白名单 WKWebView 网页安全登录（支持网易云 / QQ / 汽水音源插件）、Keychain 加密账号与 SQLite3 快照缓存、无损离线下载直存 iOS「文件」App（\`Documents/MELUNE\`）并自动内嵌 ID3v2.3 / FLAC 封面与歌词、私人云盘切片上传、听歌识曲与 MELUNE Connect 2.0 局域网主机（Bonjour \`_melune._tcp\`）。
+
+          #### 安装指南（标准未签名 \`.ipa\`）
+          - **TrollStore（巨魔商店）**：下载 \`${IPA_NAME}\` 后直接导入永久安装。
+          - **AltStore / SideStore / Sideloadly / 爱思助手 / 个人开发者自签**：导入 \`${IPA_NAME}\` 使用您的 Apple ID 自签安装即可（无需越狱）。
+          EOF
+
+          REPO="${{ github.repository }}"
+          export VER RAW_TAG CHANNEL IS_PRE PUB_DATE REPO IPA_NAME IPA_SIZE IPA_SHA OUT_DIR
+
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const outDir = process.env.OUT_DIR;
+            const ver = process.env.VER;
+            const tag = process.env.RAW_TAG;
+            const repo = process.env.REPO;
+            const isPre = process.env.IS_PRE === "true";
+            const notes = fs.readFileSync(path.join(outDir, "release-notes.md"), "utf8").trim();
+            const manifest = {
+              version: ver,
+              tag,
+              platform: "ios",
+              channel: process.env.CHANNEL,
+              prerelease: isPre,
+              title: isPre ? `弥音 · MELUNE iOS v${ver} (Beta)` : `弥音 · MELUNE iOS v${ver}`,
+              publishedAt: process.env.PUB_DATE,
+              releaseNotes: notes,
+              htmlUrl: `https://github.com/${repo}/releases/tag/${tag}`,
+              ipaFileName: process.env.IPA_NAME,
+              ipaSizeBytes: Number(process.env.IPA_SIZE),
+              ipaSha256: process.env.IPA_SHA,
+              ipaDownloadUrl: `https://github.com/${repo}/releases/download/${tag}/${process.env.IPA_NAME}`
+            };
+            const json = JSON.stringify(manifest, null, 2) + "\n";
+            fs.writeFileSync(path.join(outDir, "ios-beta.json"), json, "utf8");
+            if (!isPre) {
+              fs.writeFileSync(path.join(outDir, "ios-latest.json"), json, "utf8");
+            }
+          '
+
+          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
+          echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
+          cat "$OUT_DIR/ios-beta.json"
+
+      - name: Upload iOS Unsigned IPA Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MELUNE-iOS-Unsigned-IPA
+          path: |
+            dist-ios-release/MELUNE-*.ipa
+            dist-ios-release/SHA256SUMS.txt
+            dist-ios-release/ios-*.json
+          retention-days: 30
+
+      - name: Create GitHub Release on ios-v* Tag
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "弥音 · MELUNE iOS ${{ steps.package_release.outputs.tag }}"
+          body_path: dist-ios-release/release-notes.md
+          prerelease: ${{ steps.package_release.outputs.prerelease == 'true' }}
+          make_latest: false
+          files: |
+            dist-ios-release/MELUNE-*.ipa
+            dist-ios-release/SHA256SUMS.txt
+            dist-ios-release/ios-*.json
+
+      - name: Publish Isolated iOS Manifest to updates Branch & Purge jsDelivr CDN
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        shell: bash
+        run: |
+          TAG="${{ steps.package_release.outputs.tag }}"
+          CHANNEL="${{ steps.package_release.outputs.channel }}"
+          TMP_DIR=$(mktemp -d)
+          REMOTE_URL="https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          if git clone --depth 1 --branch updates "$REMOTE_URL" "$TMP_DIR" 2>/dev/null; then
+            echo "Cloned existing updates branch cleanly (preserving Android/Windows/macOS manifests)."
+          else
+            mkdir -p "$TMP_DIR"
+            git -C "$TMP_DIR" init -b updates
+            git -C "$TMP_DIR" remote add origin "$REMOTE_URL"
+          fi
+          cp dist-ios-release/ios-beta.json "$TMP_DIR/ios-beta.json"
+          if [ -f dist-ios-release/ios-latest.json ]; then
+            cp dist-ios-release/ios-latest.json "$TMP_DIR/ios-latest.json"
+          fi
+          cd "$TMP_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ios-beta.json
+          if [ -f ios-latest.json ]; then
+            git add ios-latest.json
+          fi
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(updates): publish ios ${CHANNEL} manifest for ${TAG}"
+            git push origin HEAD:updates
+          fi
+          curl -fsSL "https://purge.jsdelivr.net/gh/${{ github.repository }}@updates/ios-beta.json" || true
+          if [ -f ios-latest.json ]; then
+            curl -fsSL "https://purge.jsdelivr.net/gh/${{ github.repository }}@updates/ios-latest.json" || true
+          fi

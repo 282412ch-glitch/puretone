@@ -1,4 +1,5 @@
 import { onMounted, onUnmounted } from 'vue';
+import { isMacDesktopRuntime } from '@/platform/runtime';
 
 export type DesktopShortcutActionId =
   | 'togglePlay'
@@ -105,11 +106,14 @@ export function matchesShortcutCombo(e: KeyLikeEvent, combo: string): boolean {
   return eventMain.toLowerCase() === mainToken.toLowerCase();
 }
 
-export function formatComboDisplay(combo: string): string {
+export function formatComboDisplay(combo: string, isMac = isMacDesktopRuntime()): string {
   const clean = String(combo || '').trim();
   if (!clean) return '';
   const mapToken = (tok: string): string => {
-    if (tok === 'Mod' || tok === 'Ctrl') return 'Ctrl';
+    if (tok === 'Mod') return isMac ? '⌘' : 'Ctrl';
+    if (tok === 'Ctrl') return isMac ? '⌃' : 'Ctrl';
+    if (tok === 'Alt') return isMac ? '⌥' : 'Alt';
+    if (tok === 'Shift') return isMac ? '⇧' : 'Shift';
     if (tok === 'ArrowLeft') return '←';
     if (tok === 'ArrowRight') return '→';
     if (tok === 'ArrowUp') return '↑';

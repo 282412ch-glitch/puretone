@@ -4,6 +4,15 @@ import { createPinia } from 'pinia';
 import App from './App.vue';
 import router from './router';
 import './styles/apple-music.css';
+import './styles/apple-native-glass.css';
+import { isApplePlatform, isIosUiMode, isMacDesktopRuntime } from '@/platform/runtime';
+
+if (typeof document !== 'undefined') {
+  const rootEl = document.documentElement;
+  if (isApplePlatform()) rootEl.classList.add('is-apple-platform');
+  if (isIosUiMode()) rootEl.classList.add('is-ios');
+  if (isMacDesktopRuntime()) rootEl.classList.add('is-macos');
+}
 
 const windowRole =
   typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('window') : null;

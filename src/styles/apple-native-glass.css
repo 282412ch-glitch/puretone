@@ -1,0 +1,58 @@
+/* MELUNE Apple Native Liquid Glass Enhancement Layer (iOS / iPadOS / macOS)
+ * Leverages Apple Metal WKWebView hardware compositing & 120Hz ProMotion for
+ * authentic iOS 26 / macOS Tahoe translucent glass with crisp specular rim highlights.
+ * Strictly legacy WebView-safe CSS (-webkit-backdrop-filter declared before standard backdrop-filter).
+ */
+
+html.is-apple-platform {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html.is-apple-platform.is-ios body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+/* Enhanced Apple Metal Optical Translucent Capsules & Floating Chrome */
+html.is-apple-platform .lg-tabbar,
+html.is-apple-platform .lg-miniplayer,
+html.is-apple-platform .lg-capsule {
+  -webkit-backdrop-filter: blur(34px) saturate(225%);
+  backdrop-filter: blur(34px) saturate(225%);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.65),
+    inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.22);
+}
+
+html.is-apple-platform.dark .lg-tabbar,
+html.is-apple-platform.dark .lg-miniplayer,
+html.is-apple-platform.dark .lg-capsule {
+  -webkit-backdrop-filter: blur(38px) saturate(240%);
+  backdrop-filter: blur(38px) saturate(240%);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.28),
+    inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.08);
+}
+
+html.is-apple-platform .lg-sheet-panel {
+  -webkit-backdrop-filter: blur(42px) saturate(220%);
+  backdrop-filter: blur(42px) saturate(220%);
+}
+
+/* macOS Tahoe Translucent Sidebar & Vibrancy Harmony */
+html.is-apple-platform.is-macos .dt-sidebar-island,
+html.is-apple-platform.is-macos .dt-inspector-island,
+html.is-apple-platform.is-macos .dt-dock-glass,
+html.is-apple-platform.is-macos .dt-liquid-pill {
+  -webkit-backdrop-filter: blur(36px) saturate(215%);
+  backdrop-filter: blur(36px) saturate(215%);
+}
+
+html.is-apple-platform.is-macos [data-desktop-titlebar] {
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(28px) saturate(190%);
+}

@@ -12,6 +12,7 @@ import iconHeart from '@iconify/icons-tabler/heart';
 import iconHeartFilled from '@iconify/icons-tabler/heart-filled';
 import iconPlaylistAdd from '@iconify/icons-tabler/playlist-add';
 import iconCheck from '@iconify/icons-tabler/check';
+import iconThumbDown from '@iconify/icons-tabler/thumb-down';
 import type { PlaylistActionContext, Song } from '@/types/music';
 import { usePlayerStore } from '@/stores/player';
 import { useUiStore } from '@/stores/ui';
@@ -30,6 +31,7 @@ const props = withDefaults(
     playlistContext?: PlaylistActionContext | null;
     selectable?: boolean;
     selected?: boolean;
+    showDislike?: boolean;
   }>(),
   {
     showCover: true,
@@ -40,6 +42,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   play: [song: Song];
   'toggle-select': [song: Song];
+  dislike: [song: Song];
 }>();
 
 const player = usePlayerStore();
@@ -298,6 +301,18 @@ onUnmounted(() => {
             </span>
           </div>
         </div>
+
+        <button
+          v-if="!selectable && showDislike"
+          type="button"
+          class="w-9 h-9 rounded-full flex items-center justify-center bg-transparent border-0 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] am-tap shrink-0"
+          aria-label="不感兴趣"
+          title="不感兴趣（减少推荐）"
+          data-song-dislike-btn
+          @click.stop="emit('dislike', song)"
+        >
+          <Icon :icon="iconThumbDown" class="w-4.5 h-4.5" />
+        </button>
 
         <button
           v-if="!selectable"

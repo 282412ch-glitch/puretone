@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Icon } from '@iconify/vue';
 import iconFolderPlus from '@iconify/icons-tabler/folder-plus';
@@ -22,6 +23,7 @@ import { usePlayerStore } from '@/stores/player';
 import { useUiStore } from '@/stores/ui';
 import { useI18n } from '@/i18n';
 import { useConnectStore } from '@/services/sync/meluneConnectService';
+import { useDesktopLocalLibraryStore } from '../desktopLocalLibraryStore';
 import DesktopSongTable from '../DesktopSongTable.vue';
 import DesktopSegmentedGlider from '../components/DesktopSegmentedGlider.vue';
 import {
@@ -32,22 +34,17 @@ import {
 } from '../desktopCoverHydrator';
 import { formatFileSize, importDroppedAudioFiles, localTrackToSong } from '../localAudioHelper';
 
-const FOLDERS_KV_KEY = 'desktop.localFolders.v1';
-
 const player = usePlayerStore();
 const connect = useConnectStore();
+const localLib = useDesktopLocalLibraryStore();
 const ui = useUiStore();
 const { t } = useI18n();
 
 type LocalViewMode = 'songs' | 'albums' | 'artists' | 'folders';
 
-const scanning = ref(false);
-const hasScanned = ref(false);
+const { scanning, hasScanned, customFolders, tracks, discoveredFolders } = storeToRefs(localLib);
 const matchingCovers = ref(false);
 const coverProgress = ref<CoverHydrationProgress>({ done: 0, total: 0, matched: 0 });
-const customFolders = ref<string[]>([]);
-const tracks = ref<LocalAudioTrackInfo[]>([]);
-const discoveredFolders = ref<LocalAudioFolderInfo[]>([]);
 const viewMode = ref<LocalViewMode>('songs');
 const drillGroup = ref<{ kind: 'album' | 'artist' | 'folder'; name: string } | null>(null);
 const activeFormat = ref<string>('all');
@@ -239,29 +236,9 @@ async function runCoverHydration(allowOnline: boolean) {
   }
 }
 
-async function persistFolders() {
-  await echoSystem.kvSetJson(FOLDERS_KV_KEY, customFolders.value).catch(() => {});
-}
-
 async function scanLibrary() {
-  scanning.value = true;
-  try {
-    const res = await echoSystem.scanLocalAudio({
-      minDurationSec: 5,
-      limit: 4000,
-      excludeRecordings: true,
-      safTreeUris: customFolders.value.length ? customFolders.value : undefined,
-    });
-    tracks.value = res.tracks || [];
-    discoveredFolders.value = res.folders || [];
-    hasScanned.value = true;
-    // Sync scanned local library immediately to PC Lossless NAS gateway for Mobile streaming
-    void connect.syncPcLocalLibraryToNas(tracks.value);
-    // Immediately hydrate offline/cached/large covers + silently auto-match up to 40 missing covers
-    void runCoverHydration(true);
-  } finally {
-    scanning.value = false;
-  }
+  await localLib.scanLibrary(true);
+  void runCoverHydration(true);
 }
 
 async function addFolder() {
@@ -271,18 +248,14 @@ async function addFolder() {
   }
   const picked = await echoSystem.pickLocalAudioFolder();
   if (picked.cancelled || !picked.path) return;
-  if (!customFolders.value.includes(picked.path)) {
-    customFolders.value = [...customFolders.value, picked.path];
-    await persistFolders();
-  }
-  await scanLibrary();
+  await localLib.addCustomFolder(picked.path);
+  void runCoverHydration(true);
   ui.showToast(t('desktop.local.folderAdded', { name: picked.label || picked.path }));
 }
 
 async function removeCustomFolder(folderPath: string) {
-  customFolders.value = customFolders.value.filter((p) => p !== folderPath);
-  await persistFolders();
-  await scanLibrary();
+  await localLib.removeCustomFolder(folderPath);
+  void runCoverHydration(true);
 }
 
 async function importAudioFiles() {
@@ -299,9 +272,7 @@ async function importAudioFiles() {
       ui.showToast(t('desktop.local.noValidAudio'));
       return;
     }
-    const existingIds = new Set(tracks.value.map((x) => x.id));
-    tracks.value = [...probed.filter((x) => !existingIds.has(x.id)), ...tracks.value];
-    hasScanned.value = true;
+    localLib.mergeTracks(probed);
     const songs = probed.map(localTrackToSong);
     void player.playQueue(songs, 0);
     ui.showToast(t('desktop.local.importedAndPlayed', { count: songs.length }));
@@ -320,9 +291,7 @@ async function onDropZoneDrop(e: DragEvent) {
     ui.showToast(t('desktop.local.noValidAudio'));
     return;
   }
-  const existingIds = new Set(tracks.value.map((x) => x.id));
-  tracks.value = [...droppedTracks.filter((x) => !existingIds.has(x.id)), ...tracks.value];
-  hasScanned.value = true;
+  localLib.mergeTracks(droppedTracks);
   void player.playQueue(songs, 0);
   ui.showToast(t('desktop.local.importedAndPlayed', { count: songs.length }));
   void runCoverHydration(true);
@@ -351,12 +320,9 @@ function onSwitchViewMode(mode: string) {
 }
 
 onMounted(async () => {
-  const saved = await echoSystem.kvGetJson<string[]>(FOLDERS_KV_KEY, []).catch(() => []);
-  if (Array.isArray(saved)) {
-    customFolders.value = saved.filter((s) => typeof s === 'string' && s.trim().length > 0);
-  }
-  if (isDesktopRuntime()) {
-    await scanLibrary();
+  await localLib.ensureLoaded();
+  if (tracks.value.length) {
+    void runCoverHydration(true);
   }
 });
 

@@ -17,6 +17,7 @@ import {
   type TransitionModeId,
 } from '@/native/echoPlayer';
 import {
+  isApplePlatform,
   isDesktopRuntime,
   isDesktopUiMode,
   sanitizeUiFormFactorMode,
@@ -143,6 +144,7 @@ export interface PersistedSettings {
   carUiScale?: CarUiScaleMode;
   enableOpticalGlassRefraction?: boolean;
   ignoreBriefAudioFocusLoss?: boolean;
+  macosMenuBarLyrics?: boolean;
   audioSourcePriority?: string[];
 }
 
@@ -217,6 +219,7 @@ const DEFAULTS: PersistedSettings = {
   carUiScale: 'auto',
   enableOpticalGlassRefraction: false,
   ignoreBriefAudioFocusLoss: false,
+  macosMenuBarLyrics: true,
   audioSourcePriority: ['kugou'],
 };
 
@@ -489,8 +492,9 @@ export const useSettingsStore = defineStore('settings', () => {
   const uiFormFactorMode = ref<UiFormFactorOverride>(DEFAULTS.uiFormFactorMode ?? 'auto');
   const carAutoResumeOnLaunch = ref<boolean>(DEFAULTS.carAutoResumeOnLaunch ?? true);
   const carUiScale = ref<CarUiScaleMode>(DEFAULTS.carUiScale ?? 'auto');
-  const enableOpticalGlassRefraction = ref<boolean>(DEFAULTS.enableOpticalGlassRefraction ?? false);
+  const enableOpticalGlassRefraction = ref<boolean>(isApplePlatform());
   const ignoreBriefAudioFocusLoss = ref<boolean>(DEFAULTS.ignoreBriefAudioFocusLoss ?? false);
+  const macosMenuBarLyrics = ref<boolean>(DEFAULTS.macosMenuBarLyrics ?? true);
   const audioSourcePriority = ref<string[]>(['kugou']);
 
   function getEffectiveAudioSourceOrder(activePluginIds: string[]): string[] {
@@ -871,9 +875,13 @@ export const useSettingsStore = defineStore('settings', () => {
       typeof saved.carAutoResumeOnLaunch === 'boolean' ? saved.carAutoResumeOnLaunch : true;
     carUiScale.value = sanitizeCarUiScale(saved.carUiScale);
     enableOpticalGlassRefraction.value =
-      typeof saved.enableOpticalGlassRefraction === 'boolean' ? saved.enableOpticalGlassRefraction : false;
+      typeof saved.enableOpticalGlassRefraction === 'boolean'
+        ? saved.enableOpticalGlassRefraction
+        : isApplePlatform();
     ignoreBriefAudioFocusLoss.value =
       typeof saved.ignoreBriefAudioFocusLoss === 'boolean' ? saved.ignoreBriefAudioFocusLoss : false;
+    macosMenuBarLyrics.value =
+      typeof saved.macosMenuBarLyrics === 'boolean' ? saved.macosMenuBarLyrics : true;
     audioSourcePriority.value = sanitizeAudioSourcePriority(saved.audioSourcePriority);
     if (isDesktopRuntime()) {
       void tauriSystemBridge.setCloseToTray(desktopCloseToTray.value).catch(() => {});
@@ -975,6 +983,7 @@ export const useSettingsStore = defineStore('settings', () => {
       desktopGlobalShortcuts,
       desktopSpectrumEnabled,
       desktopImmersiveMotion,
+      macosMenuBarLyrics,
       desktopCustomShortcuts,
       connectAllowControlled,
       connectExclusivePlayback,
@@ -1110,6 +1119,7 @@ export const useSettingsStore = defineStore('settings', () => {
       carUiScale: sanitizeCarUiScale(carUiScale.value),
       enableOpticalGlassRefraction: enableOpticalGlassRefraction.value,
       ignoreBriefAudioFocusLoss: ignoreBriefAudioFocusLoss.value,
+      macosMenuBarLyrics: macosMenuBarLyrics.value,
       audioSourcePriority: sanitizeAudioSourcePriority(audioSourcePriority.value),
     };
   }
@@ -1515,6 +1525,7 @@ export const useSettingsStore = defineStore('settings', () => {
     carUiScale,
     enableOpticalGlassRefraction,
     ignoreBriefAudioFocusLoss,
+    macosMenuBarLyrics,
     audioSourcePriority,
     getEffectiveAudioSourceOrder,
     moveAudioSourcePriority,

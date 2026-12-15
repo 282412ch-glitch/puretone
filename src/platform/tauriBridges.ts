@@ -697,8 +697,17 @@ export const tauriSystemBridge = {
   setCloseToTray(enabled: boolean): Promise<void> {
     return tauriInvoke<void>('echo_sys_set_close_to_tray', { enabled });
   },
+  setMenuBarLyricsEnabled(enabled: boolean): Promise<void> {
+    return tauriInvoke<void>('echo_sys_set_menubar_lyrics_enabled', { enabled });
+  },
+  updateMenuBarLyric(text: string, playing: boolean): Promise<void> {
+    return tauriInvoke<void>('echo_sys_update_menubar_lyric', { text, playing });
+  },
   exitApp(): Promise<void> {
     return tauriInvoke<void>('echo_sys_exit_app');
+  },
+  onOpenSettings(cb: () => void): Promise<() => void> {
+    return tauriListen<Record<string, unknown>>('echo-sys://open-settings', () => cb());
   },
   onDeepLink(cb: (ev: { url: string }) => void): Promise<() => void> {
     return tauriListen<{ url: string }>('echo-sys://deep-link', cb);

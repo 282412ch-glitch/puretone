@@ -1781,6 +1781,26 @@ export const kugouApi = {
     return Array.isArray(list) ? list.map(normalizeSong) : [];
   },
 
+  /**
+   * Sends official negative feedback ("Not Interested" / garbage) to KuGou's personal recommendation engine
+   * so daily recommendations & personal FM reduce similar tracks (Issue #27).
+   */
+  async dislikeDailyRecommendSong(song: Pick<Song, 'id' | 'hash' | 'mixSongId'>): Promise<{ ok: boolean }> {
+    try {
+      const res = await callKugouRoute('/personal/fm', {
+        action: 'garbage',
+        mode: 'normal',
+        hash: song.hash || '',
+        songid: song.mixSongId || song.id || '',
+      });
+      const status = Number(res?.body?.status ?? res?.status ?? 0);
+      const errCode = Number(res?.body?.error_code ?? res?.body?.errcode ?? 0);
+      return { ok: status === 1 || status === 200 || errCode === 0 };
+    } catch {
+      return { ok: false };
+    }
+  },
+
   async getPersonalFm(options?: {
     mode?: 'normal' | 'small' | 'peak';
     songPoolId?: PersonalFmPoolId;

@@ -215,8 +215,17 @@ pub async fn echo_web_auth_open(
     .min_inner_size(420.0, 560.0)
     .center()
     .resizable(true)
-    .focused(true)
-    .data_directory(auth_profile_dir);
+    .focused(true);
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = &auth_profile_dir;
+        builder = builder.incognito(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.data_directory(auth_profile_dir);
+    }
 
     if let Some(ua) = options.user_agent.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         builder = builder.user_agent(ua);

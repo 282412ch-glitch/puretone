@@ -120,16 +120,19 @@ pub fn detect_install_mode_from_path(exe_path: &Path) -> DesktopInstallModeInfo 
     let in_programs = dir_lower.contains("\\programs\\")
         || dir_lower.contains("\\program files")
         || dir_lower.contains("/applications/");
-    let is_installed = has_uninstaller || in_programs;
+    let is_macos_bundle = dir_lower.contains(".app/contents/macos");
+    let is_installed = has_uninstaller || in_programs || is_macos_bundle;
     DesktopInstallModeInfo {
-        mode: if is_installed {
+        mode: if is_macos_bundle {
+            "dmg".to_string()
+        } else if is_installed {
             "installed".to_string()
         } else {
             "portable".to_string()
         },
         exe_path: exe_path.to_string_lossy().to_string(),
         install_dir: dir.to_string_lossy().to_string(),
-        can_self_install: cfg!(target_os = "windows"),
+        can_self_install: cfg!(any(target_os = "windows", target_os = "macos")),
     }
 }
 
@@ -596,7 +599,31 @@ pub fn echo_sys_install_desktop_update(
         });
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (app, silent);
+        if ext == "dmg" || ext == "pkg" || ext == "zip" {
+            std::process::Command::new("open")
+                .arg(&target)
+                .spawn()
+                .map_err(|e| format!("打开 macOS 安装镜像失败: {e}"))?;
+            return Ok(DesktopUpdateInstallResult {
+                launched: true,
+                mode: "dmg".to_string(),
+                message: "已自动挂载 macOS 安装镜像，请将 MELUNE 拖入「应用程序」替换即可完成更新".to_string(),
+            });
+        }
+        let _ = std::process::Command::new("open")
+            .args(["-R", &target.to_string_lossy()])
+            .spawn();
+        return Ok(DesktopUpdateInstallResult {
+            launched: true,
+            mode: mode_info.mode,
+            message: format!("已在访达中定位更新包: {}", target.to_string_lossy()),
+        });
+    }
+
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
         let _ = (app, silent);
         Ok(DesktopUpdateInstallResult {

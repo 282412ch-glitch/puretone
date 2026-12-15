@@ -34,8 +34,8 @@ function createMemoryStorage(): Storage {
 describe('v2.7.1-beta.3+ Karaoke DSP, Loudness Boost & Apple Music Sing UI', () => {
   it('configures Android +2.5dB loudness DSP without removed ONNX Runtime or retired local vocal remover', () => {
     const gradle = read('android/app/build.gradle');
-    expect(gradle).toContain('versionCode 81');
-    expect(gradle).toContain('versionName "2.8.4-beta.1"');
+    expect(gradle).toContain('versionCode 82');
+    expect(gradle).toContain('versionName "2.8.5-beta.1"');
     expect(gradle).toContain("abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'");
     expect(gradle).not.toContain('com.microsoft.onnxruntime:onnxruntime-android');
 

@@ -382,6 +382,7 @@ export interface EchoPlayerPluginInterface {
   getState(): Promise<PlayerStateSnapshot>;
   getPlaybackDiagnostics(): Promise<PlaybackDiagnosticsReport>;
   clearPlaybackDiagnostics(): Promise<{ cleared: boolean }>;
+  presentAirPlayPicker?(): Promise<{ presented: boolean }>;
   addListener(eventName: 'timeUpdate', listener: (ev: PlayerTimeEvent) => void): Promise<PluginListenerHandle>;
   addListener(eventName: 'stateChange', listener: (ev: PlayerStateEvent) => void): Promise<PluginListenerHandle>;
   addListener(eventName: 'playerError', listener: (ev: PlayerErrorEvent) => void): Promise<PluginListenerHandle>;
@@ -1292,6 +1293,13 @@ export const echoPlayer = {
         '恢复原声超时',
       ).catch(() => ({ ok: false }));
       return Boolean(r?.ok);
+    }
+    return false;
+  },
+  async presentAirPlayPicker(): Promise<boolean> {
+    if (Capacitor.isNativePlatform() && typeof EchoPlayerNative.presentAirPlayPicker === 'function') {
+      const r = await EchoPlayerNative.presentAirPlayPicker().catch(() => ({ presented: false }));
+      return Boolean(r?.presented);
     }
     return false;
   },

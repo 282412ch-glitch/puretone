@@ -292,6 +292,32 @@ export const usePlayerStore = defineStore('player', () => {
   let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
   let shuffleNextIndexCache = -1;
   const shuffleNextIndexRef = ref(-1);
+  // Dedicated FIFO "Play Next" pin stack so adding/pinning next track works cleanly in Shuffle mode (Issue #28)
+  const pinnedNextKeys = ref<string[]>([]);
+  function getSongPinKey(song: Pick<Song, 'id' | 'hash'>): string {
+    return `${String(song.id || '')}::${String(song.hash || '')}`;
+  }
+  function resolvePinnedNextIndices(): number[] {
+    if (!pinnedNextKeys.value.length || !queue.value.length) return [];
+    const out: number[] = [];
+    const seen = new Set<number>([currentIndex.value]);
+    for (const key of pinnedNextKeys.value) {
+      const idx = queue.value.findIndex((s) => getSongPinKey(s) === key);
+      if (idx >= 0 && !seen.has(idx)) {
+        seen.add(idx);
+        out.push(idx);
+      }
+    }
+    return out;
+  }
+  function consumePinnedKeyAt(index: number) {
+    const song = queue.value[index];
+    if (!song || !pinnedNextKeys.value.length) return;
+    const key = getSongPinKey(song);
+    if (pinnedNextKeys.value.includes(key)) {
+      pinnedNextKeys.value = pinnedNextKeys.value.filter((k) => k !== key);
+    }
+  }
   function setShuffleNextIndex(idx: number) {
     shuffleNextIndexCache = idx;
     shuffleNextIndexRef.value = idx;
@@ -717,7 +743,7 @@ export const usePlayerStore = defineStore('player', () => {
       const normalizeLine = (txt: string) =>
         String(txt || '')
           .toLowerCase()
-          .replace(/[\s\p{P}\p{S}]+/gu, '')
+          .replace(/[\s\-_.,!?;:'"()[\]{}【】（）《》「」『』、，。！？；：·•~`@#$%^&*+=|\\/<>]+/g, '')
           .trim();
       const seen = new Map<string, number[]>();
       const minStart = Math.round(safeDur * 0.16);
@@ -1158,6 +1184,11 @@ export const usePlayerStore = defineStore('player', () => {
     if (queue.value.length <= 1) return -1;
     if (playMode.value === 'repeat-one') return currentIndex.value;
     if (playMode.value === 'shuffle') {
+      const pinnedIndices = resolvePinnedNextIndices();
+      if (pinnedIndices.length > 0) {
+        setShuffleNextIndex(pinnedIndices[0]);
+        return pinnedIndices[0];
+      }
       if (
         shuffleNextIndexCache >= 0 &&
         shuffleNextIndexCache < queue.value.length &&
@@ -1182,7 +1213,15 @@ export const usePlayerStore = defineStore('player', () => {
     const used = new Set<number>([currentIndex.value]);
 
     if (playMode.value === 'shuffle') {
+      for (const pinnedIdx of resolvePinnedNextIndices()) {
+        if (picked.length >= maxItems) break;
+        if (!used.has(pinnedIdx)) {
+          used.add(pinnedIdx);
+          picked.push(pinnedIdx);
+        }
+      }
       if (
+        picked.length < maxItems &&
         shuffleNextIndexCache >= 0 &&
         shuffleNextIndexCache < queue.value.length &&
         !used.has(shuffleNextIndexCache)
@@ -2396,7 +2435,9 @@ export const usePlayerStore = defineStore('player', () => {
     }
     if (playMode.value === 'shuffle' && queue.value.length > 1) {
       const nextIdx = pickUpcomingIndex();
-      currentIndex.value = nextIdx >= 0 ? nextIdx : 0;
+      const target = nextIdx >= 0 ? nextIdx : 0;
+      consumePinnedKeyAt(target);
+      currentIndex.value = target;
       setShuffleNextIndex(-1);
       await loadAndPlayCurrent(true, undefined, {
         manualCrossfade: !isAutoAdvance,
@@ -2407,6 +2448,7 @@ export const usePlayerStore = defineStore('player', () => {
 
     if (currentIndex.value + 1 < queue.value.length) {
       currentIndex.value += 1;
+      consumePinnedKeyAt(currentIndex.value);
       await loadAndPlayCurrent(true, undefined, {
         manualCrossfade: !isAutoAdvance,
         autoAdvance: isAutoAdvance,
@@ -2496,7 +2538,13 @@ export const usePlayerStore = defineStore('player', () => {
       if (existing < currentIndex.value) currentIndex.value -= 1;
     }
     if (existing !== currentIndex.value) {
-      queue.value.splice(currentIndex.value + 1, 0, song);
+      const insertAt = currentIndex.value + 1;
+      queue.value.splice(insertAt, 0, song);
+      const pinKey = getSongPinKey(song);
+      pinnedNextKeys.value = [pinKey, ...pinnedNextKeys.value.filter((k) => k !== pinKey)];
+      if (playMode.value === 'shuffle') {
+        setShuffleNextIndex(insertAt);
+      }
     }
     void persistQueue();
     if (trackSeq > 0) scheduleNextTrackPrefetch(trackSeq, 300);
@@ -2510,8 +2558,15 @@ export const usePlayerStore = defineStore('player', () => {
     if (index < currentIndex.value) {
       currentIndex.value -= 1;
     }
-    queue.value.splice(currentIndex.value + 1, 0, item);
-    shuffleNextIndexCache = -1;
+    const insertAt = currentIndex.value + 1;
+    queue.value.splice(insertAt, 0, item);
+    const pinKey = getSongPinKey(item);
+    pinnedNextKeys.value = [pinKey, ...pinnedNextKeys.value.filter((k) => k !== pinKey)];
+    if (playMode.value === 'shuffle') {
+      setShuffleNextIndex(insertAt);
+    } else {
+      setShuffleNextIndex(-1);
+    }
     void persistQueue();
     if (trackSeq > 0) scheduleNextTrackPrefetch(trackSeq, 300);
     useUiStore().showToast(`已置顶「${item.title}」为下一首`);

@@ -52,6 +52,7 @@ import { useI18n } from '@/i18n';
 import { echoPlayer, type AudioCacheStats } from '@/native/echoPlayer';
 import { echoSystem, type SnapshotCacheStats } from '@/native/echoSystem';
 import { tauriSystemBridge } from '@/platform/tauriBridges';
+import { isDesktopRuntime, isMacDesktopRuntime } from '@/platform/runtime';
 import { useDesktopStore } from '@/desktop/desktopState';
 import {
   exportLocalBackupJson,
@@ -1140,6 +1141,29 @@ function bandHeightPct(db: number): number {
                     class="dt-switch"
                     :class="settings.desktopCloseToTray ? 'is-on' : ''"
                     @click="settings.setDesktopCloseToTray(!settings.desktopCloseToTray)"
+                  >
+                    <span class="dt-switch-thumb" />
+                  </button>
+                </div>
+
+                <div v-if="isMacDesktopRuntime()" class="dt-settings-row" data-macos-menubar-lyrics-row>
+                  <div>
+                    <div class="text-[13.5px] font-medium text-[var(--text-primary)]">macOS 顶部菜单栏实时歌词</div>
+                    <div class="text-[11.5px] text-[var(--text-secondary)] mt-0.5">
+                      在 macOS 顶部状态栏实时滚动显示当前歌词（暂停时自动隐藏）
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    :aria-checked="settings.macosMenuBarLyrics"
+                    class="dt-switch"
+                    :class="settings.macosMenuBarLyrics ? 'is-on' : ''"
+                    data-macos-menubar-lyrics-toggle
+                    @click="
+                      settings.macosMenuBarLyrics = !settings.macosMenuBarLyrics;
+                      if (isDesktopRuntime()) void tauriSystemBridge.setMenuBarLyricsEnabled(settings.macosMenuBarLyrics).catch(() => {});
+                    "
                   >
                     <span class="dt-switch-thumb" />
                   </button>

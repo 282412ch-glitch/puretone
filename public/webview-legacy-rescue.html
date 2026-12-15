@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>弥音 · MELUNE 系统组件提示</title>
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        min-height: 100vh;
+        background: #080b14;
+        color: #f4f7ff;
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .card {
+        max-width: 520px;
+        margin: 24px;
+        padding: 28px;
+        border-radius: 20px;
+        background: #131826;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-sizing: border-box;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 21px;
+        line-height: 1.35;
+      }
+      p {
+        margin: 0 0 12px;
+        font-size: 14px;
+        line-height: 1.65;
+        color: rgba(244, 247, 255, 0.82);
+      }
+      .meta {
+        font-family: monospace;
+        font-size: 12px;
+        color: rgba(244, 247, 255, 0.6);
+        margin-bottom: 18px;
+        word-break: break-all;
+      }
+      button {
+        padding: 11px 22px;
+        border: 0;
+        border-radius: 999px;
+        background: #fa2d48;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>弥音 · MELUNE 检测到系统 WebView 版本过旧</h1>
+      <p>当前电视 / 投影仪 / 车机自带的系统浏览器内核版本过低（低于 Chromium 55），无法渲染现代页面。</p>
+      <p>请通过应用商店或 U 盘安装新版「Android System WebView」（支持 Android 6.0+ 的 32/64 位通用版），重启设备后即可正常打开弥音。</p>
+      <div class="meta" id="ua"></div>
+      <button type="button" onclick="location.href='index.html'">重新尝试加载</button>
+    </div>
+    <script>
+      try {
+        document.getElementById('ua').textContent = 'UA: ' + (navigator.userAgent || 'unknown');
+      } catch (e) {}
+    </script>
+  </body>
+</html>

@@ -50,7 +50,7 @@ import { useStatsStore } from '@/stores/stats';
 import { usePluginsStore } from '@/stores/plugins';
 import { useUiStore } from '@/stores/ui';
 import { useI18n } from '@/i18n';
-import { needsFormFactorSwitchConfirmation, type UiFormFactorOverride } from '@/platform/runtime';
+import { isIosUiMode, needsFormFactorSwitchConfirmation, type UiFormFactorOverride } from '@/platform/runtime';
 import {
   echoSystem,
   type DeviceRomInfo,
@@ -104,6 +104,7 @@ const importingBackup = ref(false);
 const notifGranted = ref(true);
 const batteryUnrestricted = ref(true);
 const lockScreenPermGranted = ref(true);
+const isIos = computed(() => isIosUiMode());
 const romInfo = ref<DeviceRomInfo | null>(null);
 const cacheUsedBytes = ref(0);
 const cacheMaxBytes = ref(2048 * 1024 * 1024);
@@ -899,8 +900,8 @@ async function handleCopyDiagnostics() {
         />
       </label>
 
-      <!-- Single-APK Multi-Platform Form-Factor Selector (Auto / Mobile / Car / TV) -->
-      <div class="px-4 py-3.5 space-y-2.5" data-form-factor-setting>
+      <!-- Single-APK Multi-Platform Form-Factor Selector (Android only — iOS auto-adapts iPhone/iPad) -->
+      <div v-if="!isIos" class="px-4 py-3.5 space-y-2.5" data-form-factor-setting>
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="st-badge st-tone-blue">
             <Icon :icon="iconAppWindow" class="w-4 h-4" />
@@ -1114,15 +1115,15 @@ async function handleCopyDiagnostics() {
             </span>
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 text-[14px] font-medium text-[var(--text-primary)]">
-                <span class="truncate">{{ t('settings.desktopLyrics') }}</span>
+                <span class="truncate">{{ isIos ? '画中画悬浮歌词（PiP）' : t('settings.desktopLyrics') }}</span>
                 <span
                   v-if="settings.desktopLyricsEnabled"
                   class="w-2 h-2 rounded-full shrink-0"
-                  :class="lockScreenPermGranted ? 'bg-[#34c759]' : 'bg-[#ff9500]'"
+                  :class="lockScreenPermGranted || isIos ? 'bg-[#34c759]' : 'bg-[#ff9500]'"
                 />
               </div>
               <div class="text-[11px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                {{ t('settings.desktopLyricsSub') }}
+                {{ isIos ? '通过苹果原生画中画，在微信 / 浏览器 / 桌面顶层悬浮双语歌词' : t('settings.desktopLyricsSub') }}
               </div>
             </div>
           </div>
@@ -1260,6 +1261,28 @@ async function handleCopyDiagnostics() {
         </button>
       </div>
 
+      <!-- iOS Native AirPlay 2 Output Route Picker -->
+      <button
+        v-if="isIos"
+        type="button"
+        class="w-full px-4 py-3 bg-transparent border-0 flex items-center justify-between gap-2.5 text-left am-row-press"
+        data-ios-airplay-btn
+        @click="echoSystem.haptic('selection'); echoPlayer.presentAirPlayPicker()"
+      >
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="st-badge st-tone-blue">
+            <Icon :icon="iconHeadphones" class="w-4 h-4" />
+          </span>
+          <div class="min-w-0">
+            <div class="text-[14px] font-medium text-[var(--text-primary)] truncate">AirPlay 2 隔空投屏与音频设备</div>
+            <div class="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+              调用苹果原生音频路由面板，切换 HomePod / AirPods / 蓝牙音响
+            </div>
+          </div>
+        </div>
+        <Icon :icon="iconChevronRight" class="w-4 h-4 text-[var(--text-tertiary)] shrink-0" />
+      </button>
+
       <!-- Folded Subpanel 1: Notification & Background Keep-Alive -->
       <div>
         <button
@@ -1297,41 +1320,46 @@ async function handleCopyDiagnostics() {
         </button>
         <SmoothCollapse :open="showSystemPermPanel">
           <div class="px-4 pb-3.5 pt-0.5 space-y-2.5">
-            <div class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-              {{ notifGranted ? t('settings.mediaControlSubGranted') : t('settings.mediaControlSubDenied') }}
-            </div>
-            <div class="grid gap-2" :class="notifGranted ? 'grid-cols-2' : 'grid-cols-1'">
+            <template v-if="!isIos">
+              <div class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                {{ notifGranted ? t('settings.mediaControlSubGranted') : t('settings.mediaControlSubDenied') }}
+              </div>
+              <div class="grid gap-2" :class="notifGranted ? 'grid-cols-2' : 'grid-cols-1'">
+                <button
+                  type="button"
+                  class="h-8.5 px-3 rounded-xl text-[12px] font-semibold border-0 am-tap truncate"
+                  :class="notifGranted ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]' : 'am-accent-bg text-[var(--accent-fg)]'"
+                  @click="handleMediaControlAction"
+                >
+                  {{ notifGranted ? t('settings.btnNotif') : t('common.open') }}
+                </button>
+                <button
+                  v-if="notifGranted"
+                  type="button"
+                  class="h-8.5 px-3 rounded-xl bg-[var(--bg-subtle)] text-[12px] font-semibold border-0 inline-flex items-center justify-center am-tap truncate"
+                  :class="batteryUnrestricted ? 'text-[var(--tone-success-fg)]' : 'text-[var(--tone-warning-fg)]'"
+                  @click="handleOpenAppBatterySettings"
+                >
+                  <span class="w-1.5 h-1.5 rounded-full mr-1.5 shrink-0" :class="batteryUnrestricted ? 'bg-[#34c759]' : 'bg-[#ff9500]'" />
+                  <span class="truncate">{{ batteryUnrestricted ? `${t('settings.btnKeepAlive')} · 已放行` : `${t('settings.btnKeepAlive')} · 待放行` }}</span>
+                </button>
+              </div>
               <button
                 type="button"
-                class="h-8.5 px-3 rounded-xl text-[12px] font-semibold border-0 am-tap truncate"
-                :class="notifGranted ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]' : 'am-accent-bg text-[var(--accent-fg)]'"
-                @click="handleMediaControlAction"
+                class="w-full h-8.5 px-3 rounded-xl bg-[var(--bg-subtle)] text-[12px] font-semibold text-[var(--text-primary)] border-0 inline-flex items-center justify-center gap-1.5 am-tap truncate"
+                data-oem-bg-settings-btn
+                @click="handleOpenOemBgSettings"
               >
-                {{ notifGranted ? t('settings.btnNotif') : t('common.open') }}
+                <Icon :icon="iconShieldCheck" class="w-3.5 h-3.5 am-accent-text shrink-0" />
+                <span class="truncate">{{ t('settings.oemBgKeepAliveBtn') }}</span>
               </button>
-              <button
-                v-if="notifGranted"
-                type="button"
-                class="h-8.5 px-3 rounded-xl bg-[var(--bg-subtle)] text-[12px] font-semibold border-0 inline-flex items-center justify-center am-tap truncate"
-                :class="batteryUnrestricted ? 'text-[var(--tone-success-fg)]' : 'text-[var(--tone-warning-fg)]'"
-                @click="handleOpenAppBatterySettings"
-              >
-                <span class="w-1.5 h-1.5 rounded-full mr-1.5 shrink-0" :class="batteryUnrestricted ? 'bg-[#34c759]' : 'bg-[#ff9500]'" />
-                <span class="truncate">{{ batteryUnrestricted ? `${t('settings.btnKeepAlive')} · 已放行` : `${t('settings.btnKeepAlive')} · 待放行` }}</span>
-              </button>
+              <p class="m-0 text-[11px] text-[var(--text-tertiary)] leading-relaxed">
+                {{ t('settings.oemBgKeepAliveHint', { rom: romInfo?.romDisplayName || 'Android' }) }}
+              </p>
+            </template>
+            <div v-else class="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+              iOS 原生音频会话（AVAudioSession）已自动启用后台保活、锁屏灵动岛与 AirPods 线控，无需手动配置电池白名单。
             </div>
-            <button
-              type="button"
-              class="w-full h-8.5 px-3 rounded-xl bg-[var(--bg-subtle)] text-[12px] font-semibold text-[var(--text-primary)] border-0 inline-flex items-center justify-center gap-1.5 am-tap truncate"
-              data-oem-bg-settings-btn
-              @click="handleOpenOemBgSettings"
-            >
-              <Icon :icon="iconShieldCheck" class="w-3.5 h-3.5 am-accent-text shrink-0" />
-              <span class="truncate">{{ t('settings.oemBgKeepAliveBtn') }}</span>
-            </button>
-            <p class="m-0 text-[11px] text-[var(--text-tertiary)] leading-relaxed">
-              {{ t('settings.oemBgKeepAliveHint', { rom: romInfo?.romDisplayName || 'Android' }) }}
-            </p>
 
             <div
               class="pt-2 border-t border-[var(--hairline)] flex items-center justify-between gap-3"

@@ -1,16 +1,16 @@
 import { nativeHttpRequest } from '@/native/echoHttp';
 import { echoSystem, type UpdateDownloadCandidate } from '@/native/echoSystem';
-import { isDesktopRuntime, isDesktopUiMode } from '@/platform/runtime';
+import { isDesktopRuntime, isDesktopUiMode, isIosRuntime, isIosUiMode, isMacDesktopRuntime } from '@/platform/runtime';
 import type { UpdateChannel, UpdateMirrorMode } from '@/stores/settings';
 export type { UpdateChannel };
 
-export type UpdatePlatform = 'android' | 'desktop';
+export type UpdatePlatform = 'android' | 'ios' | 'desktop' | 'macos';
 
 export const APP_REPO = 'HaydenXue/puretone';
 export const APP_REPO_URL = `https://github.com/${APP_REPO}`;
 export const APP_RELEASES_URL = `${APP_REPO_URL}/releases`;
 export const APP_AUTHOR = 'HaydenXue';
-export const FALLBACK_APP_VERSION = '2.8.4-beta.1';
+export const FALLBACK_APP_VERSION = '2.8.5-beta.1';
 
 const LAST_CHECK_KEY = 'update.lastCheckAt.v1';
 const SKIPPED_VERSION_KEY = 'update.skippedVersion.v1';
@@ -19,6 +19,10 @@ const UPDATES_RAW_STABLE_MANIFEST_URL = `https://raw.githubusercontent.com/${APP
 const UPDATES_RAW_BETA_MANIFEST_URL = `https://raw.githubusercontent.com/${APP_REPO}/updates/beta.json`;
 const UPDATES_RAW_DESKTOP_STABLE_MANIFEST_URL = `https://raw.githubusercontent.com/${APP_REPO}/updates/desktop-latest.json`;
 const UPDATES_RAW_DESKTOP_BETA_MANIFEST_URL = `https://raw.githubusercontent.com/${APP_REPO}/updates/desktop-beta.json`;
+const UPDATES_RAW_MACOS_STABLE_MANIFEST_URL = `https://raw.githubusercontent.com/${APP_REPO}/updates/macos-latest.json`;
+const UPDATES_RAW_MACOS_BETA_MANIFEST_URL = `https://raw.githubusercontent.com/${APP_REPO}/updates/macos-beta.json`;
+const UPDATES_RAW_IOS_STABLE_MANIFEST_URL = `https://raw.githubusercontent.com/${APP_REPO}/updates/ios-latest.json`;
+const UPDATES_RAW_IOS_BETA_MANIFEST_URL = `https://raw.githubusercontent.com/${APP_REPO}/updates/ios-beta.json`;
 const GITHUB_RELEASES_LATEST_API = `https://api.github.com/repos/${APP_REPO}/releases/latest`;
 const GITHUB_RELEASES_LIST_API = `https://api.github.com/repos/${APP_REPO}/releases?per_page=10`;
 
@@ -59,9 +63,38 @@ const JSDELIVR_DESKTOP_BETA_MANIFEST_NODES: readonly UpdateDownloadCandidate[] =
   { label: 'CDN · gcore (Desktop Beta)', url: `https://gcore.jsdelivr.net/gh/${APP_REPO}@updates/desktop-beta.json` },
 ] as const;
 
+const JSDELIVR_MACOS_STABLE_MANIFEST_NODES: readonly UpdateDownloadCandidate[] = [
+  { label: 'CDN · fastly (macOS)', url: `https://fastly.jsdelivr.net/gh/${APP_REPO}@updates/macos-latest.json` },
+  { label: 'CDN · jsDelivr (macOS)', url: `https://cdn.jsdelivr.net/gh/${APP_REPO}@updates/macos-latest.json` },
+  { label: 'CDN · gcore (macOS)', url: `https://gcore.jsdelivr.net/gh/${APP_REPO}@updates/macos-latest.json` },
+] as const;
+
+const JSDELIVR_MACOS_BETA_MANIFEST_NODES: readonly UpdateDownloadCandidate[] = [
+  { label: 'CDN · fastly (macOS Beta)', url: `https://fastly.jsdelivr.net/gh/${APP_REPO}@updates/macos-beta.json` },
+  { label: 'CDN · jsDelivr (macOS Beta)', url: `https://cdn.jsdelivr.net/gh/${APP_REPO}@updates/macos-beta.json` },
+  { label: 'CDN · gcore (macOS Beta)', url: `https://gcore.jsdelivr.net/gh/${APP_REPO}@updates/macos-beta.json` },
+] as const;
+
+const JSDELIVR_IOS_STABLE_MANIFEST_NODES: readonly UpdateDownloadCandidate[] = [
+  { label: 'CDN · fastly (iOS)', url: `https://fastly.jsdelivr.net/gh/${APP_REPO}@updates/ios-latest.json` },
+  { label: 'CDN · jsDelivr (iOS)', url: `https://cdn.jsdelivr.net/gh/${APP_REPO}@updates/ios-latest.json` },
+  { label: 'CDN · gcore (iOS)', url: `https://gcore.jsdelivr.net/gh/${APP_REPO}@updates/ios-latest.json` },
+] as const;
+
+const JSDELIVR_IOS_BETA_MANIFEST_NODES: readonly UpdateDownloadCandidate[] = [
+  { label: 'CDN · fastly (iOS Beta)', url: `https://fastly.jsdelivr.net/gh/${APP_REPO}@updates/ios-beta.json` },
+  { label: 'CDN · jsDelivr (iOS Beta)', url: `https://cdn.jsdelivr.net/gh/${APP_REPO}@updates/ios-beta.json` },
+  { label: 'CDN · gcore (iOS Beta)', url: `https://gcore.jsdelivr.net/gh/${APP_REPO}@updates/ios-beta.json` },
+] as const;
+
 export function resolveUpdatePlatform(explicit?: UpdatePlatform): UpdatePlatform {
-  if (explicit === 'android' || explicit === 'desktop') return explicit;
-  return isDesktopRuntime() || isDesktopUiMode() ? 'desktop' : 'android';
+  if (explicit === 'android' || explicit === 'ios' || explicit === 'desktop' || explicit === 'macos') {
+    return explicit;
+  }
+  if (isMacDesktopRuntime()) return 'macos';
+  if (isDesktopRuntime() || isDesktopUiMode()) return 'desktop';
+  if (isIosRuntime() || isIosUiMode()) return 'ios';
+  return 'android';
 }
 
 export interface ReleaseUpdateInfo {
@@ -218,6 +251,66 @@ export function buildManifestCandidateUrls(
   const isBeta = channel === 'beta';
   const customPrefix = normalizeMirrorPrefix(customMirror);
 
+  if (platform === 'macos') {
+    const rawMacUrl = isBeta ? UPDATES_RAW_MACOS_BETA_MANIFEST_URL : UPDATES_RAW_MACOS_STABLE_MANIFEST_URL;
+    const macCdnNodes = isBeta ? JSDELIVR_MACOS_BETA_MANIFEST_NODES : JSDELIVR_MACOS_STABLE_MANIFEST_NODES;
+
+    if (customPrefix) {
+      push(
+        wrapWithMirrorPrefix(customPrefix, rawMacUrl),
+        isBeta ? '自定义加速节点 (macOS Beta)' : '自定义加速节点 (macOS)',
+        'manifest',
+      );
+    }
+    if (mode !== 'direct') {
+      for (const m of BUILTIN_CHINA_MIRRORS) {
+        push(
+          wrapWithMirrorPrefix(m.prefix, rawMacUrl),
+          isBeta ? `${m.label} (macOS Beta)` : `${m.label} (macOS)`,
+          'manifest',
+        );
+      }
+      for (const cdn of macCdnNodes) {
+        push(cdn.url, cdn.label, 'manifest');
+      }
+    }
+    push(rawMacUrl, isBeta ? 'GitHub Raw 直连 (macOS Beta)' : 'GitHub Raw 直连 (macOS)', 'manifest');
+    if (isBeta) {
+      push(UPDATES_RAW_MACOS_STABLE_MANIFEST_URL, 'GitHub Raw 直连 (macOS 稳定兜底)', 'manifest');
+    }
+    return out;
+  }
+
+  if (platform === 'ios') {
+    const rawIosUrl = isBeta ? UPDATES_RAW_IOS_BETA_MANIFEST_URL : UPDATES_RAW_IOS_STABLE_MANIFEST_URL;
+    const iosCdnNodes = isBeta ? JSDELIVR_IOS_BETA_MANIFEST_NODES : JSDELIVR_IOS_STABLE_MANIFEST_NODES;
+
+    if (customPrefix) {
+      push(
+        wrapWithMirrorPrefix(customPrefix, rawIosUrl),
+        isBeta ? '自定义加速节点 (iOS Beta)' : '自定义加速节点 (iOS)',
+        'manifest',
+      );
+    }
+    if (mode !== 'direct') {
+      for (const m of BUILTIN_CHINA_MIRRORS) {
+        push(
+          wrapWithMirrorPrefix(m.prefix, rawIosUrl),
+          isBeta ? `${m.label} (iOS Beta)` : `${m.label} (iOS)`,
+          'manifest',
+        );
+      }
+      for (const cdn of iosCdnNodes) {
+        push(cdn.url, cdn.label, 'manifest');
+      }
+    }
+    push(rawIosUrl, isBeta ? 'GitHub Raw 直连 (iOS Beta)' : 'GitHub Raw 直连 (iOS)', 'manifest');
+    if (isBeta) {
+      push(UPDATES_RAW_IOS_STABLE_MANIFEST_URL, 'GitHub Raw 直连 (iOS 稳定兜底)', 'manifest');
+    }
+    return out;
+  }
+
   if (platform === 'desktop') {
     const rawDesktopUrl = isBeta ? UPDATES_RAW_DESKTOP_BETA_MANIFEST_URL : UPDATES_RAW_DESKTOP_STABLE_MANIFEST_URL;
     const desktopCdnNodes = isBeta ? JSDELIVR_DESKTOP_BETA_MANIFEST_NODES : JSDELIVR_DESKTOP_STABLE_MANIFEST_NODES;
@@ -324,9 +417,103 @@ export function parseLatestManifestJson(
     if (!version || !/^\d+\.\d+\.\d+/.test(version)) return null;
 
     const declaredPlatform =
-      data.platform === 'desktop' || data.platform === 'android'
+      data.platform === 'desktop' ||
+      data.platform === 'android' ||
+      data.platform === 'macos' ||
+      data.platform === 'ios'
         ? (data.platform as UpdatePlatform)
         : undefined;
+
+    if (expectedPlatform === 'macos') {
+      if (declaredPlatform && declaredPlatform !== 'macos') return null;
+      const preferIntel =
+        typeof navigator !== 'undefined' &&
+        /intel|x86_64/i.test(`${navigator.userAgent || ''} ${navigator.platform || ''}`) &&
+        !/arm64|apple/i.test(`${navigator.userAgent || ''}`);
+      const dmgFile = String(
+        (preferIntel ? data.x64FileName : data.arm64FileName) ??
+          data.arm64FileName ??
+          data.x64FileName ??
+          data.installerFileName ??
+          data.fileName ??
+          '',
+      ).trim();
+      const dmgUrl = String(
+        (preferIntel ? data.x64DownloadUrl : data.arm64DownloadUrl) ??
+          data.arm64DownloadUrl ??
+          data.x64DownloadUrl ??
+          data.installerDownloadUrl ??
+          data.downloadUrl ??
+          data.githubDownloadUrl ??
+          '',
+      ).trim();
+      if (/\.(apk|exe|ipa)(\?.*)?$/i.test(dmgFile) || /\.(apk|exe|ipa)(\?.*)?$/i.test(dmgUrl)) {
+        return null;
+      }
+      const shaRaw = String(
+        (preferIntel ? data.x64Sha256 : data.arm64Sha256) ??
+          data.arm64Sha256 ??
+          data.x64Sha256 ??
+          data.installerSha256 ??
+          data.sha256 ??
+          '',
+      )
+        .trim()
+        .toLowerCase();
+      const resolvedFile = dmgFile || `MELUNE-v${version}-macOS-arm64.dmg`;
+      return {
+        version,
+        tag: String(data.tag || `macos-v${version}`).trim(),
+        platform: 'macos',
+        channel: data.channel === 'beta' ? 'beta' : 'stable',
+        prerelease: typeof data.prerelease === 'boolean' ? data.prerelease : isPrereleaseVersion(version),
+        title: String(data.title || `MELUNE macOS v${version}`).trim(),
+        releaseNotes: String(data.releaseNotes ?? data.notes ?? '').trim(),
+        publishedAt: String(data.publishedAt || '').slice(0, 10),
+        htmlUrl: String(data.htmlUrl || `${APP_RELEASES_URL}/tag/macos-v${version}`).trim(),
+        apkFileName: resolvedFile,
+        apkSizeBytes:
+          Number(
+            (preferIntel ? data.x64SizeBytes : data.arm64SizeBytes) ??
+              data.arm64SizeBytes ??
+              data.installerSizeBytes ??
+              data.sizeBytes ??
+              0,
+          ) || 0,
+        apkSha256: /^[0-9a-f]{64}$/.test(shaRaw) ? shaRaw : undefined,
+        githubDownloadUrl: String(
+          dmgUrl || `${APP_REPO_URL}/releases/download/macos-v${version}/${resolvedFile}`,
+        ).trim(),
+      };
+    }
+
+    if (expectedPlatform === 'ios') {
+      if (declaredPlatform && declaredPlatform !== 'ios') return null;
+      const ipaFile = String(data.ipaFileName ?? data.fileName ?? data.apkFileName ?? '').trim();
+      const ipaUrl = String(data.ipaDownloadUrl ?? data.downloadUrl ?? data.githubDownloadUrl ?? '').trim();
+      if (/\.(apk|exe|dmg)(\?.*)?$/i.test(ipaFile) || /\.(apk|exe|dmg)(\?.*)?$/i.test(ipaUrl)) {
+        return null;
+      }
+      const shaRaw = String(data.ipaSha256 ?? data.sha256 ?? '').trim().toLowerCase();
+      const resolvedFile = ipaFile || `MELUNE-v${version}-iOS-Unsigned.ipa`;
+      return {
+        version,
+        tag: String(data.tag || `ios-v${version}`).trim(),
+        platform: 'ios',
+        channel: data.channel === 'beta' ? 'beta' : 'stable',
+        prerelease: typeof data.prerelease === 'boolean' ? data.prerelease : isPrereleaseVersion(version),
+        title: String(data.title || `MELUNE iOS v${version}`).trim(),
+        releaseNotes: String(data.releaseNotes ?? data.notes ?? '').trim(),
+        publishedAt: String(data.publishedAt || '').slice(0, 10),
+        htmlUrl: String(data.htmlUrl || `${APP_RELEASES_URL}/tag/ios-v${version}`).trim(),
+        apkFileName: resolvedFile,
+        apkSizeBytes: Number(data.ipaSizeBytes ?? data.sizeBytes ?? 0) || 0,
+        apkSha256: /^[0-9a-f]{64}$/.test(shaRaw) ? shaRaw : undefined,
+        githubDownloadUrl: String(
+          ipaUrl || `${APP_REPO_URL}/releases/download/ios-v${version}/${resolvedFile}`,
+        ).trim(),
+      };
+    }
 
     if (expectedPlatform === 'desktop') {
       if (declaredPlatform && declaredPlatform !== 'desktop') return null;
@@ -447,7 +634,14 @@ export async function checkForAppUpdate(
         url: ep.url,
         headers: {
           Accept: ep.kind === 'manifest' ? 'application/json' : 'application/vnd.github+json',
-          'User-Agent': platform === 'desktop' ? `MELUNE-Desktop/${currentVersion}` : `MELUNE-Android/${currentVersion}`,
+          'User-Agent':
+            platform === 'macos'
+              ? `MELUNE-macOS/${currentVersion}`
+              : platform === 'ios'
+                ? `MELUNE-iOS/${currentVersion}`
+                : platform === 'desktop'
+                  ? `MELUNE-Desktop/${currentVersion}`
+                  : `MELUNE-Android/${currentVersion}`,
           'Cache-Control': 'no-cache',
         },
         connectTimeoutMs: 4500,
@@ -538,27 +732,28 @@ export async function checkForAppUpdate(
   }
 
   if (!resolvedInfo) {
-    // Desktop channel is physically isolated from Android APK releases:
-    // if desktop-latest.json / desktop-beta.json is not published yet, stay gracefully up-to-date.
-    if (platform === 'desktop') {
+    // Non-Android channels (Windows Desktop, macOS, iOS) are physically isolated from Android APK releases:
+    // if their dedicated manifest is not published yet, stay gracefully up-to-date.
+    if (platform === 'desktop' || platform === 'macos' || platform === 'ios') {
       await echoSystem.kvSetJson(LAST_CHECK_KEY, Date.now()).catch(() => {});
       if (options.silent) return null;
+      const label = platform === 'macos' ? 'macOS' : platform === 'ios' ? 'iOS' : 'Desktop';
       return {
         latestVersion: currentVersion,
         currentVersion,
         hasUpdate: false,
         channel,
-        platform: 'desktop',
+        platform,
         isPrerelease: isPrereleaseVersion(currentVersion),
-        title: `MELUNE Desktop v${currentVersion}`,
-        releaseNotes: '当前为最新本地桌面版本，PC 端更新通道已与 Android APK 独立隔离。',
+        title: `MELUNE ${label} v${currentVersion}`,
+        releaseNotes: `当前为最新本地 ${label} 版本，更新通道已与其他平台物理隔离。`,
         publishedAt: '',
         htmlUrl: APP_RELEASES_URL,
         apkUrl: '',
         apkFileName: '',
         apkSizeBytes: 0,
         downloadCandidates: [],
-        checkedVia: '桌面端独立更新通道（本地模式）',
+        checkedVia: `${label} 独立更新通道（本地模式）`,
       };
     }
 

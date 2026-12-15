@@ -27,6 +27,7 @@ import { useAccountsStore } from '@/stores/accounts';
 import { useUiStore } from '@/stores/ui';
 import { useI18n } from '@/i18n';
 import PureToneMark from '@/components/PureToneMark.vue';
+import { isMacDesktopRuntime } from '@/platform/runtime';
 import { useDesktopStore } from './desktopState';
 
 const router = useRouter();
@@ -37,7 +38,7 @@ const desktop = useDesktopStore();
 const { t } = useI18n();
 
 const isDark = computed(() => settings.isDark);
-const isMac = computed(() => desktop.windowState.platform === 'macos');
+const isMac = computed(() => desktop.windowState.platform === 'macos' || isMacDesktopRuntime());
 const accountPopoverOpen = ref(false);
 const accountMenuRef = ref<HTMLElement | null>(null);
 
@@ -111,7 +112,7 @@ onUnmounted(() => {
     @dblclick="onTitlebarDoubleClick"
   >
     <!-- Left: Brand + Sidebar Toggle + Quiet History Nav -->
-    <div class="flex items-center gap-1.5 shrink-0" :class="isMac ? 'pl-[70px]' : ''">
+    <div class="flex items-center gap-1.5 shrink-0" :class="isMac ? 'pl-[76px]' : ''">
       <div class="flex items-center gap-2 pr-1">
         <div class="flex items-center gap-2 cursor-pointer group" @click="router.push('/home')">
           <PureToneMark :size="22" class="transition-transform duration-200 group-hover:scale-105" />
@@ -123,9 +124,7 @@ onUnmounted(() => {
           :title="t('desktop.settings.catAbout')"
           data-titlebar-about-pill
           @click="router.push({ path: '/desktop/settings', query: { cat: 'about' } })"
-        >
-          v2.8
-        </button>
+        >v2.8</button>
       </div>
 
       <button

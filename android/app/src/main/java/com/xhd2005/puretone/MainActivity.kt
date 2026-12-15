@@ -58,16 +58,21 @@ class MainActivity : BridgeActivity() {
         // its very first frame (strictly capped at 320ms) and remove instantaneously with zero lingering animation.
         val launchStartedAtMs = SystemClock.elapsedRealtime()
         EchoSystemPlugin.isFirstFrameReady = false
-        val splashScreen = installSplashScreen()
-        splashScreen.setKeepOnScreenCondition {
-            !EchoSystemPlugin.isFirstFrameReady &&
-                (SystemClock.elapsedRealtime() - launchStartedAtMs) < 320L
-        }
-        splashScreen.setOnExitAnimationListener { splashViewProvider ->
-            try {
-                splashViewProvider.remove()
-            } catch (_: Exception) {
+        try {
+            val splashScreen = installSplashScreen()
+            splashScreen.setKeepOnScreenCondition {
+                !EchoSystemPlugin.isFirstFrameReady &&
+                    (SystemClock.elapsedRealtime() - launchStartedAtMs) < 320L
             }
+            splashScreen.setOnExitAnimationListener { splashViewProvider ->
+                try {
+                    splashViewProvider.remove()
+                } catch (_: Exception) {
+                }
+            }
+        } catch (_: Exception) {
+            // Defensive fallback for exotic Android 6/7/8 OEM TV/Car ROMs
+            setTheme(R.style.AppTheme_NoActionBar)
         }
 
         activeActivityRef = WeakReference(this)
@@ -86,10 +91,17 @@ class MainActivity : BridgeActivity() {
         // Edge-to-edge layout on Phone/Tablet/TV; strictly respect opaque Top Status + Bottom HVAC bars on Android Automotive OS
         val detectedFormFactor = DeviceFormFactorDetector.detect(this).formFactor
         WindowCompat.setDecorFitsSystemWindows(window, detectedFormFactor == "car")
-        // Match system Day/Night canvas immediately so first paint never flashes navy or mismatched white
+        // Match system Day/Night canvas immediately so first paint never flashes navy or mismatched white;
+        // Android 6-9 TVs lack system Dark Mode and always use MELUNE's dark 10-foot cinema surface.
         val isNightMode =
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val initialBackdrop = Color.parseColor(if (isNightMode) "#0A0A0D" else "#FFFFFF")
+        val initialBackdrop = Color.parseColor(
+            when {
+                detectedFormFactor == "tv" -> "#080B14"
+                isNightMode -> "#0A0A0D"
+                else -> "#FFFFFF"
+            },
+        )
         window.setBackgroundDrawable(ColorDrawable(initialBackdrop))
         bridge?.webView?.setBackgroundColor(initialBackdrop)
         bridge?.webView?.let { wv ->
@@ -150,7 +162,11 @@ class MainActivity : BridgeActivity() {
         val detected = DeviceFormFactorDetector.detect(this)
         val desired = TabletOrientationPolicy.defaultOrientationFor(smallestScreenWidthDp, detected.formFactor)
         if (requestedOrientation != desired) {
-            requestedOrientation = desired
+            try {
+                requestedOrientation = desired
+            } catch (_: Exception) {
+                // Guard against Android 8.0 (API 26) OEM translucent-window orientation exception
+            }
         }
     }
 

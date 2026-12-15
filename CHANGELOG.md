@@ -1,5 +1,37 @@
 # MELUNE 更新日志
 
+## v2.8.5-beta.1
+
+### 六端大一统旗舰里程碑 · 全新原生 macOS（Tahoe 液态玻璃 + 菜单栏歌词）与纯 Swift 旗舰 iOS（双 Deck AVAudioEngine + 画中画悬浮歌词 + AirPlay 2）正式上线
+
+> 弥音 `v2.8.5-beta.1` 正式迈入 **Android 手机 / 平板 / 车机 / TV + Windows PC + macOS + iOS** 全生态六端覆盖！本版本同时为 macOS（`macos-v2.8.5-beta.1`）与 iOS（`ios-v2.8.5-beta.1`）建立物理隔离的更新通道与全自动云端构建流水线，Android 通用包与 Windows 桌面端同步升级至 `v2.8.5-beta.1`（`versionCode 82`）。
+
+#### 一、全新旗舰 iOS 原生版（纯 Swift 双 Deck 音频内核 · iOS 15.0+）
+- **双 Deck `AVAudioEngine` + `Accelerate/vDSP` 音频管线**：硬件解码无损 FLAC / ALAC / MP3 / AAC / WAV，提供 10 段参数均衡器（31Hz–16kHz）、低频保留型实时 Mid-Side 人声消除、空间音频混响、等功率交叉淡入淡出与 0ms 无缝切歌、16 段实时 FFT 频谱与 LRU 磁盘缓存，并支持 HLS/特殊流自动平滑回退 `AVPlayer`。
+- **Apple 生态独占高定体验**：
+  - **画中画悬浮歌词（PiP）**：原生 `AVPictureInPictureController + AVSampleBufferDisplayLayer` 实时渲染液态玻璃双语歌词帧，切换任意应用均可常驻悬浮并支持切歌。
+  - **原生 AirPlay 2 投屏路由**：内置 `AVRoutePickerView` 一键呼叫 HomePod / AirPods / 蓝牙音响；完整支持锁屏、灵动岛、控制中心与 CarPlay 播控。
+  - **Apple Metal 120Hz ProMotion 光学液态玻璃**：Apple 平台自动启用高饱和光学通透玻璃与 CoreHaptics 线性马达反馈。
+- **全功能零阉割对等**：URLSession 零跨域直连、官方白名单 WKWebView 网页安全登录（无缝运行网易云 / QQ / 汽水音源插件）、Keychain 加密账号与 SQLite3 快照缓存、无损离线下载直存 iOS「文件」App（`Documents/MELUNE`）并自动内嵌 ID3v2.3 / FLAC 封面与歌词、云盘切片上传、听歌识曲与 MELUNE Connect 2.0 局域网主机（Bonjour `_melune._tcp`）。
+
+#### 二、全新原生 macOS 桌面版（Apple Silicon arm64 + Intel x64）
+- **macOS Tahoe 沉浸玻璃外壳**：Overlay 透明顶栏无缝避让原生红黄绿交通灯、`NSVisualEffectMaterial::HudWindow` 系统级毛玻璃、`⌘/⌥/⇧/⌃` 苹果快捷键展示、完整 App / 编辑（彻底打通 `⌘C/V/X/A/Z`）/ 播放控制 / 窗口原生菜单栏，以及 Dock 点击恢复窗口。
+- **顶部菜单栏实时滚动歌词**：原生状态栏实时呈现当前歌词（刘海屏自适应截断），左键点击即呼出顶部下拉 Liquid Glass 控制面板，并支持在设置页一键开关。
+- **独立 `.dmg` 更新通道与匿名 WKWebView 登录**：macOS 独立订阅 `macos-beta.json / macos-latest.json` 并一键挂载 `.dmg` 安装镜像；内置独立匿名 WKWebView 官方网页安全登录。
+
+#### 三、老电视 / 投影仪打不开与白屏彻底根治 & 社区 Issues #27–#30 全量修复
+- **彻底修复 Android 6.0 / 7.0 启动即闪退（Issue #30）**：将 `ic_splash_transparent.xml` 由空 `<vector>` 改为零矢量纯透明 `<shape>`，彻底消除小米电视 4C 等 API 23–25 设备启动抛出 `no path defined` 闪退问题，并为 SplashScreen 与 Android 8.0 屏幕方向 API 补齐防崩保护。
+- **彻底根治 Android 8.0 / 9.0 电视与投影仪白屏（如极米 XGIMI H3）**：
+  - 移除主入口中不兼容 Chromium < 64 的 `\p{P}\p{S}` 正则，并将现代包编译目标下探至 `es2015 / chrome61`；
+  - 在 `index.html` `<head>` 前置注入同步 Polyfill（`globalThis / Object.hasOwn / Object.fromEntries / Array.flat / Promise.allSettled / queueMicrotask / AbortController / ResizeObserver`）；
+  - 升级构建期 CSS 兼容引擎，新增 Tailwind v4 `@property` 变量初值回退、`:is()` 展开与 `color-mix()` 透明度降级，TV 启动窗口默认深色影院底色并接入 Capacitor 离线 WebView 升级急救页；新增极米 GMUI / MStar / 小米电视等主板识别。
+- **随机播放「下一首播放」彻底生效（Issue #28）**：引入独立 FIFO「下一首插播栈」，在随机播放模式下点击「下一首播放」或置顶队列项时，严格优先按序播放插播曲目（同步更新封面滑切预览与原生预缓存），随后平滑恢复随机。
+- **每日推荐「不感兴趣」官方反馈同步（Issue #27）**：移动端与桌面端每日推荐曲目新增「不感兴趣（👎）」按钮，点击立即移除曲目并上报酷狗官方负反馈算法（`action: garbage`），持续过滤减少同类推荐。
+- **Windows 本地曲库 SMB / NAS 零反复重扫（Issue #29）**：桌面端本地曲库升级为跨页持久化缓存，挂载小米 NAS 等 SMB 共享目录后切页 0ms 瞬开、不再反复触发数分钟全量扫描。
+
+#### 四、四端隔离更新通道 & 跨平台核心增强
+- 更新引擎正式升级为 **Android / Windows / macOS / iOS 四路物理隔离通道**（均附带 SHA-256 完整性校验与 jsDelivr CDN 实时刷新），四端互不串包。
+
 ## v2.8.4-beta.1
 
 ### 全场景兼容与流畅度基座升级 · 车机 2.5K/3K 与比亚迪三七分屏 · 车机右侧内嵌歌词 · TV 遥控器彻底修复与内置接力 · 120fps 纯 GPU 液态玻璃 · 后台防暂停加固 · 解灰 v2.1 与汽水 v1.4 重构

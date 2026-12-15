@@ -1,5 +1,17 @@
 # 弥音 · MELUNE PC 桌面端更新日志
 
+## desktop-v2.8.5-beta.1
+
+### Windows & macOS 桌面端 v2.9.0 Beta 1 · 全新原生 macOS Tahoe 液态玻璃版同步发布 · 菜单栏实时歌词 · 四端隔离更新通道
+
+> 弥音桌面端正式进入 **Windows x64 + macOS（Apple Silicon arm64 / Intel x64）双平台时代**！Windows 端同步升级至 `desktop-v2.8.5-beta.1`，与全新发布的 `macos-v2.8.5-beta.1` 及 `ios-v2.8.5-beta.1` 实现跨六端 MELUNE Connect 2.0 局域网无缝接力与平台标识互通。
+
+- **全新 macOS 原生体验**：支持 `titleBarStyle: "Overlay"` 原生红黄绿交通灯避让、`NSVisualEffectMaterial::HudWindow` 系统级毛玻璃、完整 macOS 原生菜单栏（`⌘C/V/X/A/Z/Q/,`）、顶部菜单栏实时滚动歌词、Dock 恢复主窗口以及 `.dmg` 挂载式更新器。
+- **跨平台连接增强**：MELUNE Connect 2.0 局域网广播与配对协议自动识别 `windows / macos / ios / ipad / android` 设备形态，并升级四路物理隔离更新服务（`desktop-*` / `macos-*` / `ios-*` / `latest/beta`）。
+- **修复本地音乐库挂载 SMB / 小米 NAS 切页反复重扫（Issue #29）**：桌面端本地曲库升级为全局持久化 Pinia 状态与 SQLite 快照缓存，切回「本地音乐」0ms 瞬时展现已扫描曲目，仅在首次初始化、增删目录或手动点击「重新扫描」时执行扫描。
+- **随机播放「下一首播放」修复 & 每日推荐「不感兴趣」反馈（Issues #28 / #27）**：随机播放下点击「下一首播放」现已严格优先生效；每日推荐歌曲表新增「不感兴趣」操作并同步酷狗官方负反馈算法。
+- **Apple Metal 液态玻璃与 macOS 快捷键精修**：macOS 自动启用高饱和 Apple Metal 光学液态玻璃与顶栏 `⌘ K` / 偏好设置 `⌘` 快捷键提示，Windows 保持高性能零卡顿 Fluent/Mica 渲染。
+
 ## desktop-v2.8.3
 
 ### Windows PC 桌面端 v2.8.3 正式版 · 独立隔离 WebView2 官方网页登录 · 诚实音质上限 · 私人云盘上传 · 底部弹窗架构重构

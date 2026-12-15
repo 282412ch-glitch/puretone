@@ -18,7 +18,7 @@ import {
   type DesktopInstallModeInfo,
   type DesktopUpdateProgressEvent,
 } from '@/platform/tauriBridges';
-import { isDesktopRuntime } from '@/platform/runtime';
+import { isDesktopRuntime, isMacDesktopRuntime } from '@/platform/runtime';
 import { skipUpdateVersion } from '@/services/update/updateService';
 import PureToneMark from '@/components/PureToneMark.vue';
 import ChangelogCardView from '@/components/ChangelogCardView.vue';
@@ -153,7 +153,9 @@ async function startInAppDownload() {
 
     const res = await tauriSystemBridge.downloadDesktopUpdate({
       version: rel.latestVersion,
-      fileName: rel.apkFileName || `MELUNE-v${rel.latestVersion}-x64-setup.exe`,
+      fileName:
+        rel.apkFileName ||
+        (isMacDesktopRuntime() ? `MELUNE-v${rel.latestVersion}-macOS-arm64.dmg` : `MELUNE-v${rel.latestVersion}-x64-setup.exe`),
       expectedSha256: rel.apkSha256 || undefined,
       candidates,
     });

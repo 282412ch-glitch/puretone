@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 
-export type MeluneRuntime = 'android' | 'tauri' | 'web';
+export type MeluneRuntime = 'android' | 'ios' | 'tauri' | 'web';
 export type DeviceFormFactor = 'phone' | 'tablet' | 'car' | 'tv';
 export type UiFormFactorOverride = 'auto' | 'mobile' | 'car' | 'tv';
 export type ActiveShellMode = 'desktop' | 'mobile' | 'car' | 'tv';
@@ -107,12 +107,15 @@ function hasTauriInternals(): boolean {
 }
 
 /**
- * Unified platform runtime detector across Android (Capacitor), Desktop (Tauri v2), and Browser Preview.
+ * Unified platform runtime detector across Android (Capacitor), iOS (Capacitor),
+ * Desktop (Tauri v2 Windows/macOS), and Browser Preview.
  */
 export function getMeluneRuntime(): MeluneRuntime {
   if (testRuntimeOverride) return testRuntimeOverride;
   if (hasTauriInternals()) return 'tauri';
-  if (Capacitor.isNativePlatform()) return 'android';
+  if (Capacitor.isNativePlatform()) {
+    return Capacitor.getPlatform() === 'ios' ? 'ios' : 'android';
+  }
   return 'web';
 }
 
@@ -137,6 +140,55 @@ export function isDesktopUiMode(): boolean {
 
 export function isAndroidRuntime(): boolean {
   return getMeluneRuntime() === 'android';
+}
+
+export function isIosRuntime(): boolean {
+  return getMeluneRuntime() === 'ios';
+}
+
+/**
+ * True inside native iOS Capacitor app, OR when explicitly previewing iOS UI via `?platform=ios`.
+ */
+export function isIosUiMode(): boolean {
+  if (isIosRuntime()) return true;
+  if (typeof window !== 'undefined') {
+    try {
+      return new URLSearchParams(window.location.search).get('platform')?.toLowerCase() === 'ios';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * True inside macOS Tauri desktop app, OR when previewing macOS desktop chrome via `?desktop=1&os=macos`.
+ */
+export function isMacDesktopRuntime(): boolean {
+  if (typeof window !== 'undefined') {
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      const osParam = qs.get('os')?.toLowerCase();
+      if (osParam === 'macos' || osParam === 'mac') return true;
+      if (osParam === 'windows' || osParam === 'win') return false;
+    } catch {
+      // ignore
+    }
+  }
+  if (!isDesktopRuntime()) return false;
+  if (typeof navigator !== 'undefined') {
+    const plat = `${navigator.platform || ''} ${navigator.userAgent || ''}`.toLowerCase();
+    return plat.includes('mac') && !plat.includes('iphone') && !plat.includes('ipad');
+  }
+  return false;
+}
+
+/**
+ * True on Apple hardware (iOS / iPadOS / macOS) where Apple Metal WKWebView accelerates
+ * high-saturation backdrop blur & live optical refraction at locked 120Hz ProMotion.
+ */
+export function isApplePlatform(): boolean {
+  return isIosUiMode() || isMacDesktopRuntime();
 }
 
 export function isNativeAppRuntime(): boolean {

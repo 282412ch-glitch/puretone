@@ -16,7 +16,7 @@ import { formatDevicePlatformLabel, useConnectStore } from '@/services/sync/melu
 import { buildLocalSyncEnvelope, mergeIncomingLanStatsPayload } from '@/services/sync/meluneSyncRunner';
 import { useI18n } from '@/i18n';
 import { echoPlayer } from '@/native/echoPlayer';
-import { isDesktopRuntime, prewarmTauriBindings } from '@/platform/runtime';
+import { isDesktopRuntime, isMacDesktopRuntime, prewarmTauriBindings } from '@/platform/runtime';
 import {
   tauriSystemBridge,
   type DesktopLyricsSyncPayload,
@@ -57,6 +57,9 @@ let unlistenLyricsState: (() => void) | null = null;
 let unlistenTrayHint: (() => void) | null = null;
 let unlistenOutputDevice: (() => void) | null = null;
 let unlistenTrayCommand: (() => void) | null = null;
+let unlistenOpenSettings: (() => void) | null = null;
+let menubarLyricTimer: ReturnType<typeof setInterval> | null = null;
+let lastMenubarLyricKey = '';
 let lyricsSyncTimer: ReturnType<typeof setInterval> | null = null;
 let connectSnapTimer: ReturnType<typeof setInterval> | null = null;
 let lyricsCmdChannel: BroadcastChannel | null = null;
@@ -338,6 +341,18 @@ function pushDesktopLyricsSnapshot(force = false) {
   } catch {
     // ignore broadcast channel error
   }
+}
+
+function pushMacMenuBarLyric(force = false) {
+  if (!isDesktopRuntime() || !isMacDesktopRuntime()) return;
+  const enabled = Boolean(settings.macosMenuBarLyrics);
+  const payload = enabled ? buildDesktopLyricsPayload() : null;
+  const line = enabled && payload ? payload.currentLine || payload.title : '';
+  const playing = enabled && player.isPlaying;
+  const key = `${enabled ? 1 : 0}|${playing ? 1 : 0}|${line}`;
+  if (!force && key === lastMenubarLyricKey) return;
+  lastMenubarLyricKey = key;
+  void tauriSystemBridge.updateMenuBarLyric(line, playing).catch(() => {});
 }
 
 function startDesktopLyricsBroadcast() {
@@ -807,6 +822,18 @@ onMounted(async () => {
         }
       })
       .catch(() => null);
+    unlistenOpenSettings = await tauriSystemBridge
+      .onOpenSettings(() => {
+        void router.push('/desktop/settings');
+      })
+      .catch(() => null);
+    if (isMacDesktopRuntime()) {
+      void tauriSystemBridge.setMenuBarLyricsEnabled(Boolean(settings.macosMenuBarLyrics)).catch(() => {});
+      pushMacMenuBarLyric(true);
+      menubarLyricTimer = setInterval(() => {
+        pushMacMenuBarLyric(false);
+      }, 400);
+    }
     unlistenTrayCommand = await tauriSystemBridge
       .onTrayCommand((ev) => {
         if (ev.action === 'toggle_favorite' && player.currentSong) {
@@ -857,6 +884,14 @@ onUnmounted(() => {
   if (unlistenTrayCommand) {
     unlistenTrayCommand();
     unlistenTrayCommand = null;
+  }
+  if (unlistenOpenSettings) {
+    unlistenOpenSettings();
+    unlistenOpenSettings = null;
+  }
+  if (menubarLyricTimer !== null) {
+    clearInterval(menubarLyricTimer);
+    menubarLyricTimer = null;
   }
   lyricsCmdChannel?.close();
   lyricsSyncChannel?.close();
