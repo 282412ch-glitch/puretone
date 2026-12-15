@@ -47,10 +47,12 @@ describe('Desktop Update Channel Physical Isolation from Android APKs', () => {
     __setMeluneRuntimeForTest(null);
   });
 
-  it('auto-detects desktop platform in Tauri runtime and android platform otherwise', () => {
-    expect(resolveUpdatePlatform()).toBe('desktop');
+  it('auto-detects desktop/macos platform in Tauri runtime and android platform otherwise', () => {
+    expect(['desktop', 'macos']).toContain(resolveUpdatePlatform());
     __setMeluneRuntimeForTest('android');
     expect(resolveUpdatePlatform()).toBe('android');
+    __setMeluneRuntimeForTest('ios');
+    expect(resolveUpdatePlatform()).toBe('ios');
     __setMeluneRuntimeForTest(null);
     expect(resolveUpdatePlatform()).toBe('android');
   });
@@ -109,10 +111,10 @@ describe('Desktop Update Channel Physical Isolation from Android APKs', () => {
       bodyEncoding: 'utf8',
     });
 
-    const silentRes = await checkForAppUpdate({ silent: true, currentVersion: '2.7.4' });
+    const silentRes = await checkForAppUpdate({ silent: true, currentVersion: '2.7.4', platform: 'desktop' });
     expect(silentRes).toBeNull();
 
-    const manualRes = await checkForAppUpdate({ silent: false, currentVersion: '2.7.4' });
+    const manualRes = await checkForAppUpdate({ silent: false, currentVersion: '2.7.4', platform: 'desktop' });
     expect(manualRes).not.toBeNull();
     expect(manualRes?.hasUpdate).toBe(false);
     expect(manualRes?.platform).toBe('desktop');
@@ -145,7 +147,7 @@ describe('Desktop Update Channel Physical Isolation from Android APKs', () => {
       bodyEncoding: 'utf8',
     });
 
-    const res = await checkForAppUpdate({ silent: true, currentVersion: '2.7.4' });
+    const res = await checkForAppUpdate({ silent: true, currentVersion: '2.7.4', platform: 'desktop' });
     expect(res).not.toBeNull();
     expect(res?.hasUpdate).toBe(true);
     expect(res?.platform).toBe('desktop');
