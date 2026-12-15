@@ -178,7 +178,7 @@ describe('MELUNE v2.8.5-beta.1 Flagship macOS & iOS Architecture', () => {
     expect(macYml).toContain('macos-beta.json');
     expect(macYml).toContain('xattr -cr /Applications/MELUNE.app');
 
-    expect(iosYml).toContain('runs-on: macos-latest');
+    expect(iosYml).toContain('runs-on: macos-15-intel');
     expect(iosYml).toContain('CODE_SIGNING_ALLOWED=NO');
     expect(iosYml).toContain('-iOS-Unsigned.ipa');
     expect(iosYml).toContain('ios-beta.json');
