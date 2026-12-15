@@ -10,9 +10,12 @@
 
   --accent-light: #3456be;
   --accent-dark: #6b96ff;
+  --accent-light-rgb: 52, 86, 190;
+  --accent-dark-rgb: 107, 150, 255;
   --accent-fg-light: #ffffff;
   --accent-fg-dark: #ffffff;
   --accent: var(--accent-light);
+  --accent-rgb: var(--accent-light-rgb);
   --accent-fg: var(--accent-fg-light);
 
   --fluid-1: #233b86;
@@ -134,6 +137,7 @@
 
 .dark {
   --accent: var(--accent-dark);
+  --accent-rgb: var(--accent-dark-rgb);
   --accent-fg: var(--accent-fg-dark);
 
   /* iOS 26 Liquid Glass OLED High-Contrast Dark Palette v2 (WCAG AA+ >= 4.5:1) */

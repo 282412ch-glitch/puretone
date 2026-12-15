@@ -3,12 +3,12 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import QRCode from 'qrcode';
 import { Icon } from '@iconify/vue';
 import iconAdjustments from '@iconify/icons-tabler/adjustments-horizontal';
+import iconArrowLeft from '@iconify/icons-tabler/arrow-left';
 import iconBolt from '@iconify/icons-tabler/bolt';
 import iconCompass from '@iconify/icons-tabler/compass';
 import iconHeart from '@iconify/icons-tabler/heart';
 import iconHeartFilled from '@iconify/icons-tabler/heart-filled';
 import iconLanguage from '@iconify/icons-tabler/language';
-import iconList from '@iconify/icons-tabler/list';
 import iconPlaylist from '@iconify/icons-tabler/playlist';
 import iconRadio from '@iconify/icons-tabler/radio';
 import iconCloud from '@iconify/icons-tabler/cloud';
@@ -37,8 +37,14 @@ import { useAccountsStore } from '@/stores/accounts';
 import { usePlayerStore } from '@/stores/player';
 import { usePlaylistsStore } from '@/stores/playlists';
 import { usePluginsStore } from '@/stores/plugins';
-import { useSettingsStore } from '@/stores/settings';
+import {
+  computeEffectiveCarUiScale,
+  useSettingsStore,
+  type AccentThemeMode,
+  type CarUiScaleMode,
+} from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
+import { checkForAppUpdate, getCurrentAppVersion } from '@/services/update/updateService';
 import { loadFullPlaylistWithSnapshot } from '@/services/playback/fullTrackLoader';
 import { useProgressiveRenderLimit } from '@/composables/useProgressiveRenderLimit';
 import { echoSystem } from '@/native/echoSystem';
@@ -47,7 +53,7 @@ import PureToneMark from '@/components/PureToneMark.vue';
 import MeluneBrandAboutCard from '@/components/MeluneBrandAboutCard.vue';
 import './car-cockpit.css';
 
-type CarTabId = 'discover' | 'favorites' | 'playlists' | 'fm' | 'cloud' | 'local' | 'search' | 'settings';
+type CarTabId = 'discover' | 'lyrics' | 'favorites' | 'playlists' | 'fm' | 'cloud' | 'local' | 'search' | 'settings';
 type DiscoverFeedSub = 'recommend' | 'charts' | 'queue' | 'recent';
 
 const accounts = useAccountsStore();
@@ -58,8 +64,8 @@ const settings = useSettingsStore();
 const ui = useUiStore();
 
 const activeTab = ref<CarTabId>('discover');
+const lastNonLyricsTab = ref<Exclude<CarTabId, 'lyrics'>>('discover');
 const discoverSub = ref<DiscoverFeedSub>('recommend');
-const lyricsModalOpen = ref(false);
 const lyricsRightMode = ref<'lyrics' | 'queue'>('lyrics');
 const carLyricsLarge = ref(false);
 const carLyricsScrollRef = ref<HTMLElement | null>(null);
@@ -141,6 +147,7 @@ const carSleepChoices: Array<{ id: SleepTimerMode; label: string }> = [
 
 const primaryRailTabs: Array<{ id: CarTabId; label: string; icon: any }> = [
   { id: 'discover', label: '发现', icon: iconCompass },
+  { id: 'lyrics', label: '歌词', icon: iconTypography },
   { id: 'favorites', label: '喜欢', icon: iconHeart },
   { id: 'playlists', label: '歌单', icon: iconPlaylist },
   { id: 'fm', label: '电台', icon: iconRadio },
@@ -163,8 +170,106 @@ const formFactorChoices: Array<{ id: UiFormFactorOverride; label: string }> = [
   { id: 'tv', label: '电视大屏' },
 ];
 
+const carUiScaleChoices: Array<{ id: CarUiScaleMode; label: string }> = [
+  { id: 'auto', label: '自动适配' },
+  { id: 0.85, label: '紧凑 85%' },
+  { id: 1, label: '标准 100%' },
+  { id: 1.15, label: '舒适 115%' },
+  { id: 1.3, label: '放大 130%' },
+  { id: 1.5, label: '2K 150%' },
+  { id: 1.75, label: '2.5K 175%' },
+  { id: 2, label: '超大 200%' },
+];
+
+const carViewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280);
+const carViewportHeight = ref(typeof window !== 'undefined' ? window.innerHeight : 720);
+const carCheckingUpdate = ref(false);
+const carBatteryIgnored = ref(true);
+
+function syncCarViewport() {
+  if (typeof window === 'undefined') return;
+  carViewportWidth.value = window.innerWidth;
+  carViewportHeight.value = window.innerHeight;
+}
+
+const isNarrowSplitPane = computed(() => {
+  const w = carViewportWidth.value;
+  const h = Math.max(1, carViewportHeight.value);
+  return w <= 680 || w / h < 1.05;
+});
+
+const isUltraWideCockpit = computed(() => {
+  const w = carViewportWidth.value;
+  const h = Math.max(1, carViewportHeight.value);
+  return !isNarrowSplitPane.value && w / h >= 2.05;
+});
+
+const effectiveCarScale = computed(() =>
+  computeEffectiveCarUiScale(carViewportWidth.value, carViewportHeight.value, settings.carUiScale),
+);
+
+const carRootStyle = computed(() => {
+  const scale = effectiveCarScale.value;
+  return {
+    '--car-ui-scale': String(scale),
+    zoom: scale === 1 ? undefined : String(scale),
+  } as Record<string, string | undefined>;
+});
+
+async function refreshCarBatteryStatus() {
+  try {
+    const ignored = await echoSystem.isIgnoringBatteryOptimizations();
+    carBatteryIgnored.value = Boolean(ignored);
+  } catch {
+    // ignore
+  }
+}
+
+async function openCarBatteryKeepAlive() {
+  echoSystem.haptic('selection');
+  await echoSystem.openBatteryOptimizationSettings();
+  setTimeout(() => void refreshCarBatteryStatus(), 1200);
+}
+
+async function checkCarUpdateNow() {
+  if (carCheckingUpdate.value) return;
+  carCheckingUpdate.value = true;
+  echoSystem.haptic('selection');
+  try {
+    const curVer = await getCurrentAppVersion();
+    const res = await checkForAppUpdate({
+      silent: false,
+      currentVersion: curVer,
+      mirrorMode: settings.updateMirrorMode,
+      customMirror: settings.customUpdateMirror,
+      channel: settings.updateChannel,
+    });
+    if (res?.hasUpdate) {
+      ui.availableUpdateVersion = res.latestVersion;
+      ui.updateReleaseInfo = res;
+    } else {
+      ui.showToast(
+        settings.updateChannel === 'beta'
+          ? `当前已是最新测试版（v${curVer}）`
+          : `当前已是最新正式版（v${curVer}）`,
+      );
+    }
+  } catch (e) {
+    ui.showToast(`检查更新失败：${(e as Error)?.message || '请检查车机网络连接'}`, 3200);
+  } finally {
+    carCheckingUpdate.value = false;
+  }
+}
+
+const carAccentChoices: Array<{ id: AccentThemeMode; label: string; swatch: string }> = [
+  { id: 'dynamic', label: '封面动态取色', swatch: 'linear-gradient(135deg, #3456be, #fa2d48)' },
+  { id: 'apple-red', label: '弥音静谧蓝', swatch: '#3456be' },
+  { id: 'classic-red', label: 'Apple 魅红', swatch: '#fa2d48' },
+];
+
 const tabHeadingMap: Record<CarTabId, string> = {
   discover: '为你发现',
+  lyrics: '沉浸歌词',
   favorites: '我喜欢的音乐',
   playlists: '我的歌单',
   fm: '私人漫游 FM',
@@ -353,9 +458,22 @@ function getCarWordSweepStyle(w: LyricWord): Record<string, string> {
   const elapsed = nowMs.value - w.startMs;
   const dur = Math.max(60, w.durationMs || 180);
   const pct = Math.max(0, Math.min(100, (elapsed / dur) * 100));
+  const fg = settings.isDark ? '#ffffff' : '#11131a';
+  const rest = settings.isDark ? 'rgba(255, 255, 255, 0.34)' : 'rgba(17, 19, 26, 0.32)';
   return {
-    backgroundImage: `linear-gradient(90deg, #ffffff ${pct.toFixed(1)}%, rgba(255, 255, 255, 0.36) ${pct.toFixed(1)}%)`,
+    backgroundImage: `linear-gradient(90deg, ${fg} ${pct.toFixed(1)}%, ${rest} ${pct.toFixed(1)}%)`,
   };
+}
+
+function toggleCarLyricsView() {
+  echoSystem.haptic('selection');
+  if (activeTab.value === 'lyrics') {
+    activeTab.value = lastNonLyricsTab.value || 'discover';
+  } else {
+    lastNonLyricsTab.value = activeTab.value;
+    lyricsRightMode.value = 'lyrics';
+    activeTab.value = 'lyrics';
+  }
 }
 
 function selectCarFormFactor(mode: UiFormFactorOverride) {
@@ -405,7 +523,7 @@ function closeCarChart() {
 }
 
 watch(
-  () => [lyricsModalOpen.value, lyricsRightMode.value, activeLyricIndex.value] as const,
+  () => [activeTab.value === 'lyrics', lyricsRightMode.value, activeLyricIndex.value] as const,
   async ([isOpen, paneMode, idx]) => {
     if (!isOpen || paneMode !== 'lyrics' || idx < 0) return;
     await nextTick();
@@ -802,7 +920,7 @@ function onCarHardwareKey(ev: KeyboardEvent) {
   } else if (ev.key === 'Escape' && !typing) {
     if (qrModalOpen.value) closeCarQrLogin();
     else if (eqModalOpen.value) eqModalOpen.value = false;
-    else if (lyricsModalOpen.value) lyricsModalOpen.value = false;
+    else if (activeTab.value === 'lyrics') activeTab.value = lastNonLyricsTab.value || 'discover';
     else if (openedPlaylist.value) closeOpenedPlaylist();
     else if (openedChart.value) closeCarChart();
   }
@@ -810,6 +928,9 @@ function onCarHardwareKey(ev: KeyboardEvent) {
 
 function selectTab(id: CarTabId) {
   echoSystem.haptic('selection');
+  if (id !== 'lyrics') {
+    lastNonLyricsTab.value = id;
+  }
   activeTab.value = id;
   closeOpenedPlaylist();
   if (id === 'favorites') {
@@ -828,6 +949,10 @@ function selectTab(id: CarTabId) {
 }
 
 onMounted(() => {
+  syncCarViewport();
+  window.addEventListener('resize', syncCarViewport, { passive: true });
+  window.addEventListener('orientationchange', syncCarViewport, { passive: true });
+  void refreshCarBatteryStatus();
   updateCarClock();
   nowMs.value = player.getInterpolatedTimeMs();
   let tickCount = 0;
@@ -861,6 +986,8 @@ onUnmounted(() => {
   cloudAbortSignal.aborted = true;
   if (tickTimer) clearInterval(tickTimer);
   if (autoResumeTimer) clearTimeout(autoResumeTimer);
+  window.removeEventListener('resize', syncCarViewport);
+  window.removeEventListener('orientationchange', syncCarViewport);
   window.removeEventListener('keydown', onCarHardwareKey);
   stopCarQrPoll();
   void echoSystem.setKeepScreenOn(false);
@@ -870,7 +997,13 @@ onUnmounted(() => {
 <template>
   <div
     class="car-root"
-    :class="settings.isDark ? 'is-dark' : 'is-light'"
+    :class="[
+      settings.isDark ? 'is-dark' : 'is-light',
+      { 'is-split-narrow': isNarrowSplitPane, 'is-ultrawide': isUltraWideCockpit },
+    ]"
+    :style="carRootStyle"
+    :data-car-split-narrow="isNarrowSplitPane ? 'true' : undefined"
+    :data-car-ultrawide="isUltraWideCockpit ? 'true' : undefined"
     data-car-shell
   >
     <!-- Seamless full-bleed album-artwork ambient glow -->
@@ -938,8 +1071,9 @@ onUnmounted(() => {
         <button
           type="button"
           class="car-artwork-frame"
-          aria-label="查看全屏歌词"
-          @click="lyricsModalOpen = true"
+          aria-label="在右侧切换沉浸歌词"
+          data-car-artwork-toggle-lyrics
+          @click="toggleCarLyricsView"
         >
           <Transition name="car-art-swap" mode="out-in">
             <img v-if="song?.coverUrl" :key="song.id || song.coverUrl" :src="song.coverUrl" alt="" class="car-artwork-img" />
@@ -956,7 +1090,7 @@ onUnmounted(() => {
           type="button"
           class="car-lyric-line"
           data-car-lyric-peek
-          @click="lyricsModalOpen = true"
+          @click="toggleCarLyricsView"
         >
           {{ currentLyricText }}
         </button>
@@ -1118,6 +1252,56 @@ onUnmounted(() => {
             @click="discoverSub = 'recent'"
           >
             最近
+          </button>
+        </div>
+        <div v-else-if="activeTab === 'lyrics'" class="flex flex-wrap items-center gap-2 min-w-0 flex-1" data-car-inline-lyrics-header>
+          <button
+            type="button"
+            class="car-action-chip"
+            data-car-inline-lyrics-back
+            @click="activeTab = lastNonLyricsTab || 'discover'"
+          >
+            <Icon :icon="iconArrowLeft" class="w-4 h-4" />
+            <span>返回</span>
+          </button>
+          <div class="car-seg-bar">
+            <button
+              type="button"
+              class="car-seg-btn"
+              :class="{ 'is-active': lyricsRightMode === 'lyrics' }"
+              @click="lyricsRightMode = 'lyrics'"
+            >
+              歌词
+            </button>
+            <button
+              type="button"
+              class="car-seg-btn"
+              :class="{ 'is-active': lyricsRightMode === 'queue' }"
+              @click="lyricsRightMode = 'queue'"
+            >
+              队列 ({{ player.queue.length }})
+            </button>
+          </div>
+          <button
+            v-if="lyricsRightMode === 'lyrics'"
+            type="button"
+            class="car-action-chip"
+            :class="{ 'is-accent': carLyricsLarge }"
+            data-car-lyrics-size-toggle
+            @click="toggleCarLyricsLarge"
+          >
+            <Icon :icon="iconTypography" class="w-4 h-4 shrink-0" />
+            <span>{{ carLyricsLarge ? '驾驶大字' : '大字' }}</span>
+          </button>
+          <button
+            v-if="lyricsRightMode === 'lyrics'"
+            type="button"
+            class="car-action-chip"
+            :class="{ 'is-accent': settings.showTranslation }"
+            @click="settings.showTranslation = !settings.showTranslation"
+          >
+            <Icon :icon="iconLanguage" class="w-4 h-4 shrink-0" />
+            <span>译文</span>
           </button>
         </div>
         <div v-else class="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1397,6 +1581,69 @@ onUnmounted(() => {
                 @click="discoverSlice.expandMore()"
               >
                 展开更多（已显示 {{ discoverSlice.visibleCount.value }} / {{ discoverTrackList.length }} 首）
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- INLINE RIGHT-PANEL IMMERSIVE LYRICS / QUEUE (Driver-Ergonomic PC-Style, ZERO unreachable top-right close!) -->
+        <div v-else-if="activeTab === 'lyrics'" key="lyrics" class="car-inline-lyrics-wrap" data-car-inline-lyrics>
+          <div v-if="lyricsRightMode === 'queue'" class="car-track-list pb-6">
+            <div v-if="!player.queue.length" class="py-16 text-center text-[16px] opacity-60">
+              当前播放队列为空
+            </div>
+            <button
+              v-for="(item, idx) in player.queue"
+              :key="`${item.hash || item.id}_${idx}`"
+              type="button"
+              class="car-row"
+              :class="{ 'is-active': idx === player.currentIndex }"
+              @click="player.playQueue(player.queue, idx); lyricsRightMode = 'lyrics'"
+            >
+              <span class="w-6 text-center text-[13px] font-mono tabular-nums opacity-45 shrink-0">{{ idx + 1 }}</span>
+              <img v-if="item.coverUrl" :src="item.coverUrl" alt="" class="car-row-cover" />
+              <span v-else class="car-row-cover flex items-center justify-center">
+                <Icon :icon="iconMusic" class="w-5 h-5 opacity-45" />
+              </span>
+              <span class="flex-1 min-w-0">
+                <span class="block car-row-title">{{ item.title }}</span>
+                <span class="block car-row-artist">{{ item.artist }}</span>
+              </span>
+            </button>
+          </div>
+          <div
+            v-else
+            ref="carLyricsScrollRef"
+            class="car-inline-lyrics-pane"
+            :class="{ 'is-large-lyrics': carLyricsLarge }"
+            data-car-lyrics-scroll
+          >
+            <div v-if="!player.lyrics.lines.length" class="py-20 flex flex-col items-center justify-center gap-2 opacity-60">
+              <Icon :icon="iconMusic" class="w-12 h-12 opacity-45" />
+              <div class="text-[18px] font-semibold">纯音乐或正在获取逐字歌词…</div>
+            </div>
+            <div v-else class="py-6">
+              <button
+                v-for="(line, idx) in player.lyrics.lines"
+                :key="`${line.startMs}_${idx}`"
+                :data-car-lyric-idx="idx"
+                type="button"
+                class="car-inline-lyric-row"
+                :class="{ 'is-active': idx === activeLyricIndex }"
+                @click="player.seek(line.startMs)"
+              >
+                <div v-if="idx === activeLyricIndex && line.words?.length">
+                  <span
+                    v-for="(w, wi) in line.words"
+                    :key="`${w.startMs}_${wi}`"
+                    class="car-krc-word"
+                    :style="getCarWordSweepStyle(w)"
+                  >{{ w.text }}</span>
+                </div>
+                <div v-else>{{ line.text }}</div>
+                <div v-if="settings.showTranslation && line.translation" class="car-inline-lyric-trans">
+                  {{ line.translation }}
+                </div>
               </button>
             </div>
           </div>
@@ -1771,6 +2018,28 @@ onUnmounted(() => {
               </div>
             </div>
 
+            <div class="py-3.5 space-y-2" data-car-accent-setting>
+              <div class="text-[16px] font-bold">主题强调色（五端统一）</div>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  v-for="ac in carAccentChoices"
+                  :key="ac.id"
+                  type="button"
+                  class="car-action-chip"
+                  :class="{ 'is-accent': settings.accentMode === ac.id }"
+                  :data-car-accent="ac.id"
+                  @click="settings.accentMode = ac.id; ui.showToast(`已切换主题色：${ac.label}`)"
+                >
+                  <span
+                    class="w-3.5 h-3.5 rounded-full shrink-0 border border-white/30"
+                    :style="{ background: ac.swatch }"
+                    aria-hidden="true"
+                  />
+                  <span>{{ ac.label }}</span>
+                </button>
+              </div>
+            </div>
+
             <div class="py-3.5 space-y-2">
               <div class="text-[16px] font-bold">日夜外观（支持车灯跟随）</div>
               <div class="flex flex-wrap gap-2">
@@ -1783,6 +2052,86 @@ onUnmounted(() => {
                   @click="settings.appearance = ap.id"
                 >
                   {{ ap.label }}
+                </button>
+              </div>
+            </div>
+
+            <div class="py-3.5 space-y-2" data-car-ui-scale-setting>
+              <div class="text-[16px] font-bold">
+                界面缩放与字号
+                <span class="ml-1.5 text-[12.5px] font-semibold opacity-65">
+                  （当前 {{ Math.round(effectiveCarScale * 100) }}% · 适配 2K/2.5K 大屏与分屏）
+                </span>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button
+                  v-for="opt in carUiScaleChoices"
+                  :key="String(opt.id)"
+                  type="button"
+                  class="car-action-chip"
+                  :class="{ 'is-accent': settings.carUiScale === opt.id }"
+                  :data-car-scale="String(opt.id)"
+                  @click="settings.carUiScale = opt.id; ui.showToast(`车机界面缩放：${opt.label}`)"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+
+            <div class="py-3.5 flex items-center justify-between gap-4" data-car-keepalive-setting>
+              <div class="min-w-0">
+                <div class="text-[16px] font-bold">后台防短暂抢占打断</div>
+                <div class="text-[12.5px] opacity-60 mt-0.5">
+                  部分车机导航提示音会误发停止信号，开启后可自动稳住音乐播放；
+                  <button
+                    type="button"
+                    class="border-0 bg-transparent p-0 underline font-semibold cursor-pointer text-[12.5px]"
+                    :class="carBatteryIgnored ? 'text-emerald-400' : 'am-accent-text'"
+                    data-car-battery-whitelist-btn
+                    @click="openCarBatteryKeepAlive"
+                  >
+                    {{ carBatteryIgnored ? '已加入电池白名单' : '去开启电池优化白名单' }}
+                  </button>
+                </div>
+              </div>
+              <input
+                v-model="settings.ignoreBriefAudioFocusLoss"
+                type="checkbox"
+                class="car-switch shrink-0"
+                data-car-ignore-brief-focus-switch
+              />
+            </div>
+
+            <div class="py-3.5 space-y-2" data-car-update-channel-setting>
+              <div class="text-[16px] font-bold">应用更新通道</div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  class="car-action-chip"
+                  :class="{ 'is-accent': settings.updateChannel === 'stable' }"
+                  data-car-update-channel="stable"
+                  @click="settings.updateChannel = 'stable'; ui.showToast('已切换为稳定版更新通道')"
+                >
+                  稳定版通道
+                </button>
+                <button
+                  type="button"
+                  class="car-action-chip"
+                  :class="{ 'is-accent': settings.updateChannel === 'beta' }"
+                  data-car-update-channel="beta"
+                  @click="settings.updateChannel = 'beta'; ui.showToast('已切换为抢先测试版通道')"
+                >
+                  抢先测试版通道
+                </button>
+                <button
+                  type="button"
+                  class="car-action-chip"
+                  data-car-check-update-btn
+                  :disabled="carCheckingUpdate"
+                  @click="checkCarUpdateNow"
+                >
+                  <Icon :icon="iconRefresh" class="w-4 h-4" :class="{ 'animate-spin': carCheckingUpdate }" />
+                  <span>{{ carCheckingUpdate ? '检查中…' : '立即检查更新' }}</span>
                 </button>
               </div>
             </div>
@@ -1869,227 +2218,6 @@ onUnmounted(() => {
           </button>
         </div>
       </div>
-    </div>
-    </Transition>
-
-    <!-- Redesigned Split Immersive Car Lyrics Stage (Left Persistent Blind-Touch Deck | Right Masked Lyrics / Queue) -->
-    <Transition name="car-lyrics-slide" appear>
-    <div v-if="lyricsModalOpen" class="car-lyrics-stage" data-car-lyrics-modal>
-      <div
-        class="car-lyrics-ambient"
-        :style="song?.coverUrl ? { backgroundImage: `url(${JSON.stringify(song.coverUrl)})` } : undefined"
-        aria-hidden="true"
-      />
-      <div class="car-lyrics-scrim" aria-hidden="true" />
-
-      <!-- Left 38%: Persistent Artwork, Scrubber & Full Blind-Touch Cockpit Controls -->
-      <aside class="car-lyrics-left" data-car-lyrics-controls>
-        <div class="car-lyrics-cover-wrap">
-          <img v-if="song?.coverUrl" :src="song.coverUrl" alt="" class="car-lyrics-cover" />
-          <div v-else class="car-lyrics-cover flex items-center justify-center bg-white/10">
-            <Icon :icon="iconMusic" class="w-14 h-14 text-white/40" />
-          </div>
-        </div>
-
-        <div class="w-full text-center min-w-0">
-          <div class="text-[21px] font-extrabold text-white truncate leading-snug">{{ song?.title || '弥音 MELUNE' }}</div>
-          <div class="text-[14px] text-white/68 truncate mt-0.5">{{ song?.artist || '车载沉浸舞台' }}</div>
-        </div>
-
-        <!-- Blind-Touch Scrubber + Chorus Jump -->
-        <div class="w-full space-y-1">
-          <div
-            class="car-scrubber-hit touch-none"
-            @pointerdown="onScrubPointerDown"
-            @pointermove="onScrubPointerMove"
-            @pointerup="onScrubPointerUp"
-            @pointercancel="isDraggingScrub = false"
-          >
-            <div class="car-scrubber-track !bg-white/20">
-              <div v-if="climaxBandStyle" class="car-climax-band" :style="climaxBandStyle" />
-              <div class="car-scrubber-fill !bg-white" :style="{ width: `${progressPct}%` }" />
-            </div>
-          </div>
-          <div class="flex items-center justify-between text-[11.5px] font-mono tabular-nums text-white/65">
-            <span>{{ formatTime(displayMs) }}</span>
-            <button
-              v-if="player.climaxRange"
-              type="button"
-              class="car-climax-chip"
-              @click="jumpToClimax"
-            >
-              <Icon :icon="iconBolt" class="w-3 h-3" />
-              <span>跳副歌</span>
-            </button>
-            <span>{{ formatTime(durationMs) }}</span>
-          </div>
-        </div>
-
-        <!-- Big Blind-Touch Transport Controls -->
-        <div class="flex items-center justify-center gap-5">
-          <button
-            type="button"
-            class="car-lyrics-skip"
-            aria-label="上一首"
-            @click="echoSystem.haptic('medium'); player.previous(true)"
-          >
-            <Icon :icon="iconPlayerSkipBackFilled" class="w-6 h-6" />
-          </button>
-          <button
-            type="button"
-            class="car-lyrics-play"
-            aria-label="播放暂停"
-            @click="echoSystem.haptic('medium'); player.togglePlay()"
-          >
-            <Icon :icon="player.isPlaying ? iconPlayerPauseFilled : iconPlayerPlayFilled" class="w-7.5 h-7.5" />
-          </button>
-          <button
-            type="button"
-            class="car-lyrics-skip"
-            aria-label="下一首"
-            @click="echoSystem.haptic('medium'); player.next()"
-          >
-            <Icon :icon="iconPlayerSkipForwardFilled" class="w-6 h-6" />
-          </button>
-        </div>
-
-        <!-- Quick Utility Row -->
-        <div class="flex items-center justify-center gap-2 w-full">
-          <button
-            type="button"
-            class="car-lyrics-pill"
-            :disabled="!song"
-            @click="song && player.toggleFavorite(song)"
-          >
-            <Icon
-              :icon="player.isCurrentFavorite ? iconHeartFilled : iconHeart"
-              class="w-4 h-4"
-              :class="player.isCurrentFavorite ? 'text-[#fa2d48]' : ''"
-            />
-            <span>喜欢</span>
-          </button>
-          <button
-            type="button"
-            class="car-lyrics-pill"
-            :class="{ 'is-active': settings.showTranslation }"
-            @click="settings.showTranslation = !settings.showTranslation"
-          >
-            <Icon :icon="iconLanguage" class="w-4 h-4" />
-            <span>译文</span>
-          </button>
-          <button
-            type="button"
-            class="car-lyrics-pill"
-            @click="eqModalOpen = true"
-          >
-            <Icon :icon="iconAdjustments" class="w-4 h-4" />
-            <span>{{ activeEqShortLabel }}</span>
-          </button>
-        </div>
-      </aside>
-
-      <!-- Right 62%: Full-Height Vertical-Fade-Masked KRC Lyrics OR Up-Next Queue -->
-      <section class="car-lyrics-right">
-        <header class="car-lyrics-topbar">
-          <div class="inline-flex p-0.5 rounded-full bg-white/10">
-            <button
-              type="button"
-              class="h-8.5 px-4 rounded-full border-0 text-[13px] font-bold cursor-pointer transition-colors"
-              :class="lyricsRightMode === 'lyrics' ? 'bg-white text-[#090a0f]' : 'bg-transparent text-white/75'"
-              @click="lyricsRightMode = 'lyrics'"
-            >
-              沉浸歌词
-            </button>
-            <button
-              type="button"
-              class="h-8.5 px-4 rounded-full border-0 text-[13px] font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5"
-              :class="lyricsRightMode === 'queue' ? 'bg-white text-[#090a0f]' : 'bg-transparent text-white/75'"
-              @click="lyricsRightMode = 'queue'"
-            >
-              <Icon :icon="iconList" class="w-3.5 h-3.5" />
-              <span>队列 ({{ player.queue.length }})</span>
-            </button>
-          </div>
-
-          <div class="flex items-center gap-2 shrink-0">
-            <button
-              v-if="lyricsRightMode === 'lyrics'"
-              type="button"
-              class="h-10 px-3.5 rounded-full border-0 text-[12.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              :class="carLyricsLarge ? 'bg-[#fa2d48] text-white' : 'bg-white/14 text-white/88'"
-              data-car-lyrics-size-toggle
-              @click="toggleCarLyricsLarge"
-            >
-              <Icon :icon="iconTypography" class="w-4 h-4 shrink-0" />
-              <span>{{ carLyricsLarge ? '驾驶大字' : '大字歌词' }}</span>
-            </button>
-            <button
-              type="button"
-              class="w-11 h-11 rounded-full border-0 bg-white/14 text-white flex items-center justify-center cursor-pointer shrink-0"
-              aria-label="关闭沉浸歌词"
-              data-car-lyrics-close
-              @click="lyricsModalOpen = false"
-            >
-              <Icon :icon="iconX" class="w-5.5 h-5.5" />
-            </button>
-          </div>
-        </header>
-
-        <div v-if="lyricsRightMode === 'queue'" class="car-lyrics-queue-scroll">
-          <button
-            v-for="(item, idx) in player.queue"
-            :key="`${item.hash || item.id}_${idx}`"
-            type="button"
-            class="car-lyrics-queue-row"
-            :class="{ 'is-active': idx === player.currentIndex }"
-            @click="player.playQueue(player.queue, idx); lyricsRightMode = 'lyrics'"
-          >
-            <span class="w-6 text-center text-[13px] font-mono tabular-nums text-white/45 shrink-0">{{ idx + 1 }}</span>
-            <img v-if="item.coverUrl" :src="item.coverUrl" alt="" class="w-10 h-10 rounded-lg object-cover shrink-0" />
-            <span class="flex-1 min-w-0 text-left">
-              <span class="block text-[15px] font-bold text-white truncate">{{ item.title }}</span>
-              <span class="block text-[12.5px] text-white/60 truncate">{{ item.artist }}</span>
-            </span>
-          </button>
-        </div>
-
-        <div
-          v-else
-          ref="carLyricsScrollRef"
-          class="car-lyrics-scroll-pane"
-          :class="{ 'is-large-lyrics': carLyricsLarge }"
-          data-car-lyrics-scroll
-        >
-          <div v-if="!player.lyrics.lines.length" class="h-full flex flex-col items-center justify-center gap-2 text-white/55">
-            <Icon :icon="iconMusic" class="w-12 h-12 opacity-45" />
-            <div class="text-[20px] font-semibold">纯音乐或正在获取逐字歌词…</div>
-          </div>
-          <div v-else>
-            <button
-              v-for="(line, idx) in player.lyrics.lines"
-              :key="`${line.startMs}_${idx}`"
-              :data-car-lyric-idx="idx"
-              type="button"
-              class="car-lyric-row-btn"
-              :class="{ 'is-active': idx === activeLyricIndex }"
-              @click="player.seek(line.startMs)"
-            >
-              <div v-if="idx === activeLyricIndex && line.words?.length">
-                <span
-                  v-for="(w, wi) in line.words"
-                  :key="`${w.startMs}_${wi}`"
-                  class="car-krc-word"
-                  :style="getCarWordSweepStyle(w)"
-                >{{ w.text }}</span>
-              </div>
-              <div v-else>{{ line.text }}</div>
-              <div v-if="settings.showTranslation && line.translation" class="car-lyric-row-trans">
-                {{ line.translation }}
-              </div>
-            </button>
-          </div>
-        </div>
-      </section>
     </div>
     </Transition>
   </div>

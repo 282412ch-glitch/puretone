@@ -90,15 +90,26 @@ function focusPrimaryAccept() {
   });
 }
 
+let removeComplianceTvKeyListener: (() => void) | null = null;
+
 function handleModalKeydown(ev: KeyboardEvent) {
   if (!ui.complianceModalOpen || ui.complianceAccepted) return;
-  if (ev.key === 'Enter' || ev.key === ' ') {
+  if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Select' || ev.keyCode === 23) {
     const active = document.activeElement;
     if (active && active.tagName === 'BUTTON' && active !== acceptBtnRef.value) {
       return;
     }
     ev.preventDefault();
     void acceptAndClose();
+  }
+}
+
+function handleNativeTvKey(key: string) {
+  if (!ui.complianceModalOpen || ui.complianceAccepted) return;
+  if (key === 'Enter' || key === ' ') {
+    void acceptAndClose();
+  } else if (key === 'ArrowDown' || key === 'ArrowUp' || key === 'ArrowLeft' || key === 'ArrowRight') {
+    acceptBtnRef.value?.focus();
   }
 }
 
@@ -114,6 +125,7 @@ watch(
 
 onMounted(async () => {
   window.addEventListener('keydown', handleModalKeydown);
+  removeComplianceTvKeyListener = await echoSystem.onTvKey(handleNativeTvKey);
   currentVersion.value = await getCurrentAppVersion();
   if (ui.complianceModalOpen && !ui.complianceAccepted) {
     focusPrimaryAccept();
@@ -122,6 +134,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleModalKeydown);
+  removeComplianceTvKeyListener?.();
+  removeComplianceTvKeyListener = null;
 });
 
 const clauses = computed(() => [

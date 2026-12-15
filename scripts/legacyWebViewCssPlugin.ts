@@ -399,7 +399,45 @@ export function stripGradientColorInterpolation(css: string): string {
 }
 
 /**
- * Complete build-time CSS compatibility pipeline targeting Android 8-17 WebView (Chromium 80+).
+ * Injects static pixel/percentage fallbacks immediately before CSS Math 4 `min(...)` / `max(...)` / `clamp(...)`
+ * declarations so Android 6-9 TV & Car WebViews (Chromium 55-78, pre-min/max/clamp) never collapse elements to 0px.
+ */
+export function injectMathFunctionFallbacks(css: string): string {
+  // Handle `prop: clamp(MIN, PREFERRED, MAX)` -> emit `prop: MAX; prop: clamp(...)` (safe bounded fallback)
+  let out = css.replace(
+    /([{;])(width|height|min-width|max-width|min-height|max-height|font-size|padding|gap)\s*:\s*clamp\(\s*([^,;{}()]+)\s*,\s*([^,;{}()]+)\s*,\s*([^,;{}()]+)\s*\)(?=[;}])/gi,
+    (_m, sep: string, prop: string, _minV: string, prefV: string, maxV: string) => {
+      const staticVal = /^\d+(?:\.\d+)?(?:px|rem|em|%|vw|vh)$/i.test(prefV.trim())
+        ? prefV.trim()
+        : /^\d+(?:\.\d+)?(?:px|rem|em|%|vw|vh)$/i.test(maxV.trim())
+          ? maxV.trim()
+          : '';
+      if (!staticVal) return _m;
+      return `${sep}${prop}:${staticVal};${prop}:clamp(${_minV},${prefV},${maxV})`;
+    },
+  );
+
+  // Handle `prop: min(A, B)` where A or B is a clean static px/rem/%/vw/vh value
+  out = out.replace(
+    /([{;])(width|height|min-width|max-width|min-height|max-height|font-size)\s*:\s*min\(\s*([^,;{}()]+)\s*,\s*([^,;{}()]+)\s*\)(?=[;}])/gi,
+    (_m, sep: string, prop: string, a: string, b: string) => {
+      const first = a.trim();
+      const second = b.trim();
+      const staticVal = /^\d+(?:\.\d+)?(?:px|rem|em|%)$/i.test(first)
+        ? first
+        : /^\d+(?:\.\d+)?(?:px|rem|em|%)$/i.test(second)
+          ? second
+          : '';
+      if (!staticVal) return _m;
+      return `${sep}${prop}:${staticVal};${prop}:min(${a},${b})`;
+    },
+  );
+
+  return out;
+}
+
+/**
+ * Complete build-time CSS compatibility pipeline targeting Android 6-17 WebView (Chromium 55+).
  */
 export function transformCssForLegacyWebView(css: string): string {
   let out = unwrapCssLayers(css);
@@ -407,6 +445,7 @@ export function transformCssForLegacyWebView(css: string): string {
   out = convertOkColorsToSrgb(out);
   out = stripGradientColorInterpolation(out);
   out = downlevelLayoutAndTransforms(out);
+  out = injectMathFunctionFallbacks(out);
   return out;
 }
 

@@ -656,8 +656,16 @@ export const usePlayerStore = defineStore('player', () => {
       lightHex = DEFAULT_APPLE_PALETTE.accentLight;
       darkHex = DEFAULT_APPLE_PALETTE.accentDark;
     }
+    const hexToRgbTuple = (hex: string, fallback: string) => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+      if (!m) return fallback;
+      const n = parseInt(m[1], 16);
+      return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+    };
     root.style.setProperty('--accent-light', lightHex);
     root.style.setProperty('--accent-dark', darkHex);
+    root.style.setProperty('--accent-light-rgb', hexToRgbTuple(lightHex, '52, 86, 190'));
+    root.style.setProperty('--accent-dark-rgb', hexToRgbTuple(darkHex, '107, 150, 255'));
     root.style.setProperty('--accent-fg-light', resolveAccentForeground(lightHex));
     root.style.setProperty('--accent-fg-dark', resolveAccentForeground(darkHex));
     root.style.setProperty('--fluid-1', p.fluidColors[0]);
@@ -1742,6 +1750,11 @@ export const usePlayerStore = defineStore('player', () => {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
           void reconcileNativeStateFromService(true);
+        } else if (document.visibilityState === 'hidden' && isPlaying.value && currentSong.value) {
+          // Proactively top up upcoming tracks (including NetEase / QQ / Qishui / Unblock / Cloud URLs)
+          // into native Media3 right before WebView freezes under screen-off Doze!
+          syncNativeContextAndCatalog(true);
+          scheduleNextTrackPrefetch(trackSeq, 0);
         }
       });
     }

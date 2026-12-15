@@ -18,6 +18,8 @@ const ALLOWED_HOST_SUFFIXES: &[&str] = &[
     "douyin.com",
     "iesdouyin.com",
     "bytedance.com",
+    "snssdk.com",
+    "byteimg.com",
     "163.com",
     "qq.com",
     "gtimg.cn",

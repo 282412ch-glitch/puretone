@@ -892,6 +892,23 @@ class MelunePluginRuntime {
           const fn = this.host.getTrackVariantStatus || DEFAULT_HOST_BRIDGE.getTrackVariantStatus!;
           return fn();
         },
+        /**
+         * Safely delegates fallback audio resolution to OTHER installed & active audio-source plugins
+         * (e.g. NetEase Cloud / QQ Music / Qishui) without ever exposing their private cookies or recursing.
+         */
+        resolveFromInstalledSources: async (song: Song, quality: AudioQuality): Promise<PluginResolvedAudio | null> => {
+          this.assertPermission(id, granted, 'audio.resolver');
+          return this.resolveFromOtherAudioPlugins(id, song, quality);
+        },
+        listOtherSourceIds: (): string[] => {
+          this.assertPermission(id, granted, 'audio.resolver');
+          const out: string[] = [];
+          for (const [otherId, otherEntry] of this.loaded.entries()) {
+            if (otherId === id || otherEntry.lastError || !otherEntry.audioResolvers.length) continue;
+            out.push(otherId);
+          }
+          return out;
+        },
       },
       audioMatch: {
         startCapture: async (options?: {
@@ -1413,6 +1430,35 @@ class MelunePluginRuntime {
       }
     }
     return null;
+  }
+
+  private crossPluginResolveDepth = 0;
+
+  async resolveFromOtherAudioPlugins(
+    callerPluginId: string,
+    song: Song,
+    quality: AudioQuality,
+  ): Promise<PluginResolvedAudio | null> {
+    if (this.safeMode || this.crossPluginResolveDepth >= 1) return null;
+    this.crossPluginResolveDepth += 1;
+    try {
+      for (const [otherId, otherEntry] of this.loaded.entries()) {
+        if (otherId === callerPluginId || otherEntry.lastError || !otherEntry.audioResolvers.length) continue;
+        for (const resolver of otherEntry.audioResolvers) {
+          try {
+            const res = await resolver.resolveFallback(song, quality);
+            if (res?.url && /^https?:\/\//i.test(res.url)) {
+              return res;
+            }
+          } catch {
+            // isolate peer source plugin errors
+          }
+        }
+      }
+      return null;
+    } finally {
+      this.crossPluginResolveDepth = Math.max(0, this.crossPluginResolveDepth - 1);
+    }
   }
 
   async resolveFallbackAudio(

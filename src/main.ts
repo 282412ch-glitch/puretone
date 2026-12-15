@@ -41,3 +41,6 @@ if (windowRole === 'desktop-lyrics') {
   app.use(router);
   app.mount('#app');
 }
+if (typeof window !== 'undefined') {
+  (window as unknown as Record<string, unknown>).__MELUNE_APP_MOUNTED__ = true;
+}

@@ -21,8 +21,8 @@ android {
         applicationId "com.xhd2005.puretone"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 80
-        versionName "2.8.3"
+        versionCode 81
+        versionName "2.8.4-beta.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
@@ -61,8 +61,8 @@ android {
     buildTypes {
         debug {
             ndk {
-                // Enable x86_64 in Debug builds for native WHPX Windows Android TV & Automotive AVD testing
-                abiFilters 'arm64-v8a', 'x86_64'
+                // Universal 32/64-bit ARM + x86 ABI support for Android TV, Car Head Units & AVD emulators
+                abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
             }
             // Use the same permanent PureTone signing certificate locally & on CI when present,
             // so debug/release/CI updates ALWAYS overwrite-install cleanly with zero data loss.
@@ -72,8 +72,8 @@ android {
         }
         release {
             ndk {
-                // Production Release APK strictly ships arm64-v8a only (zero package bloat)
-                abiFilters 'arm64-v8a'
+                // Universal single-APK 32/64-bit ABI support (zero heavy .so bloat, covers 32-bit TV boxes & car head units)
+                abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
             }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

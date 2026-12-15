@@ -1,10 +1,12 @@
 package com.xhd2005.puretone
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -52,14 +54,20 @@ class MainActivity : BridgeActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Hold the native AndroidX SplashScreen smoothly until Vue paints its very first frame
-        // (hard-capped at 900ms) so cold launches NEVER flash a blank white or navy intermediate screen.
+        // Instant Logo-free launch: hold the transparent themed launch surface only until Vue paints
+        // its very first frame (strictly capped at 320ms) and remove instantaneously with zero lingering animation.
         val launchStartedAtMs = SystemClock.elapsedRealtime()
         EchoSystemPlugin.isFirstFrameReady = false
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition {
             !EchoSystemPlugin.isFirstFrameReady &&
-                (SystemClock.elapsedRealtime() - launchStartedAtMs) < 900L
+                (SystemClock.elapsedRealtime() - launchStartedAtMs) < 320L
+        }
+        splashScreen.setOnExitAnimationListener { splashViewProvider ->
+            try {
+                splashViewProvider.remove()
+            } catch (_: Exception) {
+            }
         }
 
         activeActivityRef = WeakReference(this)
@@ -85,6 +93,12 @@ class MainActivity : BridgeActivity() {
         window.setBackgroundDrawable(ColorDrawable(initialBackdrop))
         bridge?.webView?.setBackgroundColor(initialBackdrop)
         bridge?.webView?.let { wv ->
+            try {
+                wv.settings.domStorageEnabled = true
+                wv.settings.databaseEnabled = true
+                wv.settings.mediaPlaybackRequiresUserGesture = false
+            } catch (_: Exception) {
+            }
             // Strictly prevent ColorOS / OriginOS / HyperOS OEM Force Dark from inverting MELUNE's own OLED Dark & Light palettes
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 wv.isForceDarkAllowed = false
@@ -95,6 +109,7 @@ class MainActivity : BridgeActivity() {
                 } catch (_: Exception) {
                 }
             }
+            checkLegacyWebViewVersionAndWarnIfNeeded(wv)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val lp = window.attributes
@@ -139,24 +154,109 @@ class MainActivity : BridgeActivity() {
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            val mappedKey = when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP -> "ArrowUp"
-                KeyEvent.KEYCODE_DPAD_DOWN -> "ArrowDown"
-                KeyEvent.KEYCODE_DPAD_LEFT -> "ArrowLeft"
-                KeyEvent.KEYCODE_DPAD_RIGHT -> "ArrowRight"
-                KeyEvent.KEYCODE_DPAD_CENTER,
-                KeyEvent.KEYCODE_ENTER,
-                KeyEvent.KEYCODE_NUMPAD_ENTER,
-                -> "Enter"
-                KeyEvent.KEYCODE_MENU -> "ContextMenu"
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "MediaPlayPause"
-                KeyEvent.KEYCODE_MEDIA_NEXT -> "MediaTrackNext"
-                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "MediaTrackPrevious"
-                else -> null
+    private fun parseChromiumMajorVersion(raw: String?): Int {
+        if (raw.isNullOrBlank()) return 0
+        val chromeMatch = Regex("""Chrome/(\d+)""", RegexOption.IGNORE_CASE).find(raw)
+        if (chromeMatch != null) {
+            return chromeMatch.groupValues[1].toIntOrNull() ?: 0
+        }
+        val dotMatch = Regex("""^(\d+)\.""").find(raw.trim())
+        return dotMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    }
+
+    private fun checkLegacyWebViewVersionAndWarnIfNeeded(wv: WebView) {
+        try {
+            val pkgVersion = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    WebView.getCurrentWebViewPackage()?.versionName
+                } else {
+                    listOf("com.google.android.webview", "com.android.webview", "com.android.chrome")
+                        .firstNotNullOfOrNull { pkg ->
+                            try {
+                                @Suppress("DEPRECATION")
+                                packageManager.getPackageInfo(pkg, 0)?.versionName
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                }
+            } catch (_: Exception) {
+                null
             }
-            if (mappedKey != null && EchoSystemPlugin.dispatchTvKeyEvent(mappedKey)) {
+            val uaVersion = try {
+                wv.settings.userAgentString
+            } catch (_: Exception) {
+                null
+            }
+            val major = parseChromiumMajorVersion(pkgVersion).takeIf { it > 0 }
+                ?: parseChromiumMajorVersion(uaVersion)
+            if (major in 1..54) {
+                wv.postDelayed({
+                    if (isFinishing || isDestroyed) return@postDelayed
+                    try {
+                        AlertDialog.Builder(this)
+                            .setTitle("当前系统 WebView 内核过旧（Chromium $major）")
+                            .setMessage(
+                                "检测到该车机 / 电视自带的系统 WebView 版本过低（需 Chromium 55+ 且系统 Android 6.0+），可能导致界面白屏或排版异常。\n\n建议在应用商店或浏览器安装新版「Android System WebView」后重启弥音即可恢复正常。",
+                            )
+                            .setPositiveButton("继续尝试", null)
+                            .setNeutralButton("获取新版 WebView") { _, _ ->
+                                try {
+                                    startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://www.apkmirror.com/apk/google-inc/android-system-webview/"),
+                                        ),
+                                    )
+                                } catch (_: Exception) {
+                                }
+                            }
+                            .show()
+                    } catch (_: Exception) {
+                    }
+                }, 650L)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun mapTvRemoteKeyCode(keyCode: Int): String? {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> "ArrowUp"
+            KeyEvent.KEYCODE_DPAD_DOWN -> "ArrowDown"
+            KeyEvent.KEYCODE_DPAD_LEFT -> "ArrowLeft"
+            KeyEvent.KEYCODE_DPAD_RIGHT -> "ArrowRight"
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_BUTTON_A,
+            KeyEvent.KEYCODE_BUTTON_SELECT,
+            -> "Enter"
+            KeyEvent.KEYCODE_MENU -> "ContextMenu"
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> "MediaPlayPause"
+            KeyEvent.KEYCODE_MEDIA_NEXT -> "MediaTrackNext"
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "MediaTrackPrevious"
+            else -> null
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val mappedKey = mapTvRemoteKeyCode(event.keyCode)
+        if (mappedKey != null && EchoSystemPlugin.hasTvKeyListeners()) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                try {
+                    val wv = bridge?.webView
+                    if (wv != null && !wv.hasFocus()) {
+                        wv.requestFocus()
+                    }
+                } catch (_: Exception) {
+                }
+                if (EchoSystemPlugin.dispatchTvKeyEvent(mappedKey)) {
+                    return true
+                }
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                // Consume matching ACTION_UP so Android TV WebView never sees an unpaired key-up
+                // that steals focus or double-triggers buttons!
                 return true
             }
         }

@@ -43,6 +43,59 @@
   </head>
   <body>
     <div id="app"></div>
+    <script>
+      (function () {
+        var shown = false;
+        function showBootRescue(reason) {
+          if (shown || window.__MELUNE_APP_MOUNTED__) return;
+          shown = true;
+          try {
+            var root = document.getElementById('app');
+            if (!root) return;
+            var dark = document.documentElement.classList.contains('dark');
+            var ua = (navigator && navigator.userAgent) || '';
+            var cm = ua.match(/Chrome\/(\d+)/i);
+            var chromeVer = cm ? cm[1] : 'unknown';
+            root.innerHTML =
+              '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;font-family:sans-serif;background:' +
+              (dark ? '#0a0a0d' : '#f5f6f9') +
+              ';color:' +
+              (dark ? '#f5f6fa' : '#11131a') +
+              ';">' +
+              '<div style="max-width:460px;width:100%;padding:22px;border-radius:18px;border:1px solid ' +
+              (dark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.1)') +
+              ';background:' +
+              (dark ? '#161820' : '#ffffff') +
+              ';">' +
+              '<div style="font-size:18px;font-weight:700;margin-bottom:8px;">弥音 · MELUNE 页面启动受阻</div>' +
+              '<div style="font-size:13px;line-height:1.6;opacity:0.82;margin-bottom:12px;">当前设备系统 WebView 内核较旧（Chrome/' +
+              chromeVer +
+              '）或脚本加载异常。建议升级设备上的 Android System WebView（需 Chromium 55+ / Android 6.0+）后重试。</div>' +
+              '<div style="font-size:11px;font-family:monospace;opacity:0.65;word-break:break-all;margin-bottom:14px;">' +
+              String(reason || 'Boot timeout').slice(0, 260) +
+              '</div>' +
+              '<button type="button" onclick="location.reload()" style="padding:10px 18px;border:0;border-radius:999px;background:#fa2d48;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">重新加载</button>' +
+              '</div></div>';
+          } catch (e) {}
+        }
+        window.addEventListener('error', function (ev) {
+          if (!window.__MELUNE_APP_MOUNTED__) {
+            showBootRescue((ev && ev.message) || 'Script error');
+          }
+        });
+        window.addEventListener('unhandledrejection', function (ev) {
+          if (!window.__MELUNE_APP_MOUNTED__) {
+            var r = ev && ev.reason;
+            showBootRescue((r && r.message) || String(r || 'Unhandled rejection'));
+          }
+        });
+        setTimeout(function () {
+          if (!window.__MELUNE_APP_MOUNTED__) {
+            showBootRescue('App mount timeout (>9s)');
+          }
+        }, 9000);
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

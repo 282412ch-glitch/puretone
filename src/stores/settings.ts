@@ -64,6 +64,7 @@ export type DesktopLyricsColorPreset = 'dynamic' | 'white' | 'gold' | 'cyan';
 export type DesktopLyricsStyle = 'glass' | 'clean';
 export type LandscapeStageMode = 'studio' | 'mosaic' | 'coverflow';
 export type AudioCacheLimitMb = 500 | 1024 | 2048 | 4096 | 0;
+export type CarUiScaleMode = 'auto' | 0.85 | 1 | 1.15 | 1.3 | 1.5 | 1.75 | 2;
 
 export type SpatialEffectSource = 'artist' | 'headphone' | 'market' | 'local' | '';
 export type { SongEffectId };
@@ -139,6 +140,9 @@ export interface PersistedSettings {
   mobileHiddenTabs?: string[];
   uiFormFactorMode?: UiFormFactorOverride;
   carAutoResumeOnLaunch?: boolean;
+  carUiScale?: CarUiScaleMode;
+  enableOpticalGlassRefraction?: boolean;
+  ignoreBriefAudioFocusLoss?: boolean;
   audioSourcePriority?: string[];
 }
 
@@ -210,8 +214,46 @@ const DEFAULTS: PersistedSettings = {
   mobileHiddenTabs: [],
   uiFormFactorMode: 'auto',
   carAutoResumeOnLaunch: true,
+  carUiScale: 'auto',
+  enableOpticalGlassRefraction: false,
+  ignoreBriefAudioFocusLoss: false,
   audioSourcePriority: ['kugou'],
 };
+
+export function sanitizeCarUiScale(raw: unknown): CarUiScaleMode {
+  if (raw === 'auto') return 'auto';
+  const n = Number(raw);
+  if (n === 0.85 || n === 1 || n === 1.15 || n === 1.3 || n === 1.5 || n === 1.75 || n === 2) return n;
+  if (n === 1.45) return 1.5;
+  return 'auto';
+}
+
+/**
+ * Computes effective Car Cockpit UI scale factor using a 1280x720 CarPlay golden baseline.
+ * Scales smoothly for 10" 2.5K (2560x1440), Deepal S05 15.4" 2.5K (2560x1600),
+ * Li Auto 3K (2880x1620), and Xiaomi SU7 3K (3072x1920) low-density Android head units,
+ * while keeping BYD 30% narrow split-screen panes crisp at 1.0x.
+ */
+export function computeEffectiveCarUiScale(
+  viewportWidth: number,
+  viewportHeight: number,
+  setting: CarUiScaleMode = 'auto',
+): number {
+  const sanitized = sanitizeCarUiScale(setting);
+  if (sanitized !== 'auto') return sanitized;
+  const w = Math.max(0, Number(viewportWidth) || 0);
+  const h = Math.max(0, Number(viewportHeight) || 0);
+  if (w <= 680 || (h > 0 && w / h < 1.05)) return 1;
+  // 21:9 ultra-wide panoramic car screens (e.g. 1920x720 / 2560x720) scale by height so they never overflow vertically
+  const aspect = h > 0 ? w / h : 1.78;
+  const widthRatio = w / 1280;
+  const heightRatio = h > 0 ? h / 720 : widthRatio;
+  const rawScale = aspect >= 2.25 ? Math.min(widthRatio, heightRatio * 1.18) : Math.min(widthRatio, heightRatio * 1.12);
+  if (rawScale <= 1.06) return 1;
+  // Snap cleanly to 0.05 steps within [1.10, 2.00]
+  const clamped = Math.max(1.1, Math.min(2.0, rawScale));
+  return Math.round(clamped * 20) / 20;
+}
 
 export function sanitizeAudioSourcePriority(raw: unknown): string[] {
   const out: string[] = [];
@@ -446,6 +488,9 @@ export const useSettingsStore = defineStore('settings', () => {
   const mobileHiddenTabs = ref<string[]>([]);
   const uiFormFactorMode = ref<UiFormFactorOverride>(DEFAULTS.uiFormFactorMode ?? 'auto');
   const carAutoResumeOnLaunch = ref<boolean>(DEFAULTS.carAutoResumeOnLaunch ?? true);
+  const carUiScale = ref<CarUiScaleMode>(DEFAULTS.carUiScale ?? 'auto');
+  const enableOpticalGlassRefraction = ref<boolean>(DEFAULTS.enableOpticalGlassRefraction ?? false);
+  const ignoreBriefAudioFocusLoss = ref<boolean>(DEFAULTS.ignoreBriefAudioFocusLoss ?? false);
   const audioSourcePriority = ref<string[]>(['kugou']);
 
   function getEffectiveAudioSourceOrder(activePluginIds: string[]): string[] {
@@ -824,6 +869,11 @@ export const useSettingsStore = defineStore('settings', () => {
     uiFormFactorMode.value = sanitizeUiFormFactorMode(saved.uiFormFactorMode);
     carAutoResumeOnLaunch.value =
       typeof saved.carAutoResumeOnLaunch === 'boolean' ? saved.carAutoResumeOnLaunch : true;
+    carUiScale.value = sanitizeCarUiScale(saved.carUiScale);
+    enableOpticalGlassRefraction.value =
+      typeof saved.enableOpticalGlassRefraction === 'boolean' ? saved.enableOpticalGlassRefraction : false;
+    ignoreBriefAudioFocusLoss.value =
+      typeof saved.ignoreBriefAudioFocusLoss === 'boolean' ? saved.ignoreBriefAudioFocusLoss : false;
     audioSourcePriority.value = sanitizeAudioSourcePriority(saved.audioSourcePriority);
     if (isDesktopRuntime()) {
       void tauriSystemBridge.setCloseToTray(desktopCloseToTray.value).catch(() => {});
@@ -850,6 +900,7 @@ export const useSettingsStore = defineStore('settings', () => {
     pushTransitionConfigToNative();
     pushLoudnessConfigToNative();
     void echoPlayer.setOutputGainDb?.(sanitizeOutputGainDb(outputGainDb.value));
+    void echoPlayer.setIgnoreBriefAudioFocusLoss?.(ignoreBriefAudioFocusLoss.value);
     void echoPlayer.setNativeLiveLyricSyncEnabled?.(showLockScreenLyrics.value);
     void echoPlayer.setAudioCacheMaxMb(audioCacheMaxMb.value);
     void echoSystem.setDesktopLyricsConfig?.({
@@ -932,6 +983,9 @@ export const useSettingsStore = defineStore('settings', () => {
       mobileHiddenTabs,
       uiFormFactorMode,
       carAutoResumeOnLaunch,
+      carUiScale,
+      enableOpticalGlassRefraction,
+      ignoreBriefAudioFocusLoss,
       audioSourcePriority,
     ],
     () => {
@@ -941,9 +995,14 @@ export const useSettingsStore = defineStore('settings', () => {
     { deep: true },
   );
 
-  watch(
-    [
-      desktopLyricsEnabled,
+    watch(ignoreBriefAudioFocusLoss, (enabled) => {
+      if (!hydrated) return;
+      void echoPlayer.setIgnoreBriefAudioFocusLoss?.(enabled);
+    });
+
+    watch(
+      [
+        desktopLyricsEnabled,
       desktopLyricsDualLine,
       desktopLyricsFontSize,
       desktopLyricsColor,
@@ -1048,6 +1107,9 @@ export const useSettingsStore = defineStore('settings', () => {
       mobileHiddenTabs: [],
       uiFormFactorMode: sanitizeUiFormFactorMode(uiFormFactorMode.value),
       carAutoResumeOnLaunch: carAutoResumeOnLaunch.value,
+      carUiScale: sanitizeCarUiScale(carUiScale.value),
+      enableOpticalGlassRefraction: enableOpticalGlassRefraction.value,
+      ignoreBriefAudioFocusLoss: ignoreBriefAudioFocusLoss.value,
       audioSourcePriority: sanitizeAudioSourcePriority(audioSourcePriority.value),
     };
   }
@@ -1210,6 +1272,15 @@ export const useSettingsStore = defineStore('settings', () => {
     if (typeof saved.carAutoResumeOnLaunch === 'boolean') {
       carAutoResumeOnLaunch.value = saved.carAutoResumeOnLaunch;
     }
+    if (saved.carUiScale !== undefined) {
+      carUiScale.value = sanitizeCarUiScale(saved.carUiScale);
+    }
+    if (typeof saved.enableOpticalGlassRefraction === 'boolean') {
+      enableOpticalGlassRefraction.value = saved.enableOpticalGlassRefraction;
+    }
+    if (typeof saved.ignoreBriefAudioFocusLoss === 'boolean') {
+      ignoreBriefAudioFocusLoss.value = saved.ignoreBriefAudioFocusLoss;
+    }
     if (Array.isArray(saved.audioSourcePriority)) {
       audioSourcePriority.value = sanitizeAudioSourcePriority(saved.audioSourcePriority);
     }
@@ -1234,6 +1305,7 @@ export const useSettingsStore = defineStore('settings', () => {
     pushTransitionConfigToNative();
     pushLoudnessConfigToNative();
     void echoPlayer.setOutputGainDb?.(sanitizeOutputGainDb(outputGainDb.value));
+    void echoPlayer.setIgnoreBriefAudioFocusLoss?.(ignoreBriefAudioFocusLoss.value);
     void echoPlayer.setNativeLiveLyricSyncEnabled?.(showLockScreenLyrics.value);
     void echoPlayer.setAudioCacheMaxMb(audioCacheMaxMb.value);
     void echoSystem.setDesktopLyricsConfig?.({
@@ -1440,6 +1512,9 @@ export const useSettingsStore = defineStore('settings', () => {
     mobileHiddenTabs,
     uiFormFactorMode,
     carAutoResumeOnLaunch,
+    carUiScale,
+    enableOpticalGlassRefraction,
+    ignoreBriefAudioFocusLoss,
     audioSourcePriority,
     getEffectiveAudioSourceOrder,
     moveAudioSourcePriority,

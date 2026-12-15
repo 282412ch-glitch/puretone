@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import tailwindcss from '@tailwindcss/vite';
+import legacy from '@vitejs/plugin-legacy';
 import { resolve } from 'path';
 import { legacyWebViewCssPlugin } from './scripts/legacyWebViewCssPlugin';
 import { kugouDevCommonjsPlugin } from './scripts/kugouDevCommonjsPlugin';
@@ -8,7 +9,21 @@ import { kugouDevCommonjsPlugin } from './scripts/kugouDevCommonjsPlugin';
 const isTauriBuild = Boolean(process.env.TAURI_ENV_PLATFORM);
 
 export default defineConfig({
-  plugins: [vue(), tailwindcss(), kugouDevCommonjsPlugin(), ...(isTauriBuild ? [] : [legacyWebViewCssPlugin()])],
+  plugins: [
+    vue(),
+    tailwindcss(),
+    kugouDevCommonjsPlugin(),
+    ...(isTauriBuild
+      ? []
+      : [
+          legacy({
+            targets: ['chrome >= 55', 'android >= 6'],
+            renderLegacyChunks: true,
+            modernPolyfills: true,
+          }),
+          legacyWebViewCssPlugin(),
+        ]),
+  ],
   define: {
     'process.env.platform': JSON.stringify('lite'),
     'process.env.KUGOU_API_DEV': JSON.stringify('EchoMusic'),

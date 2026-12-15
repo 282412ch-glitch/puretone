@@ -421,6 +421,9 @@ onUnmounted(() => {
 
           <div class="flex items-center gap-2 min-w-0">
             <PureToneMark :size="24" class="rounded-[7px] shrink-0" />
+            <span v-if="player.isPlaying" class="tv-eq-wave" aria-hidden="true">
+              <span /><span /><span />
+            </span>
             <span class="px-2.5 py-0.5 rounded-full bg-white/12 text-[12px] font-semibold text-white/90 whitespace-nowrap">
               {{ player.sourceTag || player.activeStreamQuality?.toUpperCase() || 'FLAC' }}
             </span>
@@ -502,19 +505,22 @@ onUnmounted(() => {
 
       <!-- Main Golden-Ratio 2-Column Cinema Body (40% Visual + Unified Glass Dock | 60% Masked Full-Height Lyrics) -->
       <div class="tv-ktv-body">
-        <!-- Left 40%: Cover, Metadata, Focusable D-Pad Scrubber & Unified Glass Control Capsule -->
+        <!-- Left 40%: Cover Aura, Metadata, Focusable D-Pad Scrubber & Unified Glass Control Capsule -->
         <div class="tv-ktv-left">
-          <img
-            v-if="song?.coverUrl"
-            :src="song.coverUrl"
-            alt=""
-            class="tv-ktv-cover"
-          />
-          <div
-            v-else
-            class="tv-ktv-cover flex items-center justify-center bg-white/10"
-          >
-            <Icon :icon="iconMusic" class="w-20 h-20 text-white/40" />
+          <div class="tv-ktv-cover-shell" :class="{ 'is-playing': player.isPlaying }">
+            <div class="tv-ktv-cover-halo" aria-hidden="true" />
+            <img
+              v-if="song?.coverUrl"
+              :src="song.coverUrl"
+              alt=""
+              class="tv-ktv-cover relative z-[1]"
+            />
+            <div
+              v-else
+              class="tv-ktv-cover relative z-[1] flex items-center justify-center bg-white/10"
+            >
+              <Icon :icon="iconMusic" class="w-20 h-20 text-white/40" />
+            </div>
           </div>
 
           <div class="w-full max-w-[420px] space-y-1">
@@ -544,8 +550,8 @@ onUnmounted(() => {
                   :style="climaxBandStyle"
                 />
                 <div
-                  class="relative h-full rounded-full bg-white transition-all duration-100"
-                  :style="{ width: `${progressPct}%` }"
+                  class="relative h-full rounded-full transition-all duration-100"
+                  :style="{ width: `${progressPct}%`, background: 'var(--accent, #ffffff)' }"
                 />
               </div>
             </div>

@@ -916,11 +916,17 @@ export const usePluginsStore = defineStore('plugins', () => {
     }
 
     // Strictly local hydration: ZERO network fetches on cold start!
+    // Yield to the UI thread every 2 plugins so 10+ installed plugins never stall cold-start frames.
     if (!safeMode.value) {
       const desktopEnv = isDesktopRuntime();
+      let loadedInSlice = 0;
       for (const item of installed.value) {
         if (item.enabled && (!desktopEnv || isPluginDesktopCompatible(item.manifest))) {
           await pluginRuntime.loadPlugin(item);
+          loadedInSlice += 1;
+          if (loadedInSlice % 2 === 0 && typeof window !== 'undefined') {
+            await new Promise<void>((resolve) => setTimeout(resolve, 16));
+          }
         }
       }
     }

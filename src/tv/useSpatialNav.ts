@@ -59,26 +59,26 @@ export function findNextSpatialCandidate<T>(
       primary = r.cx - current.cx;
       if (primary <= 4) continue;
       secondary = Math.abs(r.cy - current.cy);
-      aligned = r.bottom > current.top + 2 && r.top < current.bottom - 2;
+      aligned = r.bottom > current.top - 10 && r.top < current.bottom + 10;
     } else if (direction === 'ArrowLeft') {
       primary = current.cx - r.cx;
       if (primary <= 4) continue;
       secondary = Math.abs(r.cy - current.cy);
-      aligned = r.bottom > current.top + 2 && r.top < current.bottom - 2;
+      aligned = r.bottom > current.top - 10 && r.top < current.bottom + 10;
     } else if (direction === 'ArrowDown') {
       primary = r.cy - current.cy;
       if (primary <= 4) continue;
       secondary = Math.abs(r.cx - current.cx);
-      aligned = r.right > current.left + 2 && r.left < current.right - 2;
+      aligned = r.right > current.left - 8 && r.left < current.right + 8;
     } else {
       primary = current.cy - r.cy;
       if (primary <= 4) continue;
       secondary = Math.abs(r.cx - current.cx);
-      aligned = r.right > current.left + 2 && r.left < current.right - 2;
+      aligned = r.right > current.left - 8 && r.left < current.right + 8;
     }
 
     // Strongly reward elements overlapping along the perpendicular axis (natural grid row/col)
-    const orthogonalWeight = aligned ? 0.65 : 2.6;
+    const orthogonalWeight = aligned ? 0.55 : 2.3;
     const score = primary + secondary * orthogonalWeight;
     if (score < bestScore) {
       bestScore = score;
@@ -92,6 +92,7 @@ export function findNextSpatialCandidate<T>(
 export interface UseSpatialNavOptions {
   rootRef: Ref<HTMLElement | null>;
   isOverlayOpen?: () => boolean;
+  isBlockedByGlobalModal?: () => boolean;
   onBack?: () => void;
   onMediaKey?: (key: 'MediaPlayPause' | 'MediaTrackNext' | 'MediaTrackPrevious') => void;
 }
@@ -102,8 +103,16 @@ function isEditableInput(el: Element | null): boolean {
   return tag === 'input' || tag === 'textarea' || (el as HTMLElement).isContentEditable;
 }
 
+export function isConfirmRemoteKey(rawKey: string, keyCode?: number): boolean {
+  if (rawKey === 'Enter' || rawKey === ' ' || rawKey === 'Select' || rawKey === 'Accept' || rawKey === 'Execute') {
+    return true;
+  }
+  return keyCode === 13 || keyCode === 23 || keyCode === 66 || keyCode === 160;
+}
+
 export function useSpatialNav(options: UseSpatialNavOptions) {
   const zoneMemory = new Map<string, HTMLElement>();
+  let currentFocusedEl: HTMLElement | null = null;
   let removeNativeListener: (() => void) | null = null;
   let lastHandledKey = '';
   let lastHandledAt = 0;
@@ -118,29 +127,70 @@ export function useSpatialNav(options: UseSpatialNavOptions) {
     return root;
   }
 
+  function isElementFocusableInScope(el: HTMLElement | null, scope: HTMLElement | null): el is HTMLElement {
+    if (!el || !scope || !el.isConnected || !scope.contains(el)) return false;
+    if (!el.hasAttribute('data-tv-focusable')) return false;
+    if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const style = window.getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none';
+  }
+
   function listFocusables(): HTMLElement[] {
     const scope = getActiveScope();
     if (!scope) return [];
     const nodes = Array.from(scope.querySelectorAll<HTMLElement>('[data-tv-focusable]'));
-    return nodes.filter((el) => {
-      if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return false;
-      const rect = el.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return false;
-      const style = window.getComputedStyle(el);
-      return style.visibility !== 'hidden' && style.display !== 'none';
-    });
+    return nodes.filter((el) => isElementFocusableInScope(el, scope));
+  }
+
+  function applyVirtualFocusClass(nextEl: HTMLElement | null) {
+    if (currentFocusedEl && currentFocusedEl !== nextEl) {
+      currentFocusedEl.classList.remove('is-tv-focused');
+    }
+    currentFocusedEl = nextEl;
+    if (nextEl) {
+      nextEl.classList.add('is-tv-focused');
+    }
   }
 
   function focusElement(el: HTMLElement | null) {
     if (!el) return;
-    el.focus({ preventScroll: true });
+    applyVirtualFocusClass(el);
+    try {
+      el.focus({ preventScroll: true });
+    } catch {
+      try {
+        el.focus();
+      } catch {
+        // Virtual focus class still keeps OK-key dispatch 100% functional on legacy TV WebViews
+      }
+    }
     const zone = el.closest<HTMLElement>('[data-tv-zone]')?.dataset.tvZone;
     if (zone) zoneMemory.set(zone, el);
     try {
       el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
     } catch {
-      el.scrollIntoView();
+      try {
+        el.scrollIntoView();
+      } catch {
+        // ignore legacy scrollIntoView errors
+      }
     }
+  }
+
+  function resolveCurrentFocusable(focusables: HTMLElement[]): HTMLElement | null {
+    const scope = getActiveScope();
+    const rawActive = document.activeElement as HTMLElement | null;
+    const activeClosest = rawActive?.closest?.<HTMLElement>('[data-tv-focusable]') ?? null;
+    if (activeClosest && focusables.includes(activeClosest)) {
+      if (currentFocusedEl !== activeClosest) applyVirtualFocusClass(activeClosest);
+      return activeClosest;
+    }
+    if (currentFocusedEl && isElementFocusableInScope(currentFocusedEl, scope) && focusables.includes(currentFocusedEl)) {
+      return currentFocusedEl;
+    }
+    return null;
   }
 
   function focusFirstInScope(preferredSelector?: string) {
@@ -148,7 +198,7 @@ export function useSpatialNav(options: UseSpatialNavOptions) {
     if (!scope) return;
     if (preferredSelector) {
       const target = scope.querySelector<HTMLElement>(preferredSelector);
-      if (target) {
+      if (target && isElementFocusableInScope(target, scope)) {
         focusElement(target);
         return;
       }
@@ -161,8 +211,8 @@ export function useSpatialNav(options: UseSpatialNavOptions) {
     const focusables = listFocusables();
     if (!focusables.length) return false;
 
-    const active = document.activeElement as HTMLElement | null;
-    if (!active || !focusables.includes(active)) {
+    const active = resolveCurrentFocusable(focusables);
+    if (!active) {
       focusElement(focusables[0]);
       return true;
     }
@@ -195,12 +245,16 @@ export function useSpatialNav(options: UseSpatialNavOptions) {
   }
 
   function handleKeyName(rawKey: string, originalEvent?: KeyboardEvent): boolean {
+    if (options.isBlockedByGlobalModal?.()) {
+      return false;
+    }
+
     const now = Date.now();
-    // Deduplicate native dispatchKeyEvent + WebView synthetic keydown within 45ms
+    // Deduplicate native dispatchKeyEvent + WebView synthetic keydown within 60ms
     if (!originalEvent) {
       lastHandledKey = rawKey;
       lastHandledAt = now;
-    } else if (rawKey === lastHandledKey && now - lastHandledAt < 45) {
+    } else if (rawKey === lastHandledKey && now - lastHandledAt < 60) {
       originalEvent.preventDefault();
       return true;
     }
@@ -215,8 +269,8 @@ export function useSpatialNav(options: UseSpatialNavOptions) {
       return true;
     }
 
-    const active = document.activeElement as HTMLElement | null;
-    const typing = isEditableInput(active);
+    const activeDom = document.activeElement as HTMLElement | null;
+    const typing = isEditableInput(activeDom);
 
     if (rawKey === 'ArrowUp' || rawKey === 'ArrowDown' || rawKey === 'ArrowLeft' || rawKey === 'ArrowRight') {
       // Allow Left/Right cursor movement inside search input; Up/Down exits cleanly
@@ -227,11 +281,14 @@ export function useSpatialNav(options: UseSpatialNavOptions) {
       return moveFocus(rawKey);
     }
 
-    if (rawKey === 'Enter' || rawKey === ' ') {
+    if (isConfirmRemoteKey(rawKey, originalEvent?.keyCode)) {
       if (typing) return false;
-      if (active && active.hasAttribute('data-tv-focusable')) {
+      const focusables = listFocusables();
+      const target = resolveCurrentFocusable(focusables) || focusables[0] || null;
+      if (target) {
         originalEvent?.preventDefault();
-        active.click();
+        focusElement(target);
+        target.click();
         return true;
       }
       return false;
@@ -251,18 +308,31 @@ export function useSpatialNav(options: UseSpatialNavOptions) {
     handleKeyName(ev.key, ev);
   }
 
+  function onFocusIn(ev: FocusEvent) {
+    const el = (ev.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-tv-focusable]') ?? null;
+    const scope = getActiveScope();
+    if (el && isElementFocusableInScope(el, scope)) {
+      applyVirtualFocusClass(el);
+    }
+  }
+
   onMounted(async () => {
     window.addEventListener('keydown', onWindowKeyDown, { passive: false });
+    document.addEventListener('focusin', onFocusIn, true);
     removeNativeListener = await echoSystem.onTvKey((key) => {
       handleKeyName(key);
     });
     setTimeout(() => {
-      focusFirstInScope('[data-tv-autofocus]');
-    }, 80);
+      if (!options.isBlockedByGlobalModal?.()) {
+        focusFirstInScope('[data-tv-autofocus]');
+      }
+    }, 90);
   });
 
   onUnmounted(() => {
     window.removeEventListener('keydown', onWindowKeyDown);
+    document.removeEventListener('focusin', onFocusIn, true);
+    applyVirtualFocusClass(null);
     removeNativeListener?.();
     removeNativeListener = null;
   });
@@ -271,5 +341,6 @@ export function useSpatialNav(options: UseSpatialNavOptions) {
     focusFirstInScope,
     focusElement,
     moveFocus,
+    getCurrentFocusedElement: () => currentFocusedEl,
   };
 }

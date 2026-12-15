@@ -7,9 +7,14 @@ import {
 } from '@/utils/liquidGlassLens';
 
 /**
- * Vue composable that mounts `0kzh/glisse` Snell optical refraction + 1.22px directional specular
- * rim onto a floating glass capsule element, automatically re-tuning when theme or glass preset
- * changes and cleaning up on unmount.
+ * Vue composable that optionally mounts `0kzh/glisse` Snell optical refraction + 1.22px directional
+ * specular rim onto a floating glass capsule element.
+ *
+ * Performance Guard (v2.8.4-beta.1):
+ * Real-time SVG `<feDisplacementMap>` forces full framebuffer readbacks on Android WebView every
+ * scroll frame. By default (`enableOpticalGlassRefraction = false`), capsules render via pure GPU
+ * hardware-composited specular CSS glass at locked 90/120fps with zero SVG filter overhead.
+ * Flagship users may opt into live optical refraction in Settings.
  */
 export function useOpticalGlassLens(
   elRef: Ref<HTMLElement | null>,
@@ -27,9 +32,14 @@ export function useOpticalGlassLens(
   };
 
   watch(
-    [elRef, () => settings.liquidGlassPreset, () => settings.isDark],
-    ([el, preset, isDark]) => {
-      if (!el) {
+    [
+      elRef,
+      () => settings.liquidGlassPreset,
+      () => settings.isDark,
+      () => settings.enableOpticalGlassRefraction,
+    ],
+    ([el, preset, isDark, opticalEnabled]) => {
+      if (!el || !opticalEnabled) {
         detach();
         return;
       }

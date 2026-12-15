@@ -367,6 +367,7 @@ export interface EchoPlayerPluginInterface {
   restoreOriginalTrackStream(): Promise<{ ok: boolean }>;
   setTransitionConfig(options: TransitionConfigPayload): Promise<void>;
   setTransitionFadeMs(options: { fadeMs: number }): Promise<void>;
+  setIgnoreBriefAudioFocusLoss(options: { enabled: boolean }): Promise<void>;
   setLoudnessConfig(options: { enabled: boolean; targetLufs: number }): Promise<LoudnessStatsEvent>;
   getLoudnessStats(): Promise<LoudnessStatsEvent>;
   getAudioSpec(): Promise<AudioStreamSpecEvent | null>;
@@ -926,6 +927,11 @@ export const echoPlayer = {
       return tauriPlayerBridge.setTransitionConfig(lastDesktopTransitionMode, fadeMs).catch(() => {});
     }
     if (Capacitor.isNativePlatform()) return EchoPlayerNative.setTransitionFadeMs({ fadeMs }).catch(() => {});
+  },
+  async setIgnoreBriefAudioFocusLoss(enabled: boolean) {
+    if (Capacitor.isNativePlatform()) {
+      return EchoPlayerNative.setIgnoreBriefAudioFocusLoss({ enabled: Boolean(enabled) }).catch(() => {});
+    }
   },
   async setLoudnessConfig(options: { enabled: boolean; targetLufs: number }): Promise<LoudnessStatsEvent> {
     if (Number.isFinite(options.targetLufs)) {

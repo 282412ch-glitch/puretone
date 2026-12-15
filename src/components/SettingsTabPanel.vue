@@ -805,6 +805,26 @@ async function handleCopyDiagnostics() {
         <p class="m-0 text-[11px] text-[var(--text-secondary)] leading-relaxed">
           {{ activeGlassPresetDesc }}
         </p>
+
+        <div
+          class="pt-2 border-t border-[var(--hairline)] flex items-center justify-between gap-3"
+          data-optical-refraction-setting
+        >
+          <div class="min-w-0">
+            <div class="text-[12.5px] font-medium text-[var(--text-primary)]">实时光学折射滤镜（旗舰机可选）</div>
+            <div class="text-[11px] text-[var(--text-tertiary)] leading-snug mt-0.5">
+              默认走纯 GPU 高光液态玻璃稳跑 120fps；开启后叠加 SVG 像素折射
+            </div>
+          </div>
+          <label class="am-switch shrink-0">
+            <input
+              v-model="settings.enableOpticalGlassRefraction"
+              type="checkbox"
+              data-optical-refraction-toggle
+            />
+            <span class="am-switch-track" />
+          </label>
+        </div>
       </div>
 
       <!-- Folded Language Summary Row -->
@@ -1312,6 +1332,26 @@ async function handleCopyDiagnostics() {
             <p class="m-0 text-[11px] text-[var(--text-tertiary)] leading-relaxed">
               {{ t('settings.oemBgKeepAliveHint', { rom: romInfo?.romDisplayName || 'Android' }) }}
             </p>
+
+            <div
+              class="pt-2 border-t border-[var(--hairline)] flex items-center justify-between gap-3"
+              data-ignore-brief-focus-setting
+            >
+              <div class="min-w-0">
+                <div class="text-[12.5px] font-medium text-[var(--text-primary)]">后台防短暂抢占打断</div>
+                <div class="text-[11px] text-[var(--text-tertiary)] leading-snug mt-0.5">
+                  部分系统提示音或车载播报会误发停止信号，开启后自动压低音量并恢复播放
+                </div>
+              </div>
+              <label class="am-switch shrink-0">
+                <input
+                  v-model="settings.ignoreBriefAudioFocusLoss"
+                  type="checkbox"
+                  data-ignore-brief-focus-toggle
+                />
+                <span class="am-switch-track" />
+              </label>
+            </div>
 
             <!-- Collapsible Zero-Permission Playback Flight Recorder & OS Exit Reason Audit -->
             <div class="pt-1 space-y-2" data-bg-diag-section>

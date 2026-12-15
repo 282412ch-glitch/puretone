@@ -38,11 +38,12 @@
   z-index: 1;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 70% 55% at 62% 18%, rgba(250, 45, 72, 0.14), transparent 62%),
-    linear-gradient(180deg, rgba(7, 8, 12, 0.45) 0%, rgba(7, 8, 12, 0.78) 58%, rgba(7, 8, 12, 0.96) 100%);
+    radial-gradient(ellipse 68% 54% at 62% 16%, rgba(var(--accent-rgb, 250, 45, 72), 0.22), transparent 64%),
+    radial-gradient(ellipse 46% 40% at 18% 82%, rgba(var(--accent-rgb, 250, 45, 72), 0.12), transparent 68%),
+    linear-gradient(180deg, rgba(6, 7, 11, 0.42) 0%, rgba(6, 7, 11, 0.78) 58%, rgba(6, 7, 11, 0.96) 100%);
 }
 
-/* Unified tvOS 26 Specular Focus Lift */
+/* Unified tvOS 26 Specular Focus Lift (bound to BOTH native :focus and JS virtual .is-tv-focused!) */
 .tv-focusable {
   outline: none;
   transition:
@@ -53,11 +54,13 @@
 }
 
 .tv-focusable:focus,
-.tv-focusable:focus-visible {
+.tv-focusable:focus-visible,
+.tv-focusable.is-tv-focused {
   outline: none;
   transform: scale(1.055);
   box-shadow:
-    0 0 0 3px rgba(255, 255, 255, 0.95),
+    0 0 0 3px rgba(255, 255, 255, 0.96),
+    0 0 28px rgba(var(--accent-rgb, 250, 45, 72), 0.34),
     0 20px 44px rgba(0, 0, 0, 0.56);
   z-index: 10;
 }
@@ -185,7 +188,8 @@
   padding: 5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.085);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 10px 28px rgba(0, 0, 0, 0.34);
   -webkit-backdrop-filter: blur(28px) saturate(1.45);
   backdrop-filter: blur(28px) saturate(1.45);
 }
@@ -204,12 +208,14 @@
 }
 
 .tv-pill-tab.is-active {
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(var(--accent-rgb, 250, 45, 72), 0.28);
   color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb, 250, 45, 72), 0.45);
 }
 
 .tv-pill-tab:focus,
-.tv-pill-tab:focus-visible {
+.tv-pill-tab:focus-visible,
+.tv-pill-tab.is-tv-focused {
   background: #ffffff;
   color: #090a0f;
 }
@@ -221,13 +227,22 @@
   flex-shrink: 0;
 }
 
+.tv-clock-pill {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: rgba(246, 247, 251, 0.72);
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
 .tv-util-pill {
   height: 44px;
   padding: 0 16px;
   border-radius: 999px;
-  border: 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.09);
-  color: rgba(246, 247, 251, 0.9);
+  color: rgba(246, 247, 251, 0.92);
   font-size: 14.5px;
   font-weight: 700;
   display: inline-flex;
@@ -238,7 +253,8 @@
 }
 
 .tv-util-pill:focus,
-.tv-util-pill:focus-visible {
+.tv-util-pill:focus-visible,
+.tv-util-pill.is-tv-focused {
   background: #ffffff;
   color: #090a0f;
 }
@@ -261,17 +277,17 @@
 /* Full-Bleed Apple Music Editorial Hero Banner (Zero neon SaaS boxes!) */
 .tv-editorial-hero {
   position: relative;
-  height: 310px;
-  border-radius: 26px;
+  height: 316px;
+  border-radius: 28px;
   overflow: hidden;
-  background: #141620;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #12141e;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   margin-bottom: 30px;
   display: flex;
   align-items: flex-end;
   padding: 32px 38px;
   box-sizing: border-box;
-  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 28px 66px rgba(0, 0, 0, 0.52);
 }
 
 .tv-hero-backdrop {
@@ -379,7 +395,8 @@
 }
 
 .tv-btn-glass:focus,
-.tv-btn-glass:focus-visible {
+.tv-btn-glass:focus-visible,
+.tv-btn-glass.is-tv-focused {
   background: #ffffff;
   color: #090a0f;
 }
@@ -387,9 +404,10 @@
 .tv-hero-art-showcase {
   width: 224px;
   height: 224px;
-  border-radius: 20px;
+  border-radius: 22px;
   object-fit: cover;
-  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0 42px rgba(var(--accent-rgb, 250, 45, 72), 0.26), 0 24px 54px rgba(0, 0, 0, 0.62);
   flex-shrink: 0;
 }
 
@@ -423,7 +441,8 @@
 }
 
 .tv-poster-btn:focus,
-.tv-poster-btn:focus-visible {
+.tv-poster-btn:focus-visible,
+.tv-poster-btn.is-tv-focused {
   transform: scale(1.06);
   box-shadow: none;
 }
@@ -439,9 +458,11 @@
 }
 
 .tv-poster-btn:focus .tv-poster-art-wrap,
-.tv-poster-btn:focus-visible .tv-poster-art-wrap {
+.tv-poster-btn:focus-visible .tv-poster-art-wrap,
+.tv-poster-btn.is-tv-focused .tv-poster-art-wrap {
   box-shadow:
     0 0 0 3.5px rgba(255, 255, 255, 0.96),
+    0 0 30px rgba(var(--accent-rgb, 250, 45, 72), 0.36),
     0 22px 46px rgba(0, 0, 0, 0.62);
 }
 
@@ -492,11 +513,12 @@
 }
 
 .tv-track-item.is-playing {
-  background: rgba(250, 45, 72, 0.18);
+  background: rgba(var(--accent-rgb, 250, 45, 72), 0.2);
 }
 
 .tv-track-item:focus,
-.tv-track-item:focus-visible {
+.tv-track-item:focus-visible,
+.tv-track-item.is-tv-focused {
   background: rgba(255, 255, 255, 0.16);
   transform: scale(1.025);
 }
@@ -521,7 +543,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #fa2d48;
+  background: var(--accent, #fa2d48);
   animation: tvSyncPulse 1.2s ease-in-out infinite;
 }
 
@@ -585,7 +607,8 @@
   position: relative;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #fa2d48 0%, #ff6b81 100%);
+  background: linear-gradient(90deg, var(--accent, #fa2d48) 0%, rgba(var(--accent-rgb, 250, 45, 72), 0.78) 100%);
+  box-shadow: 0 0 12px rgba(var(--accent-rgb, 250, 45, 72), 0.55);
   transition: width 0.2s linear;
 }
 
@@ -605,7 +628,8 @@
 }
 
 .tv-dock-track-btn:focus,
-.tv-dock-track-btn:focus-visible {
+.tv-dock-track-btn:focus-visible,
+.tv-dock-track-btn.is-tv-focused {
   background: rgba(255, 255, 255, 0.14);
   transform: scale(1.015);
 }
@@ -656,7 +680,8 @@
 }
 
 .tv-dock-btn:focus,
-.tv-dock-btn:focus-visible {
+.tv-dock-btn:focus-visible,
+.tv-dock-btn.is-tv-focused {
   background: #ffffff;
   color: #090a0f;
 }
@@ -733,7 +758,8 @@
 }
 
 .tv-settings-nav-btn:focus,
-.tv-settings-nav-btn:focus-visible {
+.tv-settings-nav-btn:focus-visible,
+.tv-settings-nav-btn.is-tv-focused {
   background: #ffffff;
   color: #090a0f;
 }
@@ -880,7 +906,8 @@
 }
 
 .tv-ktv-icon-btn:focus,
-.tv-ktv-icon-btn:focus-visible {
+.tv-ktv-icon-btn:focus-visible,
+.tv-ktv-icon-btn.is-tv-focused {
   background: #ffffff;
   color: #090a0f;
 }
@@ -1357,7 +1384,7 @@
   z-index: 1;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 68% 60% at 32% 48%, rgba(250, 45, 72, 0.12), transparent 64%),
+    radial-gradient(ellipse 68% 60% at 32% 48%, rgba(var(--accent-rgb, 250, 45, 72), 0.18), transparent 64%),
     linear-gradient(180deg, rgba(4, 5, 8, 0.52) 0%, rgba(4, 5, 8, 0.78) 65%, rgba(4, 5, 8, 0.94) 100%);
 }
 
@@ -1466,5 +1493,68 @@
 
   .tv-poster-info-col {
     gap: 12px;
+  }
+}
+
+/* Apple TV 4K Cinema KTV Aura Halo & Animated Live Playing Wave */
+.tv-ktv-cover-shell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tv-ktv-cover-halo {
+  position: absolute;
+  inset: -14px;
+  border-radius: 34px;
+  background: radial-gradient(circle, rgba(var(--accent-rgb, 250, 45, 72), 0.42) 0%, transparent 72%);
+  filter: blur(26px);
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity 0.4s ease, transform 0.5s ease;
+}
+
+.tv-ktv-cover-shell.is-playing .tv-ktv-cover-halo {
+  opacity: 0.9;
+  transform: scale(1.04);
+}
+
+.tv-eq-wave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2.5px;
+  height: 14px;
+  padding: 0 2px;
+}
+
+.tv-eq-wave span {
+  width: 2.5px;
+  border-radius: 99px;
+  background: var(--accent, #fa2d48);
+  animation: tvEqWaveBounce 1.05s ease-in-out infinite;
+}
+
+.tv-eq-wave span:nth-child(1) {
+  height: 6px;
+  animation-delay: 0s;
+}
+
+.tv-eq-wave span:nth-child(2) {
+  height: 13px;
+  animation-delay: 0.22s;
+}
+
+.tv-eq-wave span:nth-child(3) {
+  height: 9px;
+  animation-delay: 0.42s;
+}
+
+@keyframes tvEqWaveBounce {
+  0%, 100% {
+    transform: scaleY(0.45);
+  }
+  50% {
+    transform: scaleY(1);
   }
 }

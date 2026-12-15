@@ -27,8 +27,9 @@ import { useAccountsStore } from '@/stores/accounts';
 import { usePlayerStore } from '@/stores/player';
 import { usePlaylistsStore } from '@/stores/playlists';
 import { usePluginsStore } from '@/stores/plugins';
-import { useSettingsStore, type LyricFontSize, type TransitionModeId } from '@/stores/settings';
+import { useSettingsStore, type AccentThemeMode, type LyricFontSize, type TransitionModeId } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
+import { checkForAppUpdate, getCurrentAppVersion } from '@/services/update/updateService';
 import { useConnectStore } from '@/services/sync/meluneConnectService';
 import { loadFullPlaylistWithSnapshot } from '@/services/playback/fullTrackLoader';
 import { useProgressiveRenderLimit } from '@/composables/useProgressiveRenderLimit';
@@ -89,6 +90,64 @@ const tvSearchSources = computed(() => [
 ]);
 
 const tvRemoteConnected = computed(() => Boolean(connect.hasLivePeers || connect.isHostOnline));
+const tvConnectedPeerCount = computed(() => Number(connect.hostInfo?.connectedClients?.length || 0));
+const tvClockText = ref('');
+const tvCheckingUpdate = ref(false);
+const tvBatteryIgnored = ref(true);
+
+const tvAccentChoices: Array<{ id: AccentThemeMode; label: string; swatch: string }> = [
+  { id: 'dynamic', label: '封面动态取色', swatch: 'linear-gradient(135deg, #3456be, #fa2d48)' },
+  { id: 'apple-red', label: '弥音静谧蓝', swatch: '#3456be' },
+  { id: 'classic-red', label: 'Apple 魅红', swatch: '#fa2d48' },
+];
+
+function updateTvClock() {
+  const d = new Date();
+  tvClockText.value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+async function refreshTvBatteryStatus() {
+  try {
+    const ignored = await echoSystem.isIgnoringBatteryOptimizations();
+    tvBatteryIgnored.value = Boolean(ignored);
+  } catch {
+    // ignore
+  }
+}
+
+async function openTvBatteryKeepAlive() {
+  await echoSystem.openBatteryOptimizationSettings();
+  setTimeout(() => void refreshTvBatteryStatus(), 1200);
+}
+
+async function checkTvUpdateNow() {
+  if (tvCheckingUpdate.value) return;
+  tvCheckingUpdate.value = true;
+  try {
+    const curVer = await getCurrentAppVersion();
+    const res = await checkForAppUpdate({
+      silent: false,
+      currentVersion: curVer,
+      mirrorMode: settings.updateMirrorMode,
+      customMirror: settings.customUpdateMirror,
+      channel: settings.updateChannel,
+    });
+    if (res?.hasUpdate) {
+      ui.availableUpdateVersion = res.latestVersion;
+      ui.updateReleaseInfo = res;
+    } else {
+      ui.showToast(
+        settings.updateChannel === 'beta'
+          ? `当前已是最新测试版（v${curVer}）`
+          : `当前已是最新正式版（v${curVer}）`,
+      );
+    }
+  } catch (e) {
+    ui.showToast(`检查更新失败：${(e as Error)?.message || '请检查电视网络连接'}`, 3200);
+  } finally {
+    tvCheckingUpdate.value = false;
+  }
+}
 
 const rootRef = ref<HTMLElement | null>(null);
 const activeSection = ref<TvSectionId>('home');
@@ -342,6 +401,7 @@ const currentLyricSnippet = computed(() => {
 const { focusFirstInScope } = useSpatialNav({
   rootRef,
   isOverlayOpen: () => ktvOpen.value || activeModal.value !== '',
+  isBlockedByGlobalModal: () => ui.complianceModalOpen || Boolean(ui.updateReleaseInfo),
   onBack: () => {
     if (activeModal.value) {
       activeModal.value = '';
@@ -384,6 +444,9 @@ function stopLoginPoll() {
 async function openLoginModal() {
   activeModal.value = 'login';
   void nextTick(() => focusFirstInScope('[data-tv-modal-close]'));
+  setTimeout(() => {
+    if (activeModal.value === 'login') focusFirstInScope('[data-tv-modal-close]');
+  }, 140);
   await generateTvLoginQr();
 }
 
@@ -435,6 +498,9 @@ async function generateTvLoginQr() {
 async function openRemoteModal() {
   activeModal.value = 'remote';
   void nextTick(() => focusFirstInScope('[data-tv-modal-close]'));
+  setTimeout(() => {
+    if (activeModal.value === 'remote') focusFirstInScope('[data-tv-modal-close]');
+  }, 140);
   try {
     await echoSystem.setLanHostDeviceName('MELUNE 客厅电视');
     const info = await echoSystem.startLanHost();
@@ -696,6 +762,13 @@ function switchSection(id: TvSectionId) {
   if (id === 'cloud') void loadCloudList();
   else if (id === 'library' && accounts.isLoggedIn && !userPlaylists.value.length) {
     void playlistsStore.fetchPlaylists(false);
+  } else if (id === 'settings') {
+    void refreshTvBatteryStatus();
+    setTimeout(() => {
+      if (activeSection.value === 'settings' && !activeModal.value && !ktvOpen.value) {
+        focusFirstInScope('[data-tv-settings-tab]');
+      }
+    }, 150);
   }
 }
 
@@ -723,10 +796,15 @@ watch(
 );
 
 onMounted(() => {
+  updateTvClock();
+  void refreshTvBatteryStatus();
   void loadHomeData();
   dockNowMs.value = player.getInterpolatedTimeMs();
+  let tickStep = 0;
   dockTickTimer = setInterval(() => {
     dockNowMs.value = player.getInterpolatedTimeMs();
+    tickStep += 1;
+    if (tickStep % 20 === 0) updateTvClock();
   }, 450);
 });
 
@@ -778,6 +856,8 @@ onUnmounted(() => {
       </nav>
 
       <div class="tv-top-actions">
+        <span v-if="tvClockText" class="tv-clock-pill tabular-nums" data-tv-clock>{{ tvClockText }}</span>
+
         <button
           type="button"
           class="tv-util-pill tv-focusable"
@@ -789,7 +869,7 @@ onUnmounted(() => {
         >
           <span v-if="tvRemoteConnected" class="tv-connected-dot" aria-hidden="true" />
           <Icon :icon="iconDevices" class="w-4 h-4 shrink-0" />
-          <span>{{ tvRemoteConnected ? '已连手机' : '手机点歌' }}</span>
+          <span>{{ tvConnectedPeerCount > 0 ? `已连 ${tvConnectedPeerCount} 台手机` : tvRemoteConnected ? '手机点歌就绪' : '手机点歌' }}</span>
         </button>
 
         <button
@@ -1527,6 +1607,29 @@ onUnmounted(() => {
 
             <!-- Tab 2: Lyrics & Big Screen -->
             <div v-else-if="activeSettingsTab === 'lyrics'" class="tv-settings-stack">
+              <div class="tv-settings-card" data-tv-accent-setting>
+                <div class="tv-settings-label">主题强调色（五端统一）</div>
+                <div class="flex flex-wrap gap-2.5">
+                  <button
+                    v-for="ac in tvAccentChoices"
+                    :key="ac.id"
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.accentMode === ac.id }"
+                    data-tv-focusable
+                    :data-tv-accent="ac.id"
+                    @click="settings.accentMode = ac.id; ui.showToast(`已切换主题色：${ac.label}`)"
+                  >
+                    <span
+                      class="w-3.5 h-3.5 rounded-full shrink-0 border border-white/30"
+                      :style="{ background: ac.swatch }"
+                      aria-hidden="true"
+                    />
+                    <span>{{ ac.label }}</span>
+                  </button>
+                </div>
+              </div>
+
               <div class="tv-settings-card">
                 <div class="tv-settings-label">大屏 KTV 歌词字号</div>
                 <div class="flex flex-wrap gap-2.5">
@@ -1610,6 +1713,29 @@ onUnmounted(() => {
                 </div>
               </div>
 
+              <div class="tv-settings-card" data-tv-keepalive-setting>
+                <div class="tv-settings-label">后台播放保活（防中断）</div>
+                <div class="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    :class="{ '!bg-white !text-[#090a0f]': settings.ignoreBriefAudioFocusLoss }"
+                    data-tv-focusable
+                    @click="settings.ignoreBriefAudioFocusLoss = !settings.ignoreBriefAudioFocusLoss"
+                  >
+                    {{ settings.ignoreBriefAudioFocusLoss ? '防短暂抢占打断：已开启' : '防短暂抢占打断：已关闭' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="tv-btn-glass tv-focusable"
+                    data-tv-focusable
+                    @click="openTvBatteryKeepAlive"
+                  >
+                    {{ tvBatteryIgnored ? '电池白名单：已开启' : '去开启电池优化白名单' }}
+                  </button>
+                </div>
+              </div>
+
               <div class="tv-settings-card">
                 <div class="tv-settings-label">界面形态切换</div>
                 <div class="flex flex-wrap gap-2.5">
@@ -1630,15 +1756,16 @@ onUnmounted(() => {
 
             <!-- Tab 4: Updates & Official Brand / Author -->
             <div v-else class="tv-settings-stack">
-              <div class="tv-settings-card">
-                <div class="tv-settings-label">应用更新通道</div>
+              <div class="tv-settings-card" data-tv-update-setting>
+                <div class="tv-settings-label">应用更新通道与检查</div>
                 <div class="flex flex-wrap gap-2.5">
                   <button
                     type="button"
                     class="tv-btn-glass tv-focusable"
                     :class="{ '!bg-white !text-[#090a0f]': settings.updateChannel === 'stable' }"
                     data-tv-focusable
-                    @click="settings.updateChannel = 'stable'"
+                    data-tv-update-channel="stable"
+                    @click="settings.updateChannel = 'stable'; ui.showToast('已切换为稳定版更新通道')"
                   >
                     稳定版通道
                   </button>
@@ -1647,9 +1774,21 @@ onUnmounted(() => {
                     class="tv-btn-glass tv-focusable"
                     :class="{ '!bg-white !text-[#090a0f]': settings.updateChannel === 'beta' }"
                     data-tv-focusable
-                    @click="settings.updateChannel = 'beta'"
+                    data-tv-update-channel="beta"
+                    @click="settings.updateChannel = 'beta'; ui.showToast('已切换为抢先测试版通道')"
                   >
                     抢先测试版通道
+                  </button>
+                  <button
+                    type="button"
+                    class="tv-btn-white tv-focusable"
+                    data-tv-focusable
+                    data-tv-check-update-btn
+                    :disabled="tvCheckingUpdate"
+                    @click="checkTvUpdateNow"
+                  >
+                    <Icon :icon="iconRefresh" class="w-4 h-4" :class="{ 'animate-spin': tvCheckingUpdate }" />
+                    <span>{{ tvCheckingUpdate ? '检查中…' : '立即检查更新' }}</span>
                   </button>
                 </div>
               </div>

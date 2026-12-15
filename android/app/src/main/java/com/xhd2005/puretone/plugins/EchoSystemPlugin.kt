@@ -2110,6 +2110,25 @@ class EchoSystemPlugin : Plugin() {
 
     @PluginMethod
     fun openBatteryOptimizationSettings(call: PluginCall) {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val alreadyIgnored = try {
+            pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+        } catch (_: Exception) {
+            false
+        }
+        if (!alreadyIgnored && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(directIntent)
+                call.resolve(JSObject().put("opened", true).put("directPrompt", true))
+                return
+            } catch (_: Exception) {
+                // Fall through to system battery optimization list on OEM ROMs that restrict the direct prompt
+            }
+        }
         try {
             val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -3974,6 +3993,11 @@ class EchoSystemPlugin : Plugin() {
             } else {
                 pendingDeepLink = uri
             }
+        }
+
+        fun hasTvKeyListeners(): Boolean {
+            val plugin = instance ?: return false
+            return plugin.hasListeners("tvKey")
         }
 
         fun dispatchTvKeyEvent(key: String): Boolean {

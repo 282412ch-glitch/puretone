@@ -479,6 +479,10 @@ class EchoPlaybackService : MediaLibraryService() {
     private var playbackWakeLock: PowerManager.WakeLock? = null
     private var playbackWifiLock: WifiManager.WifiLock? = null
     private var delayedLockReleaseRunnable: Runnable? = null
+    private var lastWakeLockRenewElapsedMs: Long = 0L
+    @Volatile
+    private var ignoreBriefAudioFocusLoss: Boolean = false
+    private var briefFocusRecoverRunnable: Runnable? = null
 
     // Pure-Kotlin autonomous background fallback state (RAM-only, zero plaintext persistence)
     @Volatile
@@ -720,10 +724,39 @@ class EchoPlaybackService : MediaLibraryService() {
     // Recent played track history stack for 0ms lock-screen / Bluetooth / widget previous-track switching.
     private val previousTracksHistory = ArrayDeque<QueuedTrackEntry>()
 
+    fun setIgnoreBriefAudioFocusLoss(enabled: Boolean) {
+        ignoreBriefAudioFocusLoss = enabled
+        PlaybackFlightRecorder.record(applicationContext, "AUDIOFOCUS_POLICY", "ignoreBriefLoss=$enabled")
+    }
+
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         mainHandler.post {
             when (focusChange) {
                 AudioManager.AUDIOFOCUS_LOSS -> {
+                    if (ignoreBriefAudioFocusLoss && isPlayerReady() && exoPlayer.isPlaying) {
+                        // Car head-unit / OEM ROM resilience: duck briefly instead of permanently halting music
+                        // when short navigation chimes or system toasts mis-fire AUDIOFOCUS_LOSS.
+                        hasAudioFocus = false
+                        focusDuckFactor = 0.25f
+                        applyDeckVolumesWithFocus()
+                        PlaybackFlightRecorder.record(
+                            applicationContext,
+                            "AUDIOFOCUS_LOSS_GUARDED",
+                            "Ducking & re-acquiring focus (ignoreBriefLoss=true)",
+                        )
+                        briefFocusRecoverRunnable?.let { mainHandler.removeCallbacks(it) }
+                        val recover = Runnable {
+                            briefFocusRecoverRunnable = null
+                            if (isPlayerReady() && (exoPlayer.isPlaying || exoPlayer.playWhenReady)) {
+                                requestServiceAudioFocus(forceRefresh = true)
+                                focusDuckFactor = 1.0f
+                                applyDeckVolumesWithFocus()
+                            }
+                        }
+                        briefFocusRecoverRunnable = recover
+                        mainHandler.postDelayed(recover, 2600L)
+                        return@post
+                    }
                     hasAudioFocus = false
                     pausedByTransientFocusLoss = false
                     focusDuckFactor = 1.0f
@@ -1077,6 +1110,12 @@ class EchoPlaybackService : MediaLibraryService() {
             if (isPlayerReady() && exoPlayer.isPlaying) {
                 if (checkNativeSleepTimerDue()) {
                     return
+                }
+                // Auto-renew the 15-minute Partial WakeLock lease every 5 minutes during uninterrupted playback
+                // so long tracks or continuous background listening never expire mid-session under OEM Doze.
+                val elapsedNow = SystemClock.elapsedRealtime()
+                if (elapsedNow - lastWakeLockRenewElapsedMs >= 5 * 60_000L) {
+                    acquireContinuousPlaybackLocks()
                 }
                 val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val exoDur = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
@@ -2332,6 +2371,8 @@ class EchoPlaybackService : MediaLibraryService() {
         cancelRetry()
         cancelRecoveryFallback()
         cancelEofAutonomousFallback()
+        briefFocusRecoverRunnable?.let { mainHandler.removeCallbacks(it) }
+        briefFocusRecoverRunnable = null
         cancelDelayedLockRelease()
         cancelSleepTimerCallbacksAndAlarm()
         sleepTimerMode = "off"
@@ -2417,9 +2458,10 @@ class EchoPlaybackService : MediaLibraryService() {
                     setReferenceCounted(false)
                 }
             }
-            // Bounded 15-minute safety lease refreshed on every play/transition/lookahead;
-            // avoids multi-hour OEM high-drain WakeLock alerts while keeping transitions rock-solid.
+            // Bounded 15-minute safety lease refreshed on every play/transition/lookahead AND every 5 min in timeTicker;
+            // avoids multi-hour OEM high-drain WakeLock alerts while keeping long background sessions rock-solid.
             playbackWakeLock?.acquire(15 * 60 * 1000L)
+            lastWakeLockRenewElapsedMs = SystemClock.elapsedRealtime()
         } catch (_: Exception) {
         }
         try {
@@ -4051,6 +4093,8 @@ class EchoPlaybackService : MediaLibraryService() {
         if (!isPlayerReady()) return@post
         pausedByTransientFocusLoss = false
         cancelEofAutonomousFallback()
+        briefFocusRecoverRunnable?.let { mainHandler.removeCallbacks(it) }
+        briefFocusRecoverRunnable = null
         cancelDelayedLockRelease()
         nativeAutonomousJob?.cancel()
         proactiveLookaheadJob?.cancel()
@@ -4172,6 +4216,8 @@ class EchoPlaybackService : MediaLibraryService() {
     fun fadeOutAndPause(durationMs: Long) = mainHandler.post {
         if (!isPlayerReady()) return@post
         cancelEofAutonomousFallback()
+        briefFocusRecoverRunnable?.let { mainHandler.removeCallbacks(it) }
+        briefFocusRecoverRunnable = null
         cancelDelayedLockRelease()
         nativeAutonomousJob?.cancel()
         proactiveLookaheadJob?.cancel()
@@ -4195,6 +4241,8 @@ class EchoPlaybackService : MediaLibraryService() {
         cancelRetry()
         cancelRecoveryFallback()
         cancelEofAutonomousFallback()
+        briefFocusRecoverRunnable?.let { mainHandler.removeCallbacks(it) }
+        briefFocusRecoverRunnable = null
         cancelDelayedLockRelease()
         cancelSleepTimerCallbacksAndAlarm()
         sleepTimerMode = "off"

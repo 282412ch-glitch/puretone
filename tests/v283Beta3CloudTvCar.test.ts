@@ -120,8 +120,7 @@ describe('MELUNE v2.8.3-beta.3 — Flagship Cloud Disk + Android TV 10-Foot Shel
     expect(fs.existsSync(bannerPath)).toBe(true);
 
     const gradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8');
-    expect(gradle).toContain("abiFilters 'arm64-v8a', 'x86_64'");
-    expect(gradle).toContain("abiFilters 'arm64-v8a'");
+    expect(gradle).toContain("abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'");
 
     const serviceKt = fs.readFileSync(
       path.join(ROOT, 'android/app/src/main/java/com/xhd2005/puretone/player/EchoPlaybackService.kt'),
@@ -191,7 +190,7 @@ describe('MELUNE v2.8.3-beta.3 — Flagship Cloud Disk + Android TV 10-Foot Shel
     expect(tvKtvSrc).toContain('<Transition name="tv-ktv-reveal"');
     expect(carShellSrc).toContain('<Transition name="car-feed-swap"');
     expect(carShellSrc).toContain('<Transition name="car-modal-pop"');
-    expect(carShellSrc).toContain('<Transition name="car-lyrics-slide"');
+    expect(carShellSrc).toContain('data-car-inline-lyrics');
 
     // Dual-platform v2.8.3-beta.3 alignment check
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
@@ -199,12 +198,12 @@ describe('MELUNE v2.8.3-beta.3 — Flagship Cloud Disk + Android TV 10-Foot Shel
     const gradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8');
     const cargo = fs.readFileSync(path.join(ROOT, 'src-tauri/Cargo.toml'), 'utf8');
 
-    expect(pkg.version).toBe('2.8.3');
-    expect(FALLBACK_APP_VERSION).toBe('2.8.3');
-    expect(gradle).toContain('versionCode 80');
-    expect(gradle).toContain('versionName "2.8.3"');
-    expect(tauri.version).toBe('2.8.3');
-    expect(cargo).toContain('version = "2.8.3"');
+    expect(pkg.version).toBe('2.8.4-beta.1');
+    expect(FALLBACK_APP_VERSION).toBe('2.8.4-beta.1');
+    expect(gradle).toContain('versionCode 81');
+    expect(gradle).toContain('versionName "2.8.4-beta.1"');
+    expect(tauri.version).toBe('2.8.4-beta.1');
+    expect(cargo).toContain('version = "2.8.4-beta.1"');
     expect(compareSemver('2.8.3-beta.3', '2.8.3-beta.2')).toBeGreaterThan(0);
     expect(compareSemver('2.8.3-beta.3', '2.8.2')).toBeGreaterThan(0);
   });

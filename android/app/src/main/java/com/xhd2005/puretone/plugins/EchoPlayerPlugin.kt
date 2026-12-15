@@ -796,6 +796,15 @@ class EchoPlayerPlugin : Plugin(), PlayerBridgeListener {
     }
 
     @PluginMethod
+    fun setIgnoreBriefAudioFocusLoss(call: PluginCall) {
+        val enabled = call.getBoolean("enabled", false) ?: false
+        ensureServiceBound(onTimeout = { call.resolve() }) { svc ->
+            svc.setIgnoreBriefAudioFocusLoss(enabled)
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
     fun setLoudnessConfig(call: PluginCall) {
         val enabled = call.getBoolean("enabled", false) ?: false
         val targetLufs = call.getDouble("targetLufs") ?: -14.0

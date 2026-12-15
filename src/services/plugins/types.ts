@@ -785,6 +785,8 @@ export interface MelunePluginContext {
     selectVariantAudioTrack?: (audioTrackIndex: number, variantId?: string) => Promise<boolean>;
     restoreOriginalTrack?: () => Promise<boolean>;
     getTrackVariantStatus?: () => Promise<TrackVariantStatus>;
+    resolveFromInstalledSources?: (song: Song, quality: AudioQuality) => Promise<PluginResolvedAudio | null>;
+    listOtherSourceIds?: () => string[];
   };
   readonly audioMatch?: {
     startCapture: (options?: {

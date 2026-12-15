@@ -263,10 +263,18 @@ function getSerializedMobileQueueJson(): string {
   return cachedMobileQueueJson;
 }
 
+const canRunMobileConnectHost = computed(
+  () => !desktopMode.value && (tvMode.value || (plugins.hasDeviceConnectCapability && settings.connectAllowControlled)),
+);
+
 function emitMobileHostSnapshotNow(force = true) {
-  if (desktopMode.value || !plugins.hasDeviceConnectCapability || !settings.connectAllowControlled) return;
+  if (!canRunMobileConnectHost.value) return;
   const now = Date.now();
-  if (!force && !player.isPlaying && !connect.hasLivePeers && now - lastMobileSnapshotPushedAt < 5000) {
+  // Zero bridge churn when no remote peer is actively connected!
+  if (!force && !connect.hasLivePeers) {
+    return;
+  }
+  if (!force && !player.isPlaying && now - lastMobileSnapshotPushedAt < 5000) {
     return;
   }
   lastMobileSnapshotPushedAt = now;
@@ -295,9 +303,11 @@ function emitMobileHostSnapshotNow(force = true) {
 }
 
 async function activateMobileHostRuntime() {
-  if (desktopMode.value || !onlineServicesStarted) return;
-  if (!plugins.hasDeviceConnectCapability || !settings.connectAllowControlled) return;
+  if (!canRunMobileConnectHost.value || !onlineServicesStarted) return;
   await connect.hydrateConfig();
+  if (tvMode.value) {
+    await echoSystem.setLanHostDeviceName('MELUNE 客厅电视').catch(() => {});
+  }
   await connect.syncAccountFingerprintToPc(accounts.activeAccount?.userid);
   await connect.bindAndroidConnectHost({
     onRemoteCommand(command, value) {
@@ -374,9 +384,10 @@ async function activateMobileHostRuntime() {
   await refreshCachedMobileStatsEnvelope();
   emitMobileHostSnapshotNow();
   if (mobileHostSnapTimer) clearInterval(mobileHostSnapTimer);
+  // Event-driven updates handle track/play changes immediately; 2.5s heartbeat only fires when a live peer is connected.
   mobileHostSnapTimer = setInterval(() => {
     emitMobileHostSnapshotNow(false);
-  }, 500);
+  }, 2500);
 }
 
 function stopMobileHostRuntime() {
@@ -452,18 +463,22 @@ function startOnlineServicesOnce() {
   onlineServicesStarted = true;
   complianceReady.value = true;
 
-  void initKugouEngine().then(() => {
-    player.syncNativeContextAndCatalog(true);
-  });
-  if (accounts.activeAccount) {
-    void player.ensureFavoriteListReady();
-    void accounts.refreshAccountProfile(accounts.activeAccount.userid).finally(() => {
+  // Stage 2 staggered background init: keep first 1.2s completely free for buttery 120fps touch/scroll!
+  setTimeout(() => {
+    void initKugouEngine().then(() => {
       player.syncNativeContextAndCatalog(true);
-      if (accounts.isLoggedIn) {
-        void player.ensureFavoriteListReady();
-      }
     });
-  }
+    if (accounts.activeAccount) {
+      void player.ensureFavoriteListReady();
+      void accounts.refreshAccountProfile(accounts.activeAccount.userid).finally(() => {
+        player.syncNativeContextAndCatalog(true);
+        if (accounts.isLoggedIn) {
+          void player.ensureFavoriteListReady();
+        }
+      });
+    }
+  }, 450);
+
   if (pendingOpenNowPlayingOnConsent && player.currentSong) {
     pendingOpenNowPlayingOnConsent = false;
     ui.openNowPlaying('cover');
@@ -473,21 +488,21 @@ function startOnlineServicesOnce() {
     pendingDeepLinkOnConsent = '';
     setTimeout(() => {
       void plugins.handleDeepLinkUri(uri);
-    }, 450);
+    }, 650);
   }
   if (pendingOpenPluginIdOnConsent) {
     const pid = pendingOpenPluginIdOnConsent;
     pendingOpenPluginIdOnConsent = '';
     setTimeout(() => {
       openRequestedPluginSurface(pid);
-    }, 420);
+    }, 550);
   }
 
   setTimeout(() => {
     void plugins.runLaunchHooks();
-  }, 2000);
+  }, 2600);
 
-  // Plugin-gated mobile LAN auto-discovery, symmetric host mode & smart linkage
+  // Plugin-gated mobile LAN auto-discovery, symmetric host mode & built-in TV Connect Host
   connect.configureSmartBehavior({
     isLocalPlaying: () => player.isPlaying,
     getLocalTrackKey: () => {
@@ -513,17 +528,17 @@ function startOnlineServicesOnce() {
     isExclusivePlaybackEnabled: () => settings.connectExclusivePlayback,
     getUserId: () => accounts.activeAccount?.userid,
   });
-  if (!desktopMode.value && plugins.hasDeviceConnectCapability) {
-    void connect.startMobileAutoSynergy(() => accounts.activeAccount?.userid);
-    if (settings.connectAllowControlled) {
+  setTimeout(() => {
+    if (!desktopMode.value && plugins.hasDeviceConnectCapability) {
+      void connect.startMobileAutoSynergy(() => accounts.activeAccount?.userid);
+    }
+    if (canRunMobileConnectHost.value) {
       void activateMobileHostRuntime();
     }
-  }
+  }, 900);
 
-  // Automatic cold-start update check (queues gracefully behind Splash & Compliance modal)
+  // Automatic cold-start update check (deferred to Stage 2 idle so cold open never stutters!)
   setTimeout(async () => {
-    // Pre-warm UpdateModal chunk ahead of time so manual or auto update prompt never cold-flashes on Android WebView
-    mountedOverlays.update = true;
     if (!settings.autoCheckUpdate) return;
     try {
       const update = await checkForAppUpdate({
@@ -534,13 +549,14 @@ function startOnlineServicesOnce() {
         channel: settings.updateChannel,
       });
       if (update?.hasUpdate) {
+        mountedOverlays.update = true;
         ui.availableUpdateVersion = update.latestVersion;
         pendingAutoUpdate.value = update;
       }
     } catch {
       // silent network error
     }
-  }, 800);
+  }, 1800);
 }
 
 watch([splashDone, complianceReady, () => ui.complianceModalOpen, pendingAutoUpdate], () => {
@@ -646,15 +662,15 @@ watch(
 );
 
 watch(
-  () => [plugins.hasDeviceConnectCapability, settings.connectAllowControlled] as const,
-  ([enabled, allowControlled]) => {
+  () => [plugins.hasDeviceConnectCapability, settings.connectAllowControlled, tvMode.value] as const,
+  ([enabled, _allowControlled, _isTv]) => {
     if (desktopMode.value || !onlineServicesStarted) return;
     if (enabled && !(typeof document !== 'undefined' && document.hidden)) {
       void connect.startMobileAutoSynergy(() => accounts.activeAccount?.userid);
     } else if (!enabled) {
       connect.stopMobileAutoSynergy({ pluginDisabled: true });
     }
-    if (enabled && allowControlled) {
+    if (canRunMobileConnectHost.value) {
       void activateMobileHostRuntime();
     } else {
       stopMobileHostRuntime();
@@ -693,7 +709,7 @@ watch(
 watch(
   () => [player.currentSong?.id, player.currentIndex, stats.totalSeconds] as const,
   () => {
-    if (!desktopMode.value && plugins.hasDeviceConnectCapability && settings.connectAllowControlled) {
+    if (canRunMobileConnectHost.value && connect.hasLivePeers) {
       emitMobileHostSnapshotNow();
     }
   },
@@ -796,13 +812,11 @@ onMounted(async () => {
     }
   });
 
-  // Pure local-sandbox hydration first (zero external network calls)
+  // Stage 0 critical local hydration ONLY (zero plugin compile blocking before first paint!)
   await Promise.all([
     settings.hydrate(),
     accounts.hydrate({ deferNetworkRefresh: true }),
-    plugins.hydrate(resolvedAppVersion),
     player.hydrate(),
-    stats.hydrate(),
     hydratePlaylistCoverCache(),
   ]);
 
@@ -810,6 +824,30 @@ onMounted(async () => {
   if (settings.enableSplashAnimation && !launchFlags.playbackServiceActive && !launchFlags.openNowPlaying) {
     ui.replaySplash();
   }
+
+  // Mandatory compliance disclaimer gate on first launch AND after EVERY version update
+  const compliance = await echoSystem.kvGetJson<ComplianceAcceptanceRecord | null>(COMPLIANCE_ACCEPTED_KEY, null);
+  if (shouldShowComplianceDisclaimer(compliance, resolvedAppVersion)) {
+    writeComplianceFastMirror('');
+    ui.complianceAccepted = false;
+    complianceReady.value = false;
+    if (splashDone.value) {
+      ui.complianceModalOpen = true;
+    } else {
+      pendingCompliancePrompt.value = true;
+    }
+    signalFirstFrameReady();
+  } else {
+    writeComplianceFastMirror(resolvedAppVersion);
+    ui.complianceAccepted = true;
+    signalFirstFrameReady();
+    startOnlineServicesOnce();
+  }
+
+  // Stage 1 deferred non-blocking local hydration (stats + chunked plugin sandbox boot) after first paint!
+  setTimeout(() => {
+    void Promise.all([stats.hydrate(), plugins.hydrate(resolvedAppVersion)]);
+  }, 110);
 
   await echoSystem.onHardwareBack(() => {
     if (plugins.pendingReview) {
@@ -860,25 +898,6 @@ onMounted(async () => {
       }
     }
   });
-
-  // Mandatory compliance disclaimer gate on first launch AND after EVERY version update
-  const compliance = await echoSystem.kvGetJson<ComplianceAcceptanceRecord | null>(COMPLIANCE_ACCEPTED_KEY, null);
-  if (shouldShowComplianceDisclaimer(compliance, resolvedAppVersion)) {
-    writeComplianceFastMirror('');
-    ui.complianceAccepted = false;
-    complianceReady.value = false;
-    if (splashDone.value) {
-      ui.complianceModalOpen = true;
-    } else {
-      pendingCompliancePrompt.value = true;
-    }
-    signalFirstFrameReady();
-  } else {
-    writeComplianceFastMirror(resolvedAppVersion);
-    ui.complianceAccepted = true;
-    startOnlineServicesOnce();
-    signalFirstFrameReady();
-  }
 });
 </script>
 

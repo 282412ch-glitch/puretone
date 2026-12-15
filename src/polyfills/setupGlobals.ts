@@ -1,6 +1,7 @@
+import './legacyRuntimePolyfills';
 import { Buffer } from 'buffer';
 
-const g = globalThis as Record<string, unknown>;
+const g = (typeof globalThis !== 'undefined' ? globalThis : window) as Record<string, unknown>;
 
 if (typeof g.Buffer === 'undefined') {
   g.Buffer = Buffer;
