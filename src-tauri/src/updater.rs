@@ -116,11 +116,17 @@ pub fn detect_install_mode_from_path(exe_path: &Path) -> DesktopInstallModeInfo 
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
     let has_uninstaller = dir.join("uninstall.exe").exists() || dir.join("Uninstall.exe").exists();
-    let dir_lower = dir.to_string_lossy().to_lowercase();
-    let in_programs = dir_lower.contains("\\programs\\")
-        || dir_lower.contains("\\program files")
-        || dir_lower.contains("/applications/");
-    let is_macos_bundle = dir_lower.contains(".app/contents/macos");
+    let full_norm = exe_path.to_string_lossy().replace('\\', "/").to_lowercase();
+    let dir_norm = dir.to_string_lossy().replace('\\', "/").to_lowercase();
+    let check_path = if dir_norm.is_empty() || dir_norm == "." {
+        full_norm.as_str()
+    } else {
+        dir_norm.as_str()
+    };
+    let in_programs = check_path.contains("/programs/")
+        || check_path.contains("/program files")
+        || check_path.contains("/applications/");
+    let is_macos_bundle = check_path.contains(".app/contents/macos");
     let is_installed = has_uninstaller || in_programs || is_macos_bundle;
     DesktopInstallModeInfo {
         mode: if is_macos_bundle {
@@ -668,5 +674,10 @@ mod tests {
             r"D:\PortableApps\MELUNE-Portable\MELUNE.exe",
         ));
         assert_eq!(portable.mode, "portable");
+
+        let mac_dmg = detect_install_mode_from_path(Path::new(
+            "/Applications/MELUNE.app/Contents/MacOS/melune-desktop",
+        ));
+        assert_eq!(mac_dmg.mode, "dmg");
     }
 }
