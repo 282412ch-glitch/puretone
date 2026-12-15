@@ -172,7 +172,7 @@ describe('MELUNE v2.8.5-beta.1 Flagship macOS & iOS Architecture', () => {
     const macYml = readText('.github/workflows/macos-build.yml');
     const iosYml = readText('.github/workflows/ios-build.yml');
 
-    expect(macYml).toContain('runs-on: macos-latest');
+    expect(macYml).toContain('runs-on: macos-15-intel');
     expect(macYml).toContain('aarch64-apple-darwin');
     expect(macYml).toContain('x86_64-apple-darwin');
     expect(macYml).toContain('macos-beta.json');
