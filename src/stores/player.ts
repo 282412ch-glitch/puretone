@@ -588,8 +588,11 @@ export const usePlayerStore = defineStore('player', () => {
         }
       }
 
-      if (snap.trackSeq > trackSeq) {
-        trackSeq = snap.trackSeq;
+      const serviceSongChanged = Boolean(
+        snap.currentSongId && snap.currentSongId !== currentSong.value?.id,
+      );
+      if (snap.trackSeq > trackSeq || (snap.trackSeq === trackSeq && serviceSongChanged)) {
+        trackSeq = Math.max(trackSeq, snap.trackSeq);
         let matchedIdx = -1;
         if (snap.currentSongId) {
           matchedIdx = queue.value.findIndex((s) => s.id === snap.currentSongId);
@@ -1783,6 +1786,7 @@ export const usePlayerStore = defineStore('player', () => {
       autoSkipStreak = 0;
       syncNativeContextAndCatalog();
       scheduleNextTrackPrefetch(trackSeq, 0);
+      void reconcileNativeStateFromService(true);
     });
 
     if (typeof document !== 'undefined') {

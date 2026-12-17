@@ -5130,13 +5130,6 @@ class EchoPlaybackService : MediaLibraryService() {
             bridgeListener?.onMediaCommand("next", null)
             return
         }
-        if (exoPlayer.repeatMode != Player.REPEAT_MODE_ONE && exoPlayer.hasNextMediaItem()) {
-            exoPlayer.seekToNextMediaItem()
-            requestServiceAudioFocus()
-            acquireContinuousPlaybackLocks()
-            exoPlayer.play()
-            return
-        }
         if (exoPlayer.repeatMode != Player.REPEAT_MODE_ONE && advanceToQueuedNextNative(preferCrossfade = true)) {
             return
         }
@@ -5195,7 +5188,11 @@ class EchoPlaybackService : MediaLibraryService() {
         } else {
             emptyList()
         }
-        commitNativeDirectEntry(targetEntry = nextEntry, trailingEntries = trailingEntries)
+        commitNativeDirectEntry(
+            targetEntry = nextEntry,
+            trailingEntries = trailingEntries,
+            fadeOutBeforeSwitch = preferCrossfade,
+        )
         return true
     }
 
@@ -5222,13 +5219,27 @@ class EchoPlaybackService : MediaLibraryService() {
 
     private fun commitNativePreviousTrack(prev: QueuedTrackEntry) {
         val currentTail = queuedTracks.filter { it.queueIndex != prev.queueIndex || it.url != prev.url }
-        commitNativeDirectEntry(targetEntry = prev, trailingEntries = currentTail)
+        commitNativeDirectEntry(targetEntry = prev, trailingEntries = currentTail, fadeOutBeforeSwitch = true)
     }
 
     private fun commitNativeDirectEntry(
         targetEntry: QueuedTrackEntry,
         trailingEntries: List<QueuedTrackEntry>,
+        fadeOutBeforeSwitch: Boolean = false,
     ) {
+        if (fadeOutBeforeSwitch && effectiveIsPlaying() && transitionMode != "off") {
+            val durationMs = resolveManualCrossfadeDurationMs(transitionMode)
+            animateVolume(activeDeckRawVol, 0f, durationMs) {
+                if (isPlayerReady()) {
+                    commitNativeDirectEntry(
+                        targetEntry = targetEntry,
+                        trailingEntries = trailingEntries,
+                        fadeOutBeforeSwitch = false,
+                    )
+                }
+            }
+            return
+        }
         cancelFade()
         cancelRetry()
         cancelRecoveryFallback()
@@ -5297,7 +5308,12 @@ class EchoPlaybackService : MediaLibraryService() {
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
             ensureTimeTickerRunning()
-            animateVolume(0f, targetVolume, 220L)
+            val fadeInDurationMs = if (playbackFadeInEnabled) {
+                playbackFadeInMs.coerceIn(200L, 3000L)
+            } else {
+                220L
+            }
+            animateVolume(0f, targetVolume, fadeInDurationMs)
         } finally {
             isExplicitLoading = false
         }
