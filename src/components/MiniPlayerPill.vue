@@ -18,13 +18,16 @@ import { useNetworkStore } from '@/stores/network';
 import { usePluginsStore } from '@/stores/plugins';
 import { useConnectStore } from '@/services/sync/meluneConnectService';
 import { echoSystem } from '@/native/echoSystem';
+import { isAndroidRuntime } from '@/platform/runtime';
 import { useOpticalGlassLens } from '@/composables/useOpticalGlassLens';
+import { useSettingsStore } from '@/stores/settings';
 
 const player = usePlayerStore();
 const ui = useUiStore();
 const network = useNetworkStore();
 const plugins = usePluginsStore();
 const connect = useConnectStore();
+const settings = useSettingsStore();
 const miniPillRef = ref<HTMLElement | null>(null);
 useOpticalGlassLens(miniPillRef, 'pill', 22);
 
@@ -64,6 +67,32 @@ function handlePrimaryPlayOrRetry() {
     return;
   }
   void player.togglePlay();
+}
+
+async function toggleDesktopLyricsShortcut() {
+  echoSystem.haptic('light');
+  const enabled = !settings.desktopLyricsEnabled;
+  settings.desktopLyricsEnabled = enabled;
+  const result = await echoSystem.setDesktopLyricsConfig({
+    enabled,
+    dualLine: settings.desktopLyricsDualLine,
+    fontSize: settings.desktopLyricsFontSize,
+    colorPreset: settings.desktopLyricsColor,
+    style: settings.desktopLyricsStyle,
+    showInForeground: settings.desktopLyricsShowInApp,
+  });
+  if (!enabled) return;
+
+  const hasPermission =
+    typeof result?.hasPermission === 'boolean'
+      ? result.hasPermission
+      : await echoSystem.checkLockScreenOverlayPermission();
+  if (!hasPermission) {
+    ui.showToast('请先允许弥音显示在其他应用上层', 3200);
+    await echoSystem.openLockScreenPermissionSettings();
+    return;
+  }
+  await echoSystem.previewDesktopLyrics(3500);
 }
 
 const progressPct = computed(() => {
@@ -264,6 +293,17 @@ function onTouchCancel() {
         @click="player.next()"
       >
         <Icon :icon="iconPlayerTrackNextFilled" class="w-[21px] h-[21px]" />
+      </button>
+      <button
+        v-if="isAndroidRuntime()"
+        type="button"
+        class="mini-btn am-tap"
+        :class="settings.desktopLyricsEnabled ? 'am-accent-text' : 'text-[var(--text-secondary)]'"
+        :aria-label="settings.desktopLyricsEnabled ? '关闭桌面歌词' : '打开桌面歌词'"
+        :title="settings.desktopLyricsEnabled ? '关闭桌面歌词' : '打开桌面歌词'"
+        @click.stop="toggleDesktopLyricsShortcut"
+      >
+        <Icon :icon="iconMessageCircle" class="w-[20px] h-[20px]" />
       </button>
       <!-- Tablet-only Lyrics & Queue shortcuts -->
       <span class="mini-tablet-divider w-[1px] h-4 bg-[var(--hairline)] mx-0.5" aria-hidden="true" />

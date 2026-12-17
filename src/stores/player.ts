@@ -35,6 +35,7 @@ import {
 } from '@/constants/songEffects';
 import { decidePlaybackRecovery, MAX_STREAM_RECOVERY_ATTEMPTS } from '@/services/playback/playbackRecovery';
 import { fetchLyricsForSong } from '@/services/playback/krcParser';
+import { canApplyLyricsResponse } from '@/utils/lyricsRequestGuard';
 import { DEFAULT_APPLE_PALETTE, extractPaletteFromCoverUrl, resolveAccentForeground } from '@/services/playback/coverPalette';
 import { getTrackKey } from '@/services/playback/trackUtils';
 import { pluginRuntime } from '@/services/plugins/pluginRuntime';
@@ -239,6 +240,7 @@ export const usePlayerStore = defineStore('player', () => {
   const monotonicNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
   let trackSeq = 0;
+  let lyricsRequestSeq = 0;
   let fmSwitchSeq = 0;
   let songEffectOpSeq = 0;
   let songEffectSlowTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1922,16 +1924,25 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   async function loadLyrics(song: Song) {
+    const requestSeq = ++lyricsRequestSeq;
+    const requestedTrackSeq = trackSeq;
     lyricsLoading.value = true;
     lyrics.value = { lines: [], hasWordTiming: false, hasTranslation: false, source: 'none' };
-    const reqSeq = trackSeq;
+    const isCurrentRequest = () => canApplyLyricsResponse({
+      requestSeq,
+      latestRequestSeq: lyricsRequestSeq,
+      requestedTrackSeq,
+      currentTrackSeq: trackSeq,
+      requestedSong: song,
+      currentSong: currentSong.value,
+    });
     try {
       const parsed = await fetchLyricsForSong(song);
-      if (reqSeq === trackSeq) {
+      if (isCurrentRequest()) {
         lyrics.value = parsed;
       }
     } finally {
-      if (reqSeq === trackSeq) lyricsLoading.value = false;
+      if (isCurrentRequest()) lyricsLoading.value = false;
     }
   }
 

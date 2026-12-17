@@ -466,13 +466,20 @@ object DesktopLyricsOverlayManager : DesktopLyricsStateListener {
         return AppCompatTextView(ctx).apply {
             text = label
             setTextColor(0xF5FFFFFF.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             gravity = Gravity.CENTER
-            val padH = dp(ctx, 8.5f)
-            val padV = dp(ctx, 5.5f)
+            val padH = dp(ctx, 8f)
+            val padV = dp(ctx, 5f)
             setPadding(padH, padV, padH, padV)
-            minWidth = dp(ctx, 30f)
+            minWidth = dp(ctx, 38f)
+            minHeight = dp(ctx, 34f)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(ctx, 11f).toFloat()
+                setColor(0x16FFFFFF)
+            }
+            contentDescription = label
             setOnClickListener {
                 onClick()
                 showControlsTemporarily()
@@ -560,64 +567,106 @@ object DesktopLyricsOverlayManager : DesktopLyricsStateListener {
             )
         }
 
-        val playBtn = makeControlChip(overlayCtx, "⏸") {
+        val playBtn = makeControlChip(overlayCtx, "暂停") {
             EchoPlaybackService.activeService?.handleWidgetTogglePlay()
         }
-        val dualBtn = makeControlChip(overlayCtx, if (cfg.dualLine) "双" else "单") {
+        val dualBtn = makeControlChip(overlayCtx, if (cfg.dualLine) "双行" else "单行") {
             val cur = readConfig(ctx)
             updateConfig(ctx, dualLine = !cur.dualLine)
         }
-        val stBtn = makeControlChip(overlayCtx, if (cfg.style == "clean") "简" else "玻") {
+        val stBtn = makeControlChip(overlayCtx, if (cfg.style == "clean") "极简" else "玻璃") {
             val cur = readConfig(ctx)
             updateConfig(ctx, style = if (cur.style == "clean") "glass" else "clean")
         }
 
-        val bar = LinearLayout(overlayCtx).apply {
+        fun controlGroup(): LinearLayout = LinearLayout(overlayCtx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(overlayCtx, 15f).toFloat()
+                setColor(0x17121924)
+            }
+            setPadding(dp(overlayCtx, 3f), dp(overlayCtx, 2f), dp(overlayCtx, 3f), dp(overlayCtx, 2f))
+        }
+
+        val transportGroup = controlGroup().apply {
+            addView(makeControlChip(overlayCtx, "上一首") {
+                EchoPlaybackService.activeService?.handleWidgetPrev()
+            })
+            addView(playBtn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                leftMargin = dp(overlayCtx, 3f)
+                rightMargin = dp(overlayCtx, 3f)
+            })
+            addView(makeControlChip(overlayCtx, "下一首") {
+                EchoPlaybackService.activeService?.handleWidgetNext()
+            })
+        }
+
+        val optionsGroup = controlGroup().apply {
+            addView(dualBtn)
+            addView(stBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = dp(overlayCtx, 2f)
+            })
+            addView(makeControlChip(overlayCtx, "字号") {
+                val cur = readConfig(ctx)
+                val nextSize = when (cur.fontSize) {
+                    "standard" -> "large"
+                    "large" -> "xlarge"
+                    else -> "standard"
+                }
+                updateConfig(ctx, fontSize = nextSize)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = dp(overlayCtx, 2f)
+            })
+            addView(makeControlChip(overlayCtx, "颜色") {
+                val cur = readConfig(ctx)
+                val nextColor = when (cur.colorPreset) {
+                    "dynamic" -> "white"
+                    "white" -> "gold"
+                    "gold" -> "cyan"
+                    else -> "dynamic"
+                }
+                updateConfig(ctx, colorPreset = nextColor)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = dp(overlayCtx, 2f)
+            })
+            addView(makeControlChip(overlayCtx, "锁定") { setLocked(ctx, true) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = dp(overlayCtx, 2f)
+                })
+            addView(makeControlChip(overlayCtx, "关闭") { updateConfig(ctx, enabled = false) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    leftMargin = dp(overlayCtx, 2f)
+                })
+        }
+
+        val bar = LinearLayout(overlayCtx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
             visibility = View.GONE
-            val padH = dp(overlayCtx, 10f)
-            val padV = dp(overlayCtx, 4f)
+            val padH = dp(overlayCtx, 9f)
+            val padV = dp(overlayCtx, 7f)
             setPadding(padH, padV, padH, padV)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(overlayCtx, 24f).toFloat()
+                cornerRadius = dp(overlayCtx, 20f).toFloat()
                 setColor(0xE8141A2C.toInt())
-                setStroke(dp(overlayCtx, 1f).coerceAtLeast(1), 0x36FFFFFF)
+                setStroke(dp(overlayCtx, 1f).coerceAtLeast(1), 0x42FFFFFF)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                elevation = dp(overlayCtx, 8f).toFloat()
+                elevation = dp(overlayCtx, 9f).toFloat()
             }
-            addView(makeControlChip(overlayCtx, "◀") { EchoPlaybackService.activeService?.handleWidgetPrev() })
-            addView(playBtn)
-            addView(makeControlChip(overlayCtx, "▶") { EchoPlaybackService.activeService?.handleWidgetNext() })
-            addView(dualBtn)
-            addView(stBtn)
-            addView(
-                makeControlChip(overlayCtx, "字") {
-                    val cur = readConfig(ctx)
-                    val nextSize = when (cur.fontSize) {
-                        "standard" -> "large"
-                        "large" -> "xlarge"
-                        else -> "standard"
-                    }
-                    updateConfig(ctx, fontSize = nextSize)
-                },
-            )
-            addView(
-                makeControlChip(overlayCtx, "色") {
-                    val cur = readConfig(ctx)
-                    val nextColor = when (cur.colorPreset) {
-                        "dynamic" -> "white"
-                        "white" -> "gold"
-                        "gold" -> "cyan"
-                        else -> "dynamic"
-                    }
-                    updateConfig(ctx, colorPreset = nextColor)
-                },
-            )
-            addView(makeControlChip(overlayCtx, "锁") { setLocked(ctx, true) })
-            addView(makeControlChip(overlayCtx, "✕") { updateConfig(ctx, enabled = false) })
+            addView(transportGroup)
+            addView(optionsGroup, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(overlayCtx, 5f)
+            })
         }
 
         val outerWrap = LinearLayout(overlayCtx).apply {
@@ -854,9 +903,9 @@ object DesktopLyricsOverlayManager : DesktopLyricsStateListener {
             secondaryTv.visibility = View.GONE
         }
 
-        playPauseBtn?.text = if (snap?.isPlaying == true) "⏸" else "▶"
-        dualLineBtn?.text = if (cfg.dualLine) "双" else "单"
-        styleBtn?.text = if (isGlass) "玻" else "简"
+        playPauseBtn?.text = if (snap?.isPlaying == true) "暂停" else "播放"
+        dualLineBtn?.text = if (cfg.dualLine) "双行" else "单行"
+        styleBtn?.text = if (isGlass) "玻璃" else "极简"
     }
 
     private fun showControlsTemporarily() {

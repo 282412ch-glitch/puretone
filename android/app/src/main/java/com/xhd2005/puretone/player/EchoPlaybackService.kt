@@ -494,6 +494,10 @@ class EchoPlaybackService : MediaLibraryService() {
     private val nativeAppendedFmTracks = mutableListOf<NativeCatalogTrack>()
     private var pendingStandbyEntry: QueuedTrackEntry? = null
     private var standbyPreparedMediaId: String = ""
+    private var pendingManualCrossfadeTarget: QueuedTrackEntry? = null
+    private var pendingManualCrossfadeTrailing: List<QueuedTrackEntry> = emptyList()
+    private var pendingManualCrossfadeExpectedSeq: Int = -1
+    private var pendingManualCrossfadeTimeout: Runnable? = null
     private var upcomingRefreshRequestedForSeq: Int = -1
     private var upcomingPrecacheJob: Job? = null
     private var nativeAutonomousJob: Job? = null
@@ -1905,6 +1909,11 @@ class EchoPlaybackService : MediaLibraryService() {
                 if (deckIdx != activeDeckIndex) return
                 val buffering = player.playbackState == Player.STATE_BUFFERING
                 val effPlaying = effectiveIsPlaying()
+                if (effPlaying) {
+                    // A pause/buffering interruption can let the recursive ticker exit. Re-arm it
+                    // whenever playback becomes active again, including external controller resumes.
+                    ensureTimeTickerRunning(immediate = true)
+                }
                 bridgeListener?.onStateChange(effPlaying, buffering, false, currentTrackSeq)
                 externalLyricsBridge?.onPlaybackStateChanged(effPlaying)
                 syncWidgetState()
@@ -1920,6 +1929,9 @@ class EchoPlaybackService : MediaLibraryService() {
                     playbackState = state,
                     playbackSuppressionReason = player.playbackSuppressionReason,
                 )
+                if (effectivePlaying) {
+                    ensureTimeTickerRunning(immediate = true)
+                }
                 bridgeListener?.onStateChange(effectivePlaying, buffering, false, currentTrackSeq)
                 syncWidgetState()
             }
@@ -1931,6 +1943,11 @@ class EchoPlaybackService : MediaLibraryService() {
                         val sEntry = deckObj.currentEntry
                         if (sEntry != null && deckObj.profile == null) {
                             scheduleAcousticProbe(sEntry, deckObj)
+                        }
+                        if (deckIdx == standbyDeck.deckIndex &&
+                            sEntry?.mediaId == pendingManualCrossfadeTarget?.mediaId
+                        ) {
+                            startPendingManualCrossfadeIfReady()
                         }
                     }
                     return
@@ -2028,6 +2045,9 @@ class EchoPlaybackService : MediaLibraryService() {
                     if (playbackState == Player.STATE_READY) {
                         retriedCurrentError = false
                         consecutiveNativeSkips = 0
+                        if (effectiveIsPlaying()) {
+                            ensureTimeTickerRunning(immediate = true)
+                        }
                         val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
                         val pos = player.currentPosition.coerceAtLeast(0L)
                         lastPlayingPositionMs = pos
@@ -3417,8 +3437,10 @@ class EchoPlaybackService : MediaLibraryService() {
     private fun triggerAutoDualDeckCrossfade(
         incomingEntry: QueuedTrackEntry,
         plan: AutoTransitionPlan,
+        targetQueueAfterTransition: List<QueuedTrackEntry>? = null,
     ) {
-        if (!isPlayerReady() || queuedTracks.size < 2) return
+        if (!isPlayerReady() || (targetQueueAfterTransition == null && queuedTracks.size < 2)) return
+        cancelPendingManualCrossfade()
         val outgoingIdx = activeDeckIndex
         val incomingIdx = 1 - outgoingIdx
         val outgoingDeck = decks[outgoingIdx]
@@ -3433,7 +3455,10 @@ class EchoPlaybackService : MediaLibraryService() {
         queuedTracks.firstOrNull()?.let { prevEntry ->
             pushPreviousTrackHistory(previousTracksHistory, prevEntry)
         }
-        if (queuedTracks.isNotEmpty()) {
+        if (targetQueueAfterTransition != null) {
+            queuedTracks.clear()
+            queuedTracks.addAll(targetQueueAfterTransition)
+        } else if (queuedTracks.isNotEmpty()) {
             queuedTracks.removeAt(0)
         }
         rebuildItemHeaderRegistry()
@@ -3525,6 +3550,7 @@ class EchoPlaybackService : MediaLibraryService() {
     }
 
     private fun commitNativeTransition(matched: QueuedTrackEntry, idx: Int) {
+        cancelPendingManualCrossfade()
         resetTrackVariantStateForNewTrack(clearDeckOverrides = false)
         persistActiveIntegratedLoudnessIfReady()
         if (idx > 0 && queuedTracks.isNotEmpty()) {
@@ -5157,37 +5183,18 @@ class EchoPlaybackService : MediaLibraryService() {
         val nextValidIdx = pickNextValidQueuedIndex(queuedTracks)
         if (nextValidIdx < 1 || nextValidIdx >= queuedTracks.size) return false
         val nextEntry = queuedTracks[nextValidIdx]
-
-        val standbyEntry = standbyDeck.currentEntry
-        if (preferCrossfade &&
-            nextValidIdx == 1 &&
-            isDualDeckOverlapMode() &&
-            fadeRunnable == null &&
-            fadingOutDeckIndex < 0 &&
-            standbyEntry != null &&
-            standbyEntry.mediaId == nextEntry.mediaId &&
-            standbyDeck.player.currentMediaItem != null &&
-            standbyDeck.player.playbackState == Player.STATE_READY
-        ) {
-            val manualDur = resolveManualCrossfadeDurationMs(transitionMode)
-            val quickPlan = AutoTransitionPlan(
-                shouldOverlap = true,
-                cueLeadMs = manualDur,
-                fadeDurationMs = manualDur,
-                incomingStartPosMs = 0L,
-                outgoingTargetSpeed = currentBaseSpeed,
-            )
-            triggerAutoDualDeckCrossfade(standbyEntry, quickPlan)
-            return true
-        }
-
-        val poppedCurrent = queuedTracks.first()
-        pushPreviousTrackHistory(previousTracksHistory, poppedCurrent)
         val trailingEntries = if (nextValidIdx + 1 < queuedTracks.size) {
             queuedTracks.subList(nextValidIdx + 1, queuedTracks.size).toList()
         } else {
             emptyList()
         }
+        if (preferCrossfade && nextValidIdx == 1 && transitionMode != "off" && effectiveIsPlaying()) {
+            beginManualNativeCrossfade(nextEntry, trailingEntries)
+            return true
+        }
+
+        val poppedCurrent = queuedTracks.first()
+        pushPreviousTrackHistory(previousTracksHistory, poppedCurrent)
         commitNativeDirectEntry(
             targetEntry = nextEntry,
             trailingEntries = trailingEntries,
@@ -5219,7 +5226,87 @@ class EchoPlaybackService : MediaLibraryService() {
 
     private fun commitNativePreviousTrack(prev: QueuedTrackEntry) {
         val currentTail = queuedTracks.filter { it.queueIndex != prev.queueIndex || it.url != prev.url }
-        commitNativeDirectEntry(targetEntry = prev, trailingEntries = currentTail, fadeOutBeforeSwitch = true)
+        if (effectiveIsPlaying() && transitionMode != "off") {
+            beginManualNativeCrossfade(prev, currentTail)
+        } else {
+            commitNativeDirectEntry(targetEntry = prev, trailingEntries = currentTail)
+        }
+    }
+
+    /**
+     * Manual next/previous commands can arrive while the app is backgrounded, when automatic
+     * dual-deck transitions are intentionally disabled. Prepare the incoming deck on demand and
+     * start the same equal-power overlap as an in-app switch as soon as it is ready.
+     */
+    private fun beginManualNativeCrossfade(
+        targetEntry: QueuedTrackEntry,
+        trailingEntries: List<QueuedTrackEntry>,
+    ) {
+        cancelPendingManualCrossfade()
+        if (!isPlayerReady() || !effectiveIsPlaying() || transitionMode == "off") {
+            commitNativeDirectEntry(targetEntry, trailingEntries)
+            return
+        }
+
+        pendingManualCrossfadeTarget = targetEntry
+        pendingManualCrossfadeTrailing = trailingEntries
+        pendingManualCrossfadeExpectedSeq = currentTrackSeq
+        prepareStandbyDeckNow(targetEntry)
+
+        if (standbyDeck.currentEntry?.mediaId == targetEntry.mediaId &&
+            standbyDeck.player.currentMediaItem != null &&
+            standbyDeck.player.playbackState == Player.STATE_READY
+        ) {
+            startPendingManualCrossfadeIfReady()
+            return
+        }
+
+        val expectedSeq = currentTrackSeq
+        val expectedMediaId = targetEntry.mediaId
+        val timeout = Runnable {
+            if (pendingManualCrossfadeExpectedSeq != expectedSeq ||
+                pendingManualCrossfadeTarget?.mediaId != expectedMediaId
+            ) return@Runnable
+            val target = pendingManualCrossfadeTarget ?: return@Runnable
+            val trailing = pendingManualCrossfadeTrailing
+            cancelPendingManualCrossfade()
+            if (currentTrackSeq == expectedSeq && isPlayerReady()) {
+                commitNativeDirectEntry(target, trailing, fadeOutBeforeSwitch = true)
+            }
+        }
+        pendingManualCrossfadeTimeout = timeout
+        mainHandler.postDelayed(timeout, MANUAL_CROSSFADE_PREPARE_TIMEOUT_MS)
+    }
+
+    private fun startPendingManualCrossfadeIfReady() {
+        val target = pendingManualCrossfadeTarget ?: return
+        if (pendingManualCrossfadeExpectedSeq != currentTrackSeq ||
+            !isPlayerReady() ||
+            standbyDeck.currentEntry?.mediaId != target.mediaId ||
+            standbyDeck.player.currentMediaItem == null ||
+            standbyDeck.player.playbackState != Player.STATE_READY
+        ) return
+
+        val trailing = pendingManualCrossfadeTrailing
+        cancelPendingManualCrossfade()
+        val durationMs = resolveManualCrossfadeDurationMs(transitionMode)
+        val targetQueue = listOf(target) + trailing
+        val plan = AutoTransitionPlan(
+            shouldOverlap = true,
+            cueLeadMs = durationMs,
+            fadeDurationMs = durationMs,
+            incomingStartPosMs = 0L,
+            outgoingTargetSpeed = currentBaseSpeed,
+        )
+        triggerAutoDualDeckCrossfade(target, plan, targetQueueAfterTransition = targetQueue)
+    }
+
+    private fun cancelPendingManualCrossfade() {
+        pendingManualCrossfadeTimeout?.let(mainHandler::removeCallbacks)
+        pendingManualCrossfadeTimeout = null
+        pendingManualCrossfadeTarget = null
+        pendingManualCrossfadeTrailing = emptyList()
+        pendingManualCrossfadeExpectedSeq = -1
     }
 
     private fun commitNativeDirectEntry(
@@ -5227,6 +5314,7 @@ class EchoPlaybackService : MediaLibraryService() {
         trailingEntries: List<QueuedTrackEntry>,
         fadeOutBeforeSwitch: Boolean = false,
     ) {
+        cancelPendingManualCrossfade()
         if (fadeOutBeforeSwitch && effectiveIsPlaying() && transitionMode != "off") {
             val durationMs = resolveManualCrossfadeDurationMs(transitionMode)
             animateVolume(activeDeckRawVol, 0f, durationMs) {
@@ -5706,6 +5794,7 @@ class EchoPlaybackService : MediaLibraryService() {
         const val RECOVERY_FALLBACK_TIMEOUT_MS = 6_000L
         const val TRIAL_RECOVERY_FALLBACK_TIMEOUT_MS = 3_500L
         const val BACKGROUND_LOCK_GRACE_MS = 45_000L
+        const val MANUAL_CROSSFADE_PREPARE_TIMEOUT_MS = 3_500L
         const val URL_STALE_TTL_MS = 4 * 60_000L
         const val STANDBY_PREPARE_LEAD_MS = 28_000L
         const val PROACTIVE_LOOKAHEAD_LEAD_MS = 35_000L
@@ -5813,6 +5902,16 @@ class EchoPlaybackService : MediaLibraryService() {
 
         fun addDesktopLyricsListener(listener: DesktopLyricsStateListener) {
             desktopLyricsListeners.add(listener)
+            activeService?.let { service ->
+                service.mainHandler.post {
+                    if (activeService === service &&
+                        desktopLyricsListeners.contains(listener) &&
+                        service.isCurrentlyActive()
+                    ) {
+                        service.ensureTimeTickerRunning(immediate = true)
+                    }
+                }
+            }
         }
 
         fun removeDesktopLyricsListener(listener: DesktopLyricsStateListener) {
